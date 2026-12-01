@@ -97,6 +97,7 @@ where
         let head = Box::new(Node::head());
 
         Self {
+            #[allow(unknown_lints, clippy::nonnull_unchecked_on_box_ptr)]
             head: unsafe { NonNull::new_unchecked(Box::into_raw(head)) },
             level: 1,
             length: 0,
@@ -167,6 +168,7 @@ where
             }
 
             let new_node = Node::new(key, value);
+            #[allow(unknown_lints, clippy::nonnull_unchecked_on_box_ptr)]
             let new_ptr = NonNull::new_unchecked(Box::into_raw(new_node));
 
             for i in 0..lvl {
