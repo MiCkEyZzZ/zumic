@@ -539,7 +539,7 @@ impl RTree {
     ) -> usize {
         let entry_bbox = BoundingBox::from_point(entry.point);
         let mut best_idx = 0;
-        let mut min_enlargement = f64::INFINITY;
+        let mut min_enlargement: f64 = f64::INFINITY;
 
         for (i, child) in children.iter().enumerate() {
             let mut expanded = *child.bbox();
