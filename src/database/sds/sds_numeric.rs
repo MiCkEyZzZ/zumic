@@ -17,10 +17,6 @@ struct StackFmtBuf<const N: usize> {
     len: usize,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl<const N: usize> StackFmtBuf<N> {
     #[inline]
     fn new() -> Self {
@@ -151,10 +147,6 @@ impl Sds {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Внутренние функции
-////////////////////////////////////////////////////////////////////////////////
-
 /// Записывает десятичное представление `n` (i64) в `buf[..20]` начиная
 /// с индекса 0. Возвращает количество записанных байт.
 #[inline]
@@ -253,10 +245,6 @@ fn parse_i64(bytes: &[u8]) -> Result<i64, SdsNumericError> {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для SdsNumericError
-////////////////////////////////////////////////////////////////////////////////
-
 impl fmt::Display for SdsNumericError {
     fn fmt(
         &self,
@@ -277,7 +265,7 @@ impl fmt::Display for SdsNumericError {
 impl std::error::Error for SdsNumericError {}
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -402,7 +390,7 @@ mod tests {
     #[allow(clippy::approx_constant)]
     #[test]
     fn from_f64_fractions() {
-        assert_eq!(Sds::from_f64(3.14).as_str().unwrap(), "3.14");
+        assert_eq!(Sds::from_f64(3.15).as_str().unwrap(), "3.15");
         assert_eq!(Sds::from_f64(-0.5).as_str().unwrap(), "-0.5");
     }
 
@@ -522,8 +510,8 @@ mod tests {
     #[allow(clippy::approx_constant)]
     #[test]
     fn to_f64_fractions() {
-        let v = Sds::from_str("3.14").to_f64().unwrap();
-        assert!((v - 3.14f64).abs() < 1e-10);
+        let v = Sds::from_str("3.15").to_f64().unwrap();
+        assert!((v - 3.15f64).abs() < 1e-10);
     }
 
     #[test]

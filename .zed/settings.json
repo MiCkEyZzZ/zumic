@@ -1,0 +1,43 @@
+{
+  "disable_ai": false,
+  "format_on_save": "on",
+  "formatter": "language_server",
+  "file_scan_exclusions": [
+    "**/target",
+    "**/book/book"
+  ],
+  "languages": {
+    "Rust": {
+      "format_on_save": "on",
+      "formatter": "language_server",
+      "tab_size": 4,
+      "preferred_line_length": 100
+    },
+    "TOML": {
+      "format_on_save": "on",
+      "formatter": "language_server",
+      "tab_size": 4
+    },
+    "Markdown": {
+      "preferred_line_length": 100
+    }
+  },
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        "cargo": {
+          "allTargets": true
+        },
+        "check": {
+          "command": "clippy",
+          "extraArgs": [
+            "--all-features"
+          ]
+        },
+        "inlayHints": {
+          "maxLength": 25
+        }
+      }
+    }
+  }
+}

@@ -10,9 +10,9 @@ publish = false
 workspace = true
 
 [features]
-# Фичи, включённые по умолчанию
 default = []
-# Дополнительные фичи
+serde = ["dep:serde", "serde_repr", "dep:serde_json"]
+serde_repr = ["dep:serde_repr"]
 extras = ["strum", "strum_macros", "serde", "serde_repr", "tokio", "globset"]
 
 [dependencies]
@@ -31,6 +31,7 @@ num_enum = { workspace = true }
 
 # Сериализация/десериализация
 serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 # Сериализация enum по числовому коду
 serde_repr = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }

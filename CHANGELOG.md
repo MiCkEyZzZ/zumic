@@ -1,1066 +1,1071 @@
 # Changelog
 
-Все важные изменения в проекте задокументированы в этом файле.
+All notable changes to this project are documented in this file.
 
-## [Unrelease] - 0000-00-00
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-### Добавлено
+## [Unreleased]
 
-- **database/dict**
-  - Добавлены benchmark-тесты для Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):
-    - `or_insert_hit` – измерение производительности доступа к существующим ключам.
-    - `or_insert_miss` – измерение производительности вставки новых ключей.
-    - `counter_pattern` – сравнение подходов `and_modify().or_insert()` и `get_mut().or_insert()` с повторяющимися ключами.
-    - `counter_pattern_collisions` – тест с искусственными коллизиями.
-    - `remove_via_entry` – измерение производительности удаления через `Entry::Occupied` и напрямую через `Dict::remove`.
-    - `or_default` – сравнение `or_default()` и `or_insert(Default::default())`.
-    - `mixed_hit_miss` – нагрузочный тест с 70% существующих и 30% новых ключей.
-    - Тесты используют Criterion и измеряют throughput, warm-up и sample_size для репрезентативных результатов.
-    - Сравнение с `std::collections::HashMap` для базовой метрики.
+### Added
 
 - **database/dict**
-  - Добавлены интеграционные тесты Entry API (`tests/dict_entry_tests.rs`):
-    - Проверена корректность `or_insert`, включая вставку нового значения и сохранение существующего.
-    - Подтверждено, что `or_insert_with` вызывается только для vacant entry и ровно один раз.
-    - Проверена корректная работа `or_insert_with_key`, включая вычисление значения на основе ключа.
-    - Проверена корректность `or_default` для vacant и occupied entry.
-    - Проверена корректная работа `and_modify`, включая chained pattern (`and_modify().or_insert()`).
-    - Проверены все методы `OccupiedEntry`:
+  - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):
+    - `or_insert_hit` — measures access performance for existing keys.
+    - `or_insert_miss` — measures insertion performance for new keys.
+    - `counter_pattern` — compares `and_modify().or_insert()` and `get_mut().or_insert()` with repeated keys.
+    - `counter_pattern_collisions` — test with artificial collisions.
+    - `remove_via_entry` — measures removal performance via `Entry::Occupied` and directly via `Dict::remove`.
+    - `or_default` — compares `or_default()` and `or_insert(Default::default())`.
+    - `mixed_hit_miss` — workload with 70% existing keys and 30% new keys.
+    - Tests use Criterion and measure throughput, warm-up, and sample size for representative results.
+    - Comparison with `std::collections::HashMap` as a baseline.
+
+- **database/dict**
+  - Added integration tests for the Entry API (`tests/dict_entry_tests.rs`):
+    - Verified `or_insert` behavior, including inserting a new value and preserving an existing one.
+    - Confirmed that `or_insert_with` is called only for vacant entries and exactly once.
+    - Verified `or_insert_with_key`, including value computation based on the key.
+    - Verified `or_default` for both vacant and occupied entries.
+    - Verified `and_modify`, including the chained pattern (`and_modify().or_insert()`).
+    - Verified all `OccupiedEntry` methods:
       - `key`, `get`, `get_mut`, `into_mut`
-      - `insert` с возвратом старого значения
-      - `remove`, включая удаление:
-        - головы цепочки
-        - элемента внутри цепочки
-    - Проверены методы `VacantEntry`:
+      - `insert` returning the old value
+      - `remove`, including removal of:
+        - the head of a chain
+        - an element inside a chain
+    - Verified `VacantEntry` methods:
       - `key`
       - `into_key`
-      - `insert` с последующей мутацией значения
-    - Проверена корректность работы Entry API во время активного rehash.
-    - Подтверждено отсутствие дубликатов ключей при повторных вызовах Entry API.
-    - Проверена корректность удаления и повторной вставки через Entry API.
-    - Добавлены large-scale тесты корректности (тысячи ключей).
-    - Подтверждены гарантии:
-      - корректность ссылок и lifetimes
-      - отсутствие двойного поиска
-      - корректность работы во всех состояниях таблицы (rehash, collision chains, mutation).
+      - `insert` with subsequent value mutation
+    - Verified Entry API correctness during active rehashing.
+    - Confirmed no duplicate keys are produced by repeated Entry API calls.
+    - Verified removal and reinsertion through the Entry API.
+    - Added large-scale correctness tests (thousands of keys).
+    - Confirmed guarantees:
+      - correct references and lifetimes
+      - no double lookup
+      - correct behavior in all table states (rehash, collision chains, mutation).
 
 - **database/dict**
-  - Добавлены comprehensive unit-тесты для Entry API (`tests/dict/entry.rs`):
-    - Проверка `or_insert` для vacant и occupied случаев.
-    - Проверка, что `or_insert_with` вызывается ровно один раз.
-    - Проверка корректной работы `or_insert_with_key`.
-    - Проверка `or_default` для vacant и occupied entry.
-    - Проверка `and_modify` для occupied и vacant entry.
-    - Реализован тест word-count сценария через Entry API.
-    - Проверка методов `OccupiedEntry`:
+  - Added comprehensive unit tests for the Entry API (`tests/dict/entry.rs`):
+    - Verified `or_insert` for vacant and occupied cases.
+    - Verified that `or_insert_with` is called exactly once.
+    - Verified `or_insert_with_key` behavior.
+    - Verified `or_default` for vacant and occupied entries.
+    - Verified `and_modify` for occupied and vacant entries.
+    - Implemented a word-count scenario using the Entry API.
+    - Verified `OccupiedEntry` methods:
       - `get`, `get_mut`, `into_mut`
-      - `insert` с возвратом старого значения.
-    - Подтверждена корректность поведения Entry API без двойного поиска и без лишних аллокаций.
-    - Тесты гарантируют полную совместимость семантики с `std::collections::HashMap::entry`.
+      - `insert` returning the old value.
+    - Confirmed Entry API behavior without double lookup and without unnecessary allocations.
+    - Tests ensure full semantic compatibility with `std::collections::HashMap::entry`.
 
 - **database/dict**
-  - Реализован полный Entry API для эффективных операций вставки и модификации без двойного поиска:
-    - Добавлен enum `Entry<'a, K, V, S>` с вариантами:
-      - `OccupiedEntry` — для существующего ключа;
-      - `VacantEntry` — для отсутствующего ключа.
-    - Добавлены структуры:
-      - `OccupiedEntry<'a, K, V>` — предоставляет доступ к существующему элементу без повторного поиска;
-      - `VacantEntry<'a, K, V, S>` — позволяет эффективно вставлять новый элемент напрямую в слот таблицы.
-  - Реализованы методы `OccupiedEntry`:
-    - `key()` — получение ссылки на ключ;
-    - `get()` — получение ссылки на значение;
-    - `get_mut()` — получение изменяемой ссылки на значение;
-    - `into_mut()` — получение изменяемой ссылки с временем жизни словаря;
-    - `insert(val)` — замена значения с возвратом старого;
-    - `remove()` — удаление элемента из словаря с возвратом значения.
-  - Реализованы методы `VacantEntry`:
-    - `key()` — получение ссылки на ключ;
-    - `into_key()` — извлечение ключа;
-    - `insert(val)` — вставка нового элемента напрямую в слот без повторного поиска.
-  - Реализованы convenience-методы `Entry`:
+  - Implemented a full Entry API for efficient insert/modify operations without double lookup:
+    - Added enum `Entry<'a, K, V, S>` with variants:
+      - `OccupiedEntry` — for an existing key;
+      - `VacantEntry` — for a missing key.
+    - Added structures:
+      - `OccupiedEntry<'a, K, V>` — provides access to an existing element without repeated lookup;
+      - `VacantEntry<'a, K, V, S>` — enables efficient insertion directly into the table slot.
+  - Implemented `OccupiedEntry` methods:
+    - `key()` — get a reference to the key;
+    - `get()` — get a reference to the value;
+    - `get_mut()` — get a mutable reference to the value;
+    - `into_mut()` — get a mutable reference with the dictionary lifetime;
+    - `insert(val)` — replace the value and return the old one;
+    - `remove()` — remove the element from the dictionary and return the value.
+  - Implemented `VacantEntry` methods:
+    - `key()` — get a reference to the key;
+    - `into_key()` — extract the key;
+    - `insert(val)` — insert a new element directly into the slot without repeated lookup.
+  - Implemented `Entry` convenience methods:
     - `or_insert(default)`
     - `or_insert_with(f)`
     - `or_insert_with_key(f)`
     - `or_default()`
     - `and_modify(f)`
     - `key()`
-  - Добавлен метод `Dict::entry(key)` для выполнения insert-or-modify операций с одним lookup.
-  - Устранён паттерн двойного поиска (`get` + `insert`), что улучшает производительность.
-  - Вставка выполняется напрямую в bucket slot через `&mut Option<Box<DictNode>>`, без повторного хеширования и traversal.
-  - API полностью совместим по семантике с `std::collections::HashMap::entry`, обеспечивая привычный и ergonomic интерфейс.
+  - Added `Dict::entry(key)` for insert-or-modify operations with a single lookup.
+  - Eliminated the double-lookup pattern (`get` + `insert`), improving performance.
+  - Insertion is performed directly into the bucket slot via `&mut Option<Box<DictNode>>`, without repeated hashing or traversal.
+  - The API is semantically compatible with `std::collections::HashMap::entry`, providing a familiar ergonomic interface.
 
 - **database/dict**
-  - Добавлены тесты для адаптивного рехеширования:
-    - Проверка, что все ключи остаются доступными во время инкрементального рехеша.
-    - Проверка, что рехеширование завершается после достаточного числа операций.
-    - Тест удаления и повторной вставки во время активного рехеша.
-  - Добавлены тесты для автоматического сжатия (shrink):
-    - Ёмкость уменьшается корректно после массового удаления элементов.
-    - Автоматическое сжатие не срабатывает при умеренном удалении.
-    - Оставшиеся элементы сохраняются после сжатия.
-  - Добавлены тесты для `shrink_to_fit`:
-    - Проверка, что `shrink_to_fit` уменьшает ёмкость до минимально необходимой.
-    - Проверка, что все элементы остаются доступными после сжатия.
-  - Общие улучшения покрытия:
-    - Длинные цепочки удаляются итеративно без переполнения стека.
-    - Проверка работы с разными хешерами (`ahash`, `FxBuildHasher`).
-    - Проверка корректного поведения `get_mut`, `clear`, `reserve` и итераций в различных условиях.
+  - Added tests for adaptive rehashing:
+    - Verified that all keys remain accessible during incremental rehashing.
+    - Verified that rehashing completes after enough operations.
+    - Tested deletion and reinsertion during active rehashing.
+  - Added tests for automatic shrink:
+    - Capacity is reduced correctly after mass element deletion.
+    - Automatic shrink does not trigger on moderate deletion.
+    - Remaining elements are preserved after shrinking.
+  - Added tests for `shrink_to_fit`:
+    - Verified that `shrink_to_fit` reduces capacity to the minimum required.
+    - Verified that all elements remain accessible after shrinking.
+  - General coverage improvements:
+    - Long chains are removed iteratively without stack overflow.
+    - Verified behavior with different hashers (`ahash`, `FxBuildHasher`).
+    - Verified correct behavior of `get_mut`, `clear`, `reserve`, and iterations under various conditions.
 
 - **database/dict**
-  - Поддержка выбора хешера для защиты от HashDoS:
-    - Интегрирован `ahash` как быстрый и DoS‑resistant хешер.
-    - `Dict<K, V, S: BuildHasher = AHasher>` теперь параметризован по хешеру.
-    - Добавлены конструкторы:
+  - Hasher selection support for HashDoS protection:
+    - Integrated `ahash` as a fast and DoS-resistant hasher.
+    - `Dict<K, V, S: BuildHasher = AHasher>` is now parameterized by hasher.
+    - Added constructors:
       - `Dict::with_hasher(hasher: S)`
       - `Dict::with_capacity_and_hasher(cap: usize, hasher: S)`
+  - Benchmarks comparing `ahash`, `DefaultHasher`, and `FxHash` for different key types.
+  - Collision tests:
+    - intentionally colliding keys do not degrade to O(n) operations.
+  - Documentation explains hasher selection in security-critical scenarios.
 
-  - Benchmarks для сравнения `ahash`, `DefaultHasher` и `FxHash` для различных типов ключей.
-  - Тесты на коллизии:
-    - намеренно коллизионные ключи не деградируют до O(n) операций.
-
-  - Документация поясняет выбор хешера в security-critical сценариях.
-
-* **database/dict**
-  - Добавлен метод `get_mut(&mut self, key: &K) -> Option<&mut V>` для безопасного изменяемого доступа к значениям.
-  - Добавлена поддержка инкрементального рехеширования во всех мутационных операциях:
+- **database/dict**
+  - Added `get_mut(&mut self, key: &K) -> Option<&mut V>` for safe mutable access to values.
+  - Added incremental rehashing support in all mutating operations:
     - `insert`
     - `remove`
     - `get_mut`
-  - Добавлены интеграционные тесты `tests/dict_correctness_tests.rs`:
-    - 18 тестов, покрывающих edge cases и корректность рехеширования;
-    - пустой словарь и один элемент;
-    - большие collision chains (до 50k элементов);
-    - корректность работы при активном рехешировании;
-    - корректность итератора при наличии двух таблиц;
-    - повторное использование словаря после очистки.
-  - Добавлена документация invariants и внутренних гарантий безопасности для `Dict` и `HashTable`.
+  - Added integration tests `tests/dict_correctness_tests.rs`:
+    - 18 tests covering edge cases and rehashing correctness;
+    - empty dictionary and single element;
+    - large collision chains (up to 50k elements);
+    - correct behavior during active rehashing;
+    - iterator correctness when two tables are present;
+    - dictionary reuse after clearing.
+  - Added documentation for invariants and internal safety guarantees for `Dict` and `HashTable`.
 
-* **database/skiplist**
-  - Добавлена потокобезопасная реализация SkipList:
-    - `ConcurrentSkipList<K, V>` — thread-safe обёртка на основе `Arc<RwLock<SkipList<K,V>>>` для безопасного concurrent access.
-    - `ShardedSkipList<K, V>` — масштабируемая реализация с lock striping (16–256 shard'ов) для снижения lock contention и увеличения throughput.
-    - Независимые shard'ы позволяют выполнять операции параллельно без глобальной блокировки.
-    - Atomic счётчики (`AtomicUsize`) для отслеживания общего количества элементов и метрик операций.
-    - Добавлены метрики производительности: распределение данных по shard'ам, load balance score, per-shard statistics.
-  - Добавлены тесты конкурентного доступа:
+- **database/skiplist**
+  - Added a thread-safe SkipList implementation:
+    - `ConcurrentSkipList<K, V>` — a thread-safe wrapper based on `Arc<RwLock<SkipList<K,V>>>` for safe concurrent access.
+    - `ShardedSkipList<K, V>` — a scalable implementation with lock striping (16–256 shards) to reduce lock contention and increase throughput.
+    - Independent shards allow parallel operations without a global lock.
+    - Atomic counters (`AtomicUsize`) for tracking total element count and operation metrics.
+    - Added performance metrics: shard data distribution, load balance score, per-shard statistics.
+  - Added concurrent access tests:
     - concurrent inserts, reads, removes;
-    - mixed workloads с множественными потоками;
-    - stress tests для проверки корректности и thread safety.
-  - Добавлены benchmarks concurrent и sharded SkipList:
-    - Insert: до **2.73× быстрее**
-    - Search: до **3.53× быстрее**
-    - Remove: до **2.78× быстрее**
-    - Iterate: до **2.81× быстрее**
-    - Throughput: до **23M ops/sec**
-    - Traversal throughput: до **66M elements/sec**
-  - Оптимизирована однопоточная версия `skiplist_base`:
-    - улучшена cache locality и traversal efficiency;
-    - снижены накладные расходы на операции вставки, поиска и удаления;
-    - улучшена общая производительность и throughput.
+    - mixed workloads with multiple threads;
+    - stress tests for correctness and thread safety.
+  - Added concurrent and sharded SkipList benchmarks:
+    - Insert: up to **2.73× faster**
+    - Search: up to **3.53× faster**
+    - Remove: up to **2.78× faster**
+    - Iterate: up to **2.81× faster**
+    - Throughput: up to **23M ops/sec**
+    - Traversal throughput: up to **66M elements/sec**
+  - Optimized the single-threaded `skiplist_base` version:
+    - improved cache locality and traversal efficiency;
+    - reduced overhead for insert, search, and remove operations;
+    - improved overall performance and throughput.
 
-* **.github/workflows**
-  - Добавлена поддержка property tests для HLL в файле `property-tests.yml`
-
-* **HLL module (`hll_base`)**
-  - Интегрированы `HllSparse` и `HllDense` в общий модуль.
-  - Добавлена структура **`HllStats`** для хранения статистики.
-  - Добавлены новые функции:
-    - `with_threshold`, `merge`, `stats`, `convert_to_dense`, `is_sparse`.
-  - Покрыта базовыми тестами логика работы HLL.
-
-* **tests**
-  - добавлены property tests для HLL `hll_property_tests.rs`
-  - добавлены интеграционные тесты `hll_integration_tests.rs`
-
-* **Engine (`engine/zdb`)**
-  - В `decode` и `encode` обновлена логика обработки HLL для поддержки новых вариантов (sparse/dense).
-* **Network / Protocol (`network/protocol/serializer.rs`)**
-  - Обновлена сериализация HLL (`serialize_response`), чтобы корректно обрабатывать новые варианты HLL.
-* **Tests / Generators (`tests/generators.rs`)**
-  - Исправлена тестовая функция `hll_strategy` для корректной генерации HLL с учётом новых полей (`encoding`, `version`) и форматов.
-
-* **benches/geo-benchmark**
-  - Бенчмарки производительности GeoSet:
-    - Вставка (sequential vs bulk load)
-    - Поиск точек по имени и вычисление расстояний
-    - Radius queries (R-tree и geohash+R-tree)
-    - k-NN поиск
-    - Geohash кодирование на разных уровнях точности
-    - Проверка ложных срабатываний (false positive rate)
-
-* **tests**
-  - Интеграционный тест сценария поиска ресторанов в Кунгуре, Россия (`test_restaurant_search_scenario`).
-  - Интеграционный тест покрытия соседних geohash-ячееек с опцией `include_neighbors` (`test_geohash_neighbor_coverage`).
-  - Интеграционный тест точности geohash на разных уровнях точности (`test_geohash_accuracy_by_precision`).
-  - Интеграционный тест направлений соседних geohash-ячееек (`test_geohash_neighbor_directions`).
-  - Интеграционный тест иерархии geohash, включая parent/child отношения (`test_geohash_hierarchy`).
-  - Тест производительности для больших наборов данных (10 000 точек), включая глубину R-дерева и распределение корзин geohash (`test_large_dataset_performance`).
-  - Интеграционный тест для проверки согласованности запросов между только R-деревом и R-деревом с geohash (`test_query_consistency`).
-  - Тест граничных координат для Пермского края, Россия (северо-запад, северо-восток, юго-запад, юго-восток и центр) (`test_edge_coordinates`).
-  - Интеграционный тест поиска по префиксу geohash в районе Кунгура, проверка, что удалённые точки не имеют общий префикс (`test_geohash_prefix_search`).
-
-* **geo**
-  - добавлен новый модуль `geohash` (`geo/geo_hash.rs`), реализующий:
-    - кодирование и декодирование координат в геохеши с различной точностью (`GeohashPrecision`);
-    - вычисление ограничивающих прямоугольников (`BoundingBox`);
-    - нахождение соседних ячеек (`neighbor`, `all_neighbors`);
-    - родительских и дочерних ячеек (`parent`, `children`);
-    - генерацию диапазонов геохешей для заданного bbox (`geohash_ranges_for_bbox`);
-    - вспомогательные функции работы с префиксами и проверкой префикса (`has_prefix`, `prefix`);
-  - добавлены тесты для проверки корректности кодирования, соседей, родительских/дочерних ячеек и диапазонов.
-
-* **auth/session**
-  - В `cleanup` добавлена функция `spawn_cleanup_task`, отвечающая за фоновую очистку сессий. Добавлены базовые тесты для проверки её работы.
-  - Добавлен `config` для управления настройками сессий.
-  - Добавлен `manager`, который управляет созданием, валидацией, истечением и очисткой сессий.
-  - добавлена реализация токена в `token.rs`.
-* **engine**
-  - Добавлена интеграция с `memory`. Реализованы методы для работы с сессиями и дополнительные тесты для проверки работы методов `SessionStorage` на `InMemoryStore`.
-  - Добавлен трейт `SessionStorage` в `storage`:
-    - `insert_session`, `get_session`, `remove_session`, `get_user_sessions`, `remove_user_sessions`, `cleanup_expired`, `len_session`, `is_empty`.
-* **zumic-error**
-  - Дополнен тип ошиьки для auth. Добавлена обраотка ошибок для сессией `SessionError` и реализованы доп. тесты для проверки обработки ошибок сессии.
-* **pubsub**
-  - Исправил в `subsciber.rs` две ф-ии `with_payload_type_filter` и `with_string_pattern_filter`. Clippy онаружил неэффективный код.
-* **database/intset**
-  - Реализован zero-copy итератор для `IntSet` с оптимальной производительностью (Issue **#INTSET-1**):
-    - `IntSetIter<'a>` — zero-copy итератор по всем элементам без аллокации памяти.
-    - `IntSetRangeIter<'a>` — zero-copy итератор по диапазону `[start, end]` с binary search для O(log n) setup.
-    - `iter()` — прямой обход элементов в отсортированном порядке.
-    - `rev_iter()` — обратный обход через `DoubleEndedIterator` с минимальным overhead (~0.7%).
-    - `iter_range(start, end)` — итерация по диапазону значений с O(log n) поиском границ и O(1) доступом к элементам.
-  - Реализованы стандартные iterator traits:
-    - `Iterator` — базовая итерация с `next()` и `size_hint()`.
-    - `ExactSizeIterator` — O(1) получение длины итератора через `len()`.
-    - `DoubleEndedIterator` — двунаправленная итерация с `next_back()`.
-  - Добавлены вспомогательные методы для range queries:
-    - `find_range_start_i16/i32/i64()` — поиск начала диапазона через binary search.
-    - `find_range_end_i16/i32/i64()` — поиск конца диапазона (exclusive bound).
-  - Производительность (бенчмарки на x86_64, release):
-    - `iter().next()`: **0.76ns** (i16), **1.26ns** (i32), **0.50ns** (i64) — в 2-4× быстрее целевого <2ns.
-    - Full scan: **~0.14ns per element** для 1000 элементов (throughput: **6.8 Gelem/s**).
-    - Range setup: **~30.6ns** для любого размера списка через binary search.
-    - Range scan: **~0.36ns per element** после setup.
-    - `rev_iter()` overhead: **-0.7%** (практически идентично прямому обходу).
-    - `ExactSizeIterator::len()`: **253-257 ps** (O(1) подтверждено).
-  - Сравнение с предыдущей реализацией:
-    - Zero-copy: **1.43 µs** для 10K элементов.
-    - Old (clone-based): **11.65 µs** для 10K элементов.
-    - **Ускорение: 8.1×** за счёт устранения аллокаций.
-  - Сравнение с стандартными коллекциями:
-    - vs `BTreeSet<i64>`: **10.8× быстрее** (1.46 µs vs 15.81 µs) благодаря contiguous memory и отсутствию pointer chasing.
-    - vs `Vec<i64>`: **7.5% overhead** (1.46 µs vs 1.35 µs) — практически идентичная производительность.
-  - Память и аллокации:
-    - **0 heap allocations** во время итерации (подтверждено 2.6× speedup vs Vec clone).
-    - Работает напрямую со slice'ами внутренних буферов (`data16`, `data32`, `data64`).
-    - Нет промежуточных Vec или других временных структур.
-  - Тестирование:
-    - 20+ unit-тестов покрывают edge cases: empty set, single element, encoding upgrades, range boundaries.
-    - Comprehensive benchmarks с Criterion: iterator latency, full scan, range queries, comparisons.
-    - Все тесты проходят, регрессий не обнаружено.
-      Отлично, тогда добавим **короткий и аккуратный блок** в стиле твоего Changelog, **без переписывания всего**, только то, что реально сделали в `network`.
-
-  - **network**
-    - Вынесено состояние соединения в отдельный модуль `connection_state`:
-      - Добавлен enum `ConnectionState`, описывающий жизненный цикл TCP-соединения (`New`, `Authenticated`, `Processing`, `Idle`, `Closing`).
-      - Реализован `Display` для `ConnectionState` с человекочитаемым строковым представлением.
-    - Добавлены структуры для управления и наблюдения за соединениями:
-      - ConnectionMetadata — метаданные соединения (ID, адрес клиента, текущее состояние, время подключения).
-      - ConnectionStats — потокобезопасная статистика соединения (uptime, idle time, счётчики команд, ошибок и трафика).
-      - `ConnectionSnapshot` — read-only snapshot состояния соединения для отдачи клиентам (`INFO`, мониторинг и т.п.).
-      - `ConnectionInfo` — объединение `metadata` + `stats` под `Arc` для безопасного совместного доступа.
-    - Добавлены вспомогательные методы:
-      - `uptime()` — время жизни соединения с момента подключения.
-      - `idle_time()` — время простоя с момента последней активности.
-    - Обновлён `network/mod.rs`:
-      - Добавлен публичный модуль `connection_state`.
-      - Документация модуля расширена описанием управления состояниями соединений.
-    - Интегрированы модули управления состоянием соединений:
-      - `connection_registry.rs` — централизованный реестр активных соединений.
-    - Добавлены тесты:
-      - `tests/connection_state_test.rs` — покрытие логики состояний соединения.
-
-* **benches/intset_bench.rs**
-  - Добавлен полный набор Criterion benchmarks для `IntSet` итераторов:
-    - `iter_next` — латентность одного `next()` вызова для i16/i32/i64 encoding.
-    - `iter_full_scan` — полный проход по коллекциям размером 100, 1K, 10K, 100K элементов.
-    - `iter_comparison` — сравнение zero-copy vs старого clone-based подхода.
-    - `rev_iter` — производительность прямого и обратного обхода.
-    - `iter_range_setup/scan/positions/reverse` — детальные метрики range queries.
-    - `iter_exact_size` — overhead вызова `len()` для разных размеров.
-    - `iter_allocations` — косвенная проверка отсутствия heap allocations.
-    - `comparison_btreeset/vec` — сравнение с `BTreeSet<i64>` и `Vec<i64>`.
-    - Edge cases: empty set, single element, empty range results.
-  - HTML отчёты с графиками через Criterion (доступны в `target/criterion/report/`).
-
-* **zdb**
-  - Добавлен `varint` (модуль `varint.rs`) и поддержка varint-encoding для формата V3.
-  - Добавил fazz тесты `encode_roundtrip.rs`
-
-* **ZDB / Streaming Parser**
-  - Добавлен SAX-style потоковый парсер `StreamingParser<R: Read>` — парсинг дампов без загрузки всего файла в память.
-  - Введён trait `ParseHandler` (event-driven): события `Header`, `Entry`, `End`, `Error`.
-  - Реализованы стандартные handler'ы: `CollectHandler`, `FilterHandler`, `CountHandler`, `CallbackHandler`, `TransformHandler`.
-  - Добавлен `Crc32Read` — reader-обёртка для вычисления CRC32 «на лету».
-
-* **Инфраструктура проекта**
-  - Создан файл `.github/CODEOWNERS` для автоматического назначения ревьюеров:
-    - Основной код (`src/`, `engine/`, `database/`, `network/`, `auth/`, `logging/`, `modules/`) под контролем @MiCkEyZzZ.
-    - Модуль ошибок `zumic-error/`, тесты (`tests/`, `fuzz/`, `benches/`), CI/CD (`.github/workflows/`, `.github/actions/`) — также назначен @MiCkEyZzZ.
-    - Документация (`docs/`, `book/`), скрипты (`scripts/`, `Makefile`, `build.rs`) — назначены @MiCkEyZzZ.
-  - Обеспечивает автоматическое уведомление владельца при изменении ключевых файлов и каталогов.
-  - Снижает риск пропуска ревью и централизует ответственность за основные компоненты проекта.
-  - Обновлён `pull_request_template.md` для автоматической проверки включения изменений в Changelog:
-    - Добавлен пункт `- [ ] Changelog updated if applicable`.
-  - Теперь PR без обновлённого Changelog нельзя считать полностью завершённым.
-
-* **benchmarks**
-  - Обновлённый набор bench'ей для QuickList: добавлены сценарии index lookup vs previous approach и измерения random/sequential access, push/pop и flatten/into_vecdeque.
-
-* **listpack**
-  - Добавил док-комментарии для тестовых ф-й в `listpack`.
-
-* **benches/listpack**
-  - Добавил бенчмарки для проверки производительности `listpack`.
-
-* **database/listpack**
-  - Реализованы операции `pop_front()` и `pop_back()` для удаления элементов с концов списка (Issue **#L1**):
-    - `pop_front()` выполняется за O(1) благодаря сдвигу указателя `head` без копирования данных.
-    - `pop_back()` временно работает за O(n) из-за forward scan для поиска последнего элемента.
-    - Добавлен механизм автоматического рецентрирования буфера для предотвращения fragmentation.
-    - Реализован helper-метод `recenter()` для оптимального размещения данных в буфере.
-    - Юнит-тесты покрывают edge cases: пустой список, один элемент, множественные операции, stress tests (1000 элементов).
-    - Бенчмарки показывают:
-      - `pop_front`: ~42 ns/операция (O(1)) для любого размера списка.
-      - `pop_back`: ~32 µs/операция (O(n)) — будет оптимизировано в Issue #L5 с backlen encoding.
-      - Stress test: `remove_all_from_start_500` = 21 µs (500 операций) vs `remove_all_from_end_500` = 427 µs — подтверждает 19× разницу между O(1) и O(n).
-  - Оптимизирована операция `remove()` с интеллектуальным выбором направления копирования (Issue **#L2**):
-    - `remove(0)` — O(1) операция через переиспользование `pop_front()` вместо O(n) копирования всех элементов.
-    - `remove(last)` — O(n) поиск + O(1) сдвиг `tail` указателя вместо O(n) копирования.
-    - `remove(middle)` — smart directional copy: копируется меньшая половина (left vs right), что дает ~2× ускорение.
-    - Добавлен helper-метод `find_element_pos()` для переиспользуемого поиска позиции элемента.
-    - Бенчмарки подтверждают улучшения:
-      - `remove(0)`: ~46 ns для любого размера (было ~100 µs для 5000 элементов) — **~2000× ускорение**.
-      - `remove(middle)`: ~159 µs для 5000 элементов благодаря копированию только половины данных.
-      - `remove(near_start/end)`: ~118-132 µs для 5000 элементов при удалении на 10% от края — **до 10× ускорение**.
-    - Добавлены 10 новых unit-тестов для проверки оптимизированного `remove()`: edge cases, sequential removals, stress tests.
-    - Все существующие тесты продолжают проходить — полная обратная совместимость.
-  - Добавлены операции управления размером ListPack:
-    - `clear()` — полная очистка списка без изменения ёмкости буфера, с восстановлением `head`, `tail` и маркера `0xFF`.
-    - `truncate(len)` — обрезка списка до заданной длины с корректным удалением хвостовых элементов.
-    - `resize(new_len, fill)` — изменение размера списка с автоматическим расширением (через `push_back`) или сокращением (через `truncate`).
-  - Реализовано повторное использование внутреннего буфера без realloc после `clear()`.
-
-* **tests / database/listpack**
-  - Добавлен полный набор unit-тестов для `clear`, `truncate` и `resize`:
-    - очистка пустого и непустого списка;
-    - проверка сохранения инвариантов (`head`, `tail`, `num_entries`, sentinel `0xFF`);
-    - повторное использование ListPack после `clear`;
-    - `truncate`: no-op при `len >= current`, корректное удаление элементов, `truncate(0)`;
-    - `resize`: увеличение, уменьшение, no-op, `resize(0)`, resize из пустого списка;
-    - проверка работы с большими элементами (`fill` > 256 байт).
-  - Тесты подтверждают корректность поведения и отсутствие деградации ёмкости буфера.
-
-### Изменено
-
-- Обновлён Makefile
+- **.github/workflows**
+  - Added HLL property test support in `property-tests.yml`.
 
 - **HLL module (`hll_base`)**
-  - Рефакторинг существующих функций:
+  - Integrated `HllSparse` and `HllDense` into the common module.
+  - Added **`HllStats`** structure for storing statistics.
+  - Added new functions:
+    - `with_threshold`, `merge`, `stats`, `convert_to_dense`, `is_sparse`.
+  - Covered base HLL logic with tests.
+
+- **tests**
+  - Added HLL property tests in `hll_property_tests.rs`.
+  - Added integration tests in `hll_integration_tests.rs`.
+
+- **Engine (`engine/zdb`)**
+  - Updated HLL handling logic in `decode` and `encode` to support new variants (sparse/dense).
+
+- **Network / Protocol (`network/protocol/serializer.rs`)**
+  - Updated HLL serialization (`serialize_response`) to correctly handle new HLL variants.
+
+- **Tests / Generators (`tests/generators.rs`)**
+  - Fixed the `hll_strategy` test function to correctly generate HLLs with new fields (`encoding`, `version`) and formats.
+
+- **benches/geo-benchmark**
+  - GeoSet performance benchmarks:
+    - Insertion (sequential vs bulk load)
+    - Point lookup by name and distance calculation
+    - Radius queries (R-tree and geohash+R-tree)
+    - k-NN search
+    - Geohash encoding at different precision levels
+    - False positive rate checks
+
+- **tests**
+  - Integration test for a restaurant search scenario in Kungur, Russia (`test_restaurant_search_scenario`).
+  - Integration test for neighboring geohash cell coverage with `include_neighbors` (`test_geohash_neighbor_coverage`).
+  - Integration test for geohash accuracy at different precision levels (`test_geohash_accuracy_by_precision`).
+  - Integration test for neighboring geohash cell directions (`test_geohash_neighbor_directions`).
+  - Integration test for geohash hierarchy, including parent/child relationships (`test_geohash_hierarchy`).
+  - Performance test for large datasets (10,000 points), including R-tree depth and geohash bucket distribution (`test_large_dataset_performance`).
+  - Integration test for query consistency between R-tree-only and R-tree+geohash (`test_query_consistency`).
+  - Edge coordinate test for Perm Krai, Russia (north-west, north-east, south-west, south-east, and center) (`test_edge_coordinates`).
+  - Integration test for geohash prefix search in the Kungur area, verifying that removed points do not share a common prefix (`test_geohash_prefix_search`).
+
+- **geo**
+  - Added a new `geohash` module (`geo/geo_hash.rs`) implementing:
+    - encoding and decoding coordinates into geohashes with different precision (`GeohashPrecision`);
+    - bounding box calculation (`BoundingBox`);
+    - neighboring cell lookup (`neighbor`, `all_neighbors`);
+    - parent and child cells (`parent`, `children`);
+    - geohash range generation for a given bbox (`geohash_ranges_for_bbox`);
+    - helper functions for prefix operations and prefix checks (`has_prefix`, `prefix`);
+  - Added tests for encoding correctness, neighbors, parent/child cells, and ranges.
+
+- **auth/session**
+  - In `cleanup`, added `spawn_cleanup_task` for background session cleanup. Added basic tests for it.
+  - Added `config` for session settings management.
+  - Added `manager` for creating, validating, expiring, and cleaning sessions.
+  - Added token implementation in `token.rs`.
+
+- **engine**
+  - Added memory integration. Implemented session methods and additional tests for `SessionStorage` behavior on `InMemoryStore`.
+  - Added `SessionStorage` trait in `storage`:
+    - `insert_session`, `get_session`, `remove_session`, `get_user_sessions`, `remove_user_sessions`, `cleanup_expired`, `len_session`, `is_empty`.
+
+- **zumic-error**
+  - Extended auth error types. Added session error handling via `SessionError` and additional tests for session error handling.
+
+- **pubsub**
+  - Fixed two inefficient functions in `subscriber.rs`: `with_payload_type_filter` and `with_string_pattern_filter` (Clippy).
+
+- **database/intset**
+  - Implemented a zero-copy iterator for `IntSet` with optimal performance (Issue **#INTSET-1**):
+    - `IntSetIter<'a>` — zero-copy iterator over all elements without memory allocation.
+    - `IntSetRangeIter<'a>` — zero-copy iterator over `[start, end]` range with binary search for O(log n) setup.
+    - `iter()` — direct traversal of elements in sorted order.
+    - `rev_iter()` — reverse traversal via `DoubleEndedIterator` with minimal overhead (~0.7%).
+    - `iter_range(start, end)` — iteration over a value range with O(log n) boundary search and O(1) element access.
+  - Implemented standard iterator traits:
+    - `Iterator` — base iteration with `next()` and `size_hint()`.
+    - `ExactSizeIterator` — O(1) iterator length via `len()`.
+    - `DoubleEndedIterator` — bidirectional iteration with `next_back()`.
+  - Added helper methods for range queries:
+    - `find_range_start_i16/i32/i64()` — range start lookup via binary search.
+    - `find_range_end_i16/i32/i64()` — range end lookup (exclusive bound).
+  - Performance (benchmarks on x86_64, release):
+    - `iter().next()`: **0.76ns** (i16), **1.26ns** (i32), **0.50ns** (i64) — 2-4× faster than the <2ns target.
+    - Full scan: **~0.14ns per element** for 1000 elements (throughput: **6.8 Gelem/s**).
+    - Range setup: **~30.6ns** for any list size via binary search.
+    - Range scan: **~0.36ns per element** after setup.
+    - `rev_iter()` overhead: **-0.7%** (practically identical to forward traversal).
+    - `ExactSizeIterator::len()`: **253-257 ps** (O(1) confirmed).
+  - Comparison with previous implementation:
+    - Zero-copy: **1.43 µs** for 10K elements.
+    - Old (clone-based): **11.65 µs** for 10K elements.
+    - **Speedup: 8.1×** by eliminating allocations.
+  - Comparison with standard collections:
+    - vs `BTreeSet<i64>`: **10.8× faster** (1.46 µs vs 15.81 µs) due to contiguous memory and no pointer chasing.
+    - vs `Vec<i64>`: **7.5% overhead** (1.46 µs vs 1.35 µs) — practically identical performance.
+  - Memory and allocations:
+    - **0 heap allocations** during iteration (confirmed by 2.6× speedup vs Vec clone).
+    - Works directly with slices of internal buffers (`data16`, `data32`, `data64`).
+    - No intermediate Vec or other temporary structures.
+  - Testing:
+    - 20+ unit tests covering edge cases: empty set, single element, encoding upgrades, range boundaries.
+    - Comprehensive Criterion benchmarks: iterator latency, full scan, range queries, comparisons.
+    - All tests pass, no regressions found.
+
+- **network**
+  - Extracted connection state into a separate `connection_state` module:
+    - Added `ConnectionState` enum describing the TCP connection lifecycle (`New`, `Authenticated`, `Processing`, `Idle`, `Closing`).
+    - Implemented `Display` for `ConnectionState` with a human-readable string representation.
+  - Added structures for connection management and observability:
+    - `ConnectionMetadata` — connection metadata (ID, client address, current state, connection time).
+    - `ConnectionStats` — thread-safe connection statistics (uptime, idle time, command/error/traffic counters).
+    - `ConnectionSnapshot` — read-only connection state snapshot for clients (`INFO`, monitoring, etc.).
+    - `ConnectionInfo` — `metadata` + `stats` under `Arc` for safe shared access.
+  - Added helper methods:
+    - `uptime()` — connection lifetime since connection.
+    - `idle_time()` — idle time since last activity.
+  - Updated `network/mod.rs`:
+    - Added public `connection_state` module.
+    - Extended module documentation with connection state management description.
+  - Integrated connection state management modules:
+    - `connection_registry.rs` — centralized registry of active connections.
+  - Added tests:
+    - `tests/connection_state_test.rs` — coverage for connection state logic.
+
+- **benches/intset_bench.rs**
+  - Added a full Criterion benchmark suite for `IntSet` iterators:
+    - `iter_next` — latency of a single `next()` call for i16/i32/i64 encoding.
+    - `iter_full_scan` — full scan over collections of 100, 1K, 10K, 100K elements.
+    - `iter_comparison` — comparison of zero-copy vs old clone-based approach.
+    - `rev_iter` — forward and reverse traversal performance.
+    - `iter_range_setup/scan/positions/reverse` — detailed range query metrics.
+    - `iter_exact_size` — `len()` call overhead for different sizes.
+    - `iter_allocations` — indirect check for absence of heap allocations.
+    - `comparison_btreeset/vec` — comparison with `BTreeSet<i64>` and `Vec<i64>`.
+    - Edge cases: empty set, single element, empty range results.
+  - HTML reports with Criterion graphs (available in `target/criterion/report/`).
+
+- **zdb**
+  - Added `varint` (`varint.rs` module) and varint-encoding support for V3 format.
+  - Added fuzz tests `encode_roundtrip.rs`.
+
+- **ZDB / Streaming Parser**
+  - Added SAX-style streaming parser `StreamingParser<R: Read>` — parsing dumps without loading the entire file into memory.
+  - Introduced `ParseHandler` trait (event-driven): `Header`, `Entry`, `End`, `Error` events.
+  - Implemented standard handlers: `CollectHandler`, `FilterHandler`, `CountHandler`, `CallbackHandler`, `TransformHandler`.
+  - Added `Crc32Read` — a reader wrapper for on-the-fly CRC32 calculation.
+
+- **Project Infrastructure**
+  - Created `.github/CODEOWNERS` for automatic reviewer assignment:
+    - Core code (`src/`, `engine/`, `database/`, `network/`, `auth/`, `logging/`, `modules/`) owned by @MiCkEyZzZ.
+    - Error module `zumic-error/`, tests (`tests/`, `fuzz/`, `benches/`), CI/CD (`.github/workflows/`, `.github/actions/`) also assigned to @MiCkEyZzZ.
+    - Documentation (`docs/`, `book/`), scripts (`scripts/`, `Makefile`, `build.rs`) assigned to @MiCkEyZzZ.
+  - Ensures automatic owner notification when key files and directories change.
+  - Reduces risk of missed reviews and centralizes responsibility for core project components.
+  - Updated `pull_request_template.md` to include a changelog check:
+    - Added `- [ ] Changelog updated if applicable`.
+  - A PR without an updated changelog is no longer considered fully complete.
+
+- **benchmarks**
+  - Updated QuickList benchmark suite: added index lookup vs previous approach scenarios and measurements for random/sequential access, push/pop, and flatten/into_vecdeque.
+
+- **listpack**
+  - Added doc comments for test functions in `listpack`.
+
+- **benches/listpack**
+  - Added benchmarks for `listpack` performance validation.
+
+- **database/listpack**
+  - Implemented `pop_front()` and `pop_back()` for removing elements from list ends (Issue **#L1**):
+    - `pop_front()` runs in O(1) by shifting the `head` pointer without data copying.
+    - `pop_back()` currently runs in O(n) due to forward scan to find the last element.
+    - Added automatic buffer recentering mechanism to prevent fragmentation.
+    - Implemented `recenter()` helper method for optimal data placement in the buffer.
+    - Unit tests cover edge cases: empty list, single element, multiple operations, stress tests (1000 elements).
+    - Benchmarks show:
+      - `pop_front`: ~42 ns/op (O(1)) for any list size.
+      - `pop_back`: ~32 µs/op (O(n)) — to be optimized in Issue #L5 with backlen encoding.
+      - Stress test: `remove_all_from_start_500` = 21 µs (500 operations) vs `remove_all_from_end_500` = 427 µs — confirming 19× difference between O(1) and O(n).
+  - Optimized `remove()` with intelligent copy direction selection (Issue **#L2**):
+    - `remove(0)` — O(1) operation by reusing `pop_front()` instead of O(n) copying all elements.
+    - `remove(last)` — O(n) search + O(1) `tail` pointer shift instead of O(n) copying.
+    - `remove(middle)` — smart directional copy: copies the smaller half (left vs right), giving ~2× speedup.
+    - Added `find_element_pos()` helper method for reusable element position lookup.
+    - Benchmarks confirm improvements:
+      - `remove(0)`: ~46 ns for any size (was ~100 µs for 5000 elements) — **~2000× speedup**.
+      - `remove(middle)`: ~159 µs for 5000 elements by copying only half the data.
+      - `remove(near_start/end)`: ~118-132 µs for 5000 elements when removing at 10% from edge — **up to 10× speedup**.
+    - Added 10 new unit tests for optimized `remove()`: edge cases, sequential removals, stress tests.
+    - All existing tests continue to pass — full backward compatibility.
+  - Added ListPack size management operations:
+    - `clear()` — fully clears the list without changing buffer capacity, restoring `head`, `tail`, and `0xFF` sentinel.
+    - `truncate(len)` — truncates the list to the given length with correct tail element removal.
+    - `resize(new_len, fill)` — changes list size with automatic expansion (via `push_back`) or shrinking (via `truncate`).
+  - Implemented internal buffer reuse without realloc after `clear()`.
+
+- **tests / database/listpack**
+  - Added a full unit test suite for `clear`, `truncate`, and `resize`:
+    - clearing empty and non-empty lists;
+    - invariant checks (`head`, `tail`, `num_entries`, `0xFF` sentinel);
+    - ListPack reuse after `clear`;
+    - `truncate`: no-op when `len >= current`, correct element removal, `truncate(0)`;
+    - `resize`: grow, shrink, no-op, `resize(0)`, resize from empty list;
+    - large-element handling (`fill` > 256 bytes).
+  - Tests confirm correct behavior and no buffer capacity degradation.
+
+### Changed
+
+- Replaced legacy `Makefile` with `justfile`, preserving existing development workflows and recipes.
+- Rewrote `AGENTS.md` in English and aligned it with Zumic workflow conventions.
+- Updated `.zed/settings.json` with project-oriented Rust/TOML/Markdown and rust-analyzer settings.
+- Translated configuration and metadata comments to English and cleaned up formatting in `taplo.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `clippy.toml`, `deny.toml`, `.gitignore`, `.env.example`, and `.gitattributes`.
+- Updated GitHub Actions workflow branch triggers from `master` to `main` where they referred to repository branches.
+
+- **HLL module (`hll_base`)**
+  - Refactored existing functions:
     - `new`, `add`, `estimate_cardinality`, `get_register`, `set_register`.
 
 - **engine**
-  - в `memory.rs` исправлена логика заимствования в функции `geo_radius`:
-    используется `get_mut` вместо `get`, так как вызов `GeoSet::radius` и последующий доступ к данным требуют изменяемой ссылки.
-    Исправлено нарушение правил заимствования Rust и потенциальная ошибка работы с памятью.
+  - Fixed borrow logic in `memory.rs` in `geo_radius`:
+    uses `get_mut` instead of `get` because `GeoSet::radius` and subsequent data access require a mutable reference.
+    Fixed a Rust borrow-rule violation and a potential memory-handling bug.
 
 - **geo**
-  - обновлён модуль `geo_base.rs` для интеграции `geohash`:
-    - `GeoSet` теперь поддерживает индексацию гео-объектов с использованием `geohash`;
-    - добавлены методы `get_geohash`, `radius_with_geohash`, `bbox_query` и `geohash_stats`;
-    - улучшена функция добавления и обновления точек (`add`) с пересборкой индексов;
-    - добавлены тесты для проверки интеграции геохеша с `GeoSet`, поиска по радиусу, ближайших соседей и корректности статистики;
-    - исправлена фильтрация по координатам и обработка краевых случаев.
+  - Updated `geo_base.rs` for geohash integration:
+    - `GeoSet` now supports geohash-based geo-object indexing;
+    - added `get_geohash`, `radius_with_geohash`, `bbox_query`, and `geohash_stats` methods;
+    - improved point add/update logic (`add`) with index rebuilding;
+    - added tests for geohash integration with `GeoSet`, radius search, nearest neighbors, and statistics correctness;
+    - fixed coordinate filtering and edge case handling.
 
 - **examples**
-  - Переименован пакет в `Cargo.toml` с `examples` на `zumic_examples`.
-    Это исправление связано с тем, что имя examples конфликтовало с внутренними директориями сборки Cargo, из-за чего Dependabot не мог обновлять зависимости и анализировать workspace.
+  - Renamed package in `Cargo.toml` from `examples` to `zumic_examples`.
+    This fixes a conflict with Cargo's internal build directories that prevented Dependabot from updating dependencies and analyzing the workspace.
 
 - **auth/session**
-  - в `manager.rs` изменина логика работы ф-ии `create_session_from_token`:
-    - устранена возможность race condition между read & write
-    - проверка лимита и создание сессии теперь выполняются атомарно
-    - гарантируется соблюдение лимита при высокой конкурентности
-  - Изменена логика работы ф-ии `validate_session_full`:
-    - валидация и обновление активности выполняются под одним `write-lock`
-    - используется метод `with_session` для атомарной проверки и модификации сессии;
-    - устранены потенциальные race condition при конкурентной валидации.
-  - Изменена логика работы ф-ии `get_username`:
-    - устранены лишние `drop` и повторные `write-lock`
-    - проверка истечения сессии и чтение username выполняются атомрано под одним `write-lock`
-    - повышена корректность работы при конкурентном доступе
+  - Changed `create_session_from_token` logic in `manager.rs`:
+    - eliminated a potential race condition between read and write;
+    - limit check and session creation are now performed atomically;
+    - guarantees limit enforcement under high concurrency.
+  - Changed `validate_session_full` logic:
+    - validation and activity update are performed under a single `write-lock`;
+    - uses `with_session` for atomic session check and modification;
+    - eliminated potential race conditions during concurrent validation.
+  - Changed `get_username` logic:
+    - removed unnecessary `drop` and repeated `write-lock`;
+    - session expiry check and username read are performed atomically under one `write-lock`;
+    - improved correctness under concurrent access.
 
 - **zumic-error**
-  - в `types/auth.rs` для SessionError добавлены доп. поля: `UserAgentMismatch`, `TokenExpired`, `TokenRevoked`. И во всех ф-х и методах добавлена обработка этих полей. Добавлены доп. тесты для проверки работы новой логики и исправлены существующие тесты.
-  - в `status_code.rs` для enum `StatusCode` добавлено доп. поле `Unauthorized`.
-  - добавлен `Unauthorized` в `http_status()`
-  - добавлен `Unauthorized` в `log_level()`
-  - дополнен тест `test_http_mapping` для проверки логики с этим полем.
+  - Added extra fields to `SessionError` in `types/auth.rs`: `UserAgentMismatch`, `TokenExpired`, `TokenRevoked`. Updated all functions and methods to handle these fields. Added tests for the new logic and fixed existing tests.
+  - Added `Unauthorized` to `StatusCode` in `status_code.rs`.
+  - Added `Unauthorized` to `http_status()`.
+  - Added `Unauthorized` to `log_level()`.
+  - Extended `test_http_mapping` to cover this field.
 
 - **auth/session**
-  - в `config.rs` добавлено поле `validate_user_agent` в `SessionConfig` для проверки IP-адреса для защиты от hijacking.
-  - изменена ф-я `validate_user_agent` и доработана ф-я `build`. Добавлены доп. тесты.
+  - Added `validate_user_agent` field to `SessionConfig` in `config.rs` for IP/user-agent validation to protect against hijacking.
+  - Changed `validate_user_agent` and updated `build`. Added tests.
 
 - **engine**
-  - в `storage.rs` для трейта `SessionStorage` добавлен доп. метод `with_session`.
-  - в `memory.rs` добавил реализацию метода `with_session`.
+  - Added `with_session` method to the `SessionStorage` trait in `storage.rs`.
+  - Implemented `with_session` in `memory.rs`.
 
 - **database/intset**
-  - Полностью переработан механизм итерации с устранением heap allocations:
-    - Старый `iter()` возвращал `impl Iterator` с клонированием Vec — требовал N аллокаций для коллекции размера N.
-    - Новый `iter()` возвращает `IntSetIter<'a>` с прямыми ссылками на slice'ы — 0 аллокаций.
-    - Улучшена производительность в 8.1× по сравнению со старой реализацией.
-  - Оптимизирован `upgrade()`: теперь очищает старые буферы (`clear()`) после миграции данных для освобождения памяти.
-  - Добавлены `#[inline]` аннотации на критические методы для агрессивной оптимизации компилятора.
-  - Расширена документация всех публичных методов с примерами использования и указанием сложности операций.
-  - Улучшена проверка границ в `contains()` и `remove()`: early return для значений вне диапазона encoding.
+  - Fully reworked iteration mechanism to eliminate heap allocations:
+    - Old `iter()` returned `impl Iterator` with Vec cloning — requiring N allocations for a collection of size N.
+    - New `iter()` returns `IntSetIter<'a>` with direct slice references — 0 allocations.
+    - Performance improved by 8.1× compared to the old implementation.
+  - Optimized `upgrade()`: now clears old buffers (`clear()`) after data migration to free memory.
+  - Added `#[inline]` annotations on critical methods for aggressive compiler optimization.
+  - Expanded documentation for all public methods with usage examples and operation complexity.
+  - Improved boundary checks in `contains()` and `remove()`: early return for values outside encoding range.
 
 - **database/listpack**
-  - Рефакторинг реализации listpack.
-  - Исправлены пограничные случаи и поведение при интенсивных push/pop.
+  - Refactored listpack implementation.
+  - Fixed edge cases and behavior under intensive push/pop.
 
 - **zdb**
-  - Интегрирован `varint` в кодеки: `decode`, `encode` и файловые утилиты (включая streaming-путь).
-  - Все места записи/чтения длин (ключи, строки, коллекции, compressed blobs и т.д.) теперь используют единую версионно-чувствительную логику `read_length` / `write_length`.
+  - Integrated `varint` into codecs: `decode`, `encode`, and file utilities (including streaming path).
+  - All length read/write locations (keys, strings, collections, compressed blobs, etc.) now use unified version-aware `read_length` / `write_length` logic.
 
 - **encode / write**
-  - Добавлена функция `write_value_with_version` (version-aware); `write_value` вызывает её с `FormatVersion::current()`. Это приводит к однозначному формату сериализации в зависимости от целевой версии.
+  - Added `write_value_with_version` (version-aware); `write_value` calls it with `FormatVersion::current()`. This yields an unambiguous serialization format depending on the target version.
 
 - **streaming**
-  - `StreamingParser::read_next_entry` исправлен: чтение длины ключа — version-aware (поддержка varint для V3).
-  - Логика EOF/UnexpectedEof улучшена: внезапный EOF трактуется как корректный только для пустого дампа; если EOF встречён после хотя бы одной успешно разобранной записи — возвращается `UnexpectedEof`.
+  - Fixed `StreamingParser::read_next_entry`: key length reading is now version-aware (varint support for V3).
+  - Improved EOF/UnexpectedEof logic: sudden EOF is treated as valid only for an empty dump; if EOF occurs after at least one successfully parsed record, `UnexpectedEof` is returned.
 
 - **tests**
-  - Обновлены property tests: `property_tests.rs` — тест `cross_version_compatibility_v1_to_v2` теперь корректно использует `read_value_with_version` / `write_value_with_version` там, где необходима проверка cross-version.
-  - Обновлены и добавлены regression-тесты на усечённые (truncated) дампы/блоки и для поведения при несоответствии CRC.
-  - Fuzz targets обновлены/расширены для проверки `TAG_COMPRESSED` и corrupted zstd-блоков.
+  - Updated property tests: `property_tests.rs` — `cross_version_compatibility_v1_to_v2` now correctly uses `read_value_with_version` / `write_value_with_version` where cross-version checks are needed.
+  - Updated and added regression tests for truncated dumps/blocks and CRC mismatch behavior.
+  - Fuzz targets updated/extended to verify `TAG_COMPRESSED` and corrupted zstd blocks.
 
 - **errors**
-  - Интеграция с отдельным крейтом ошибок `zumic-error`.
-  - `read_*` / `streaming` функции теперь возвращают семантичный `ZdbError` с подробным контекстом (`offset`, `key`, `tag`, `hint`).
+  - Integrated with the separate `zumic-error` crate.
+  - `read_*` / `streaming` functions now return semantic `ZdbError` with detailed context (`offset`, `key`, `tag`, `hint`).
 
 - **fuzz**
-  - Изменил фаз тест `decode_value.rs`, добавил версию V3
+  - Updated `decode_value.rs` fuzz test, added V3 version.
 
 - **database/quicklist**
-  - Полностью переработан механизм индексирования сегментов:
-    - Заменён `HashMap` / full-rebuild на префиксный массив `segment_starts` (prefix sums) — O(log n) lookup через бинарный поиск.
-    - Введено ленивое (lazy) восстановление индекса: перестройка выполняется только при первом обращении после мутаций.
-    - Реализованы инкрементальные обновления `segment_starts` (update only from changed segment) вместо полного rebuild после каждой операции.
-    - Добавлен кеш последнего доступа (last accessed segment) для ускорения последовательных паттернов доступа (LPUSH/RPOP и т.п.).
-    - Индекс теперь сериализуется вместе с QuickList (serde roundtrip сохраняет `segment_starts`), что сокращает время восстановления при загрузке.
-  - Производительность:
-    - Значительное ускорение lookup/индексации по сравнению с прежней реализацией; бенчмарки показывают многократное улучшение (вынесено в benchmarks/ — см. bench-отчёты).
-    - Накладные операции по оптимизации вынесены в условную проверку с порогом (ops_since_optimize / optimize_threshold), что устранило дорогостоящие оптимизации на каждом пуше.
-  - Надёжность и корректность:
-    - Инкрементальные обновления сохраняют корректность после миллионов операций (покрыто тестами и валидациями).
-    - Сериализация/десериализация гарантируют восстановление валидного состояния индекса (ensure_valid_state).
-  - Файлы: `src/database/quicklist.rs`
+  - Fully reworked segment indexing mechanism:
+    - Replaced `HashMap` / full-rebuild with prefix array `segment_starts` (prefix sums) — O(log n) lookup via binary search.
+    - Introduced lazy index recovery: rebuild is performed only on first access after mutations.
+    - Implemented incremental `segment_starts` updates (update only from changed segment) instead of full rebuild after each operation.
+    - Added last-accessed segment cache to speed up sequential access patterns (LPUSH/RPOP, etc.).
+    - Index is now serialized with QuickList (serde roundtrip preserves `segment_starts`), reducing recovery time on load.
+  - Performance:
+    - Significant lookup/indexing speedup compared to previous implementation; benchmarks show multiple-fold improvement (see benchmark reports).
+    - Optimization overhead moved behind a threshold check (ops_since_optimize / optimize_threshold), eliminating expensive optimizations on every push.
+  - Reliability and correctness:
+    - Incremental updates remain correct after millions of operations (covered by tests and validations).
+    - Serialization/deserialization guarantees recovery of a valid index state (ensure_valid_state).
+  - Files: `src/database/quicklist.rs`
 
 - **database/listpack**
-  - Исправлена логика `grow_and_center()`: теперь корректно проверяет наличие места перед `head` и после `tail` при вставке элементов.
-  - Упрощены методы `push_front()` и `push_back()`: используется готовый `encode_varint()` вместо дублирования кода.
-  - Оптимизирован `grow_and_center()`: выделяет буфер с 2× запасом (`need * 2`) для амортизации будущих операций.
-  - Добавлена реализация `Clone` для `ListPack` для корректных бенчмарков с pre-populated списками.
-  - Расширена документация методов с примерами использования и пояснением временной сложности операций.
+  - Fixed `grow_and_center()` logic: now correctly checks for space before `head` and after `tail` when inserting elements.
+  - Simplified `push_front()` and `push_back()`: uses ready `encode_varint()` instead of duplicated code.
+  - Optimized `grow_and_center()`: allocates buffer with 2× headroom (`need * 2`) to amortize future operations.
+  - Added `Clone` implementation for `ListPack` for correct benchmarks with pre-populated lists.
+  - Expanded method documentation with usage examples and time complexity explanations.
 
-### Исправлено
+### Fixed
 
 - **database/dict**
-  - Исправлена сигнатура `get`: теперь использует `&self` вместо `&mut self`, что восстанавливает корректный read-only контракт API.
-  - Удалён вызов `rehash_step()` из `get`, чтобы избежать скрытой мутации во время чтения.
-  - Рекурсивный `remove_from_chain` заменён на итеративную реализацию, предотвращающую stack overflow при длинных collision chains.
-  - Исправлен `expand_if_needed`: при `size == 0` теперь корректно инициализируется `INITIAL_SIZE`, предотвращая невозможность расширения.
-  - Исправлены edge cases при:
-    - вставке в пустой словарь;
-    - удалении последнего элемента;
-    - работе во время активного рехеширования.
+  - Fixed `get` signature: now uses `&self` instead of `&mut self`, restoring the correct read-only API contract.
+  - Removed `rehash_step()` call from `get` to avoid hidden mutation during reads.
+  - Replaced recursive `remove_from_chain` with an iterative implementation, preventing stack overflow on long collision chains.
+  - Fixed `expand_if_needed`: when `size == 0`, it now correctly initializes `INITIAL_SIZE`, preventing expansion failure.
+  - Fixed edge cases when:
+    - inserting into an empty dictionary;
+    - removing the last element;
+    - operating during active rehashing.
+- Fixed format desynchronization (varint vs fixed-length) — length read/write is now consistent by version.
+- Fixed an issue where `StreamingParser` tried to read a 4-byte length in files written with varint (V3), leading to incorrect large lengths and subsequent `UnexpectedEof`.
+- Rewrote `skip_bytes`: now strictly reads exactly N bytes and returns `UnexpectedEof` if the stream is truncated (eliminated silent corruption when skipping truncated blocks).
+- Fixed CRC check logic in `read_dump` / `read_dump_streaming_file` — computed CRC is verified against the recorded one, CRC tests are now stable.
+- Fixed streaming/proptest tests that failed due to serialization version desynchronization.
+- Fixed minor typos and made error hints consistent.
+- Fixed `clippy::approx_constant` warnings in `benches/benches/sds_benchmark/sds_numeric_bench.rs` and `src/database/sds/sds_numeric.rs`.
+- Fixed `clippy::unused_io_amount` in `src/network/connection.rs` by handling the read result explicitly.
+- Fixed `zumic-error` serde-gated test dependency/configuration by enabling `serde_json` and correcting serde feature wiring.
 
-- Исправлена рассинхронизация форматов (варинт vs fixed-length) — теперь чтение/запись длин согласованы по версии.
-- Исправлена проблема, из-за которой `StreamingParser` пытался читать 4-байтовую длину в файлах, записанных varint (V3) — приводило к неверным больших length и последующим `UnexpectedEof`.
-- `skip_bytes` переписан: теперь строго читает ровно N байт и возвращает `UnexpectedEof`, если поток усечён (устранена silent corruption при пропуске усечённых блоков).
-- Исправлена логика проверки CRC в `read_dump` / `read_dump_streaming_file` — вычисляемый CRC сверяется с записанным, тесты на CRC теперь стабильны.
-- Исправлены тесты streaming/proptest, которые падали из-за рассинхронизации версии сериализации.
-- Исправлены мелкие опечатки и консистентно приведены error-hints.
+### Removed
 
-### Удалено
+- Removed outdated temporary workarounds and duplicate length read/write implementations — now the single source of truth is `read_length` / `write_length`.
 
-- Удалены устаревшие временные костыли и дублирующие реализации чтения/записи длин — теперь единственная source-of-truth: `read_length` / `write_length`.
-
-### Принятые критерии (acceptance)
+### Acceptance Criteria
 
 - **IntSet Iterator (Issue #INTSET-1):**
-  - ✅ `iter().next()` латентность < 2ns: достигнуто 0.5-1.3ns (в 2-4× быстрее цели).
-  - ✅ Full scan < 1ns per element: достигнуто ~0.14ns (в 7× быстрее цели).
-  - ✅ 0 heap allocations: подтверждено 8.1× speedup vs clone-based.
-  - ✅ Range setup < 30ns: достигнуто ~30.6ns (в пределах цели).
-  - ✅ Reverse iterator overhead < 10%: достигнуто -0.7% (практически идентично).
-  - ✅ 2-3× faster than BTreeSet: достигнуто 10.8× (превзошли ожидания).
-  - ✅ Comparable to Vec performance: 7.5% overhead (практически идентично).
+  - ✅ `iter().next()` latency < 2ns: achieved 0.5-1.3ns (2-4× faster than target).
+  - ✅ Full scan < 1ns per element: achieved ~0.14ns (7× faster than target).
+  - ✅ 0 heap allocations: confirmed by 8.1× speedup vs clone-based.
+  - ✅ Range setup < 30ns: achieved ~30.6ns (within target).
+  - ✅ Reverse iterator overhead < 10%: achieved -0.7% (practically identical).
+  - ✅ 2-3× faster than BTreeSet: achieved 10.8× (exceeded expectations).
+  - ✅ Comparable to Vec performance: 7.5% overhead (practically identical).
 
 - **QuickList Indexing:**
-  - Индекс lookup стал многократно быстрее по сравнению с предыдущей реализацией.
-  - Нулевые регрессии по sequential access (LPUSH/RPOP) — кеширование обеспечивает сохранение производительности.
-  - Инкрементальные обновления корректно работают после длительных нагрузок и проходят serde roundtrip.
+  - Index lookup became multiple times faster compared to the previous implementation.
+  - No regressions for sequential access (LPUSH/RPOP) — caching preserves performance.
+  - Incremental updates work correctly after long workloads and pass serde roundtrip.
 
 ### Benchmarks
 
 - **IntSet Iterator (Issue #INTSET-1):**
-  - `iter().next()`: 0.76ns (i16), 1.26ns (i32), 0.50ns (i64) — в 2-4× быстрее целевого <2ns.
-  - Full scan: ~0.14ns per element (throughput: 6.8 Gelem/s) — в 7× быстрее целевого <1ns.
-  - Zero-copy vs Old: 1.43 µs vs 11.65 µs — ускорение 8.1×.
-  - vs BTreeSet: 1.46 µs vs 15.81 µs — ускорение 10.8×.
-  - vs Vec<i64>: 1.46 µs vs 1.35 µs — overhead 7.5%.
+  - `iter().next()`: 0.76ns (i16), 1.26ns (i32), 0.50ns (i64) — 2-4× faster than <2ns target.
+  - Full scan: ~0.14ns per element (throughput: 6.8 Gelem/s) — 7× faster than <1ns target.
+  - Zero-copy vs Old: 1.43 µs vs 11.65 µs — 8.1× speedup.
+  - vs BTreeSet: 1.46 µs vs 15.81 µs — 10.8× speedup.
+  - vs Vec<i64>: 1.46 µs vs 1.35 µs — 7.5% overhead.
   - Range setup: ~30.6ns (O(log n) binary search).
-  - Range scan: ~0.36ns per element после setup.
-  - Reverse iterator: -0.7% overhead (практически идентично прямому обходу).
+  - Range scan: ~0.36ns per element after setup.
+  - Reverse iterator: -0.7% overhead (practically identical to forward traversal).
   - ExactSizeIterator::len(): 253-257 ps (O(1)).
 
 - **ListPack Clear/Truncate/Resize:**
-  - Добавлены Criterion-бенчмарки для операций `clear`, `truncate` и `resize` в `listpack_clear_truncate_resize.rs`.
-  - Результаты бенчмарков (x86_64, release):
+  - Added Criterion benchmarks for `clear`, `truncate`, and `resize` in `listpack_clear_truncate_resize.rs`.
+  - Benchmark results (x86_64, release):
     - `clear(10_000)` — ~210 µs (O(1)).
     - `resize(0 → 10_000)` — ~215 µs (O(n)).
     - `resize(no-op)` — ~22 µs (O(1)).
     - `truncate(10_000 → 5_000)` — ~75 ms (O(n²)).
     - `truncate(10_000 → 0)` — ~98 ms (O(n²)).
     - `resize(10_000 → 100)` — ~98 ms (O(n²)).
-  - Медленная производительность `truncate` и `resize` при уменьшении размера является **ожидаемой** и обусловлена текущей реализацией `pop_back` с линейным проходом по данным.
+  - Slow `truncate` and shrinking `resize` performance is **expected** and caused by the current `pop_back` implementation with linear data traversal.
 
 ## [v0.5.0] - 2025-12-07
 
-### Добавлено
+### Added
 
 - **error / zdb**
-  - Новый модуль ошибок для ZDB: `zumic-error/src/types/zdb_error.rs`.
-  - Введён `enum ZdbError` с конкретными вариантами ошибок:
+  - New ZDB error module: `zumic-error/src/types/zdb_error.rs`.
+  - Introduced `enum ZdbError` with specific error variants:
     - `CorruptedData`, `UnsupportedVersion`, `InvalidTag`, `CompressionError`, `UnexpectedEof`, `Io`, `Other`.
-  - Каждому варианту добавлен контекст для точной диагностики:
-    - `tag: Option<u8>` — тег/тип записи, если известен;
-    - `offset: Option<u64>` — позиция в файле (byte offset);
-    - `key: Option<String>` — текущий ключ/идентификатор записи (если применимо);
-    - `source: Option<Box<dyn std::error::Error + Send + Sync>>` — оригинальная ошибка-источник.
-  - Используется `thiserror::Error` для структурированных сообщений и автоматической реализации `Display`/`source`.
-  - Добавлена конвертация `From<ZdbError> for std::io::Error` для совместимости с существующими API, где требуется `io::Error`.
-  - В случае критичных ошибок формируются читаемые recovery-hints (например: `"Try using --repair"`, `"Check snapshot integrity"`, `"Consider running zdb-repair tool"`), которые включаются в `Display`/логи.
-- **zumic**
-  - Пример файла `.env.example` с основными переменными окружения для удобства разработки и запуска проекта.
-- **engine**
-  - Добавлен асинхронный трейт `AsyncStorage` для плавного перехода к асинхронной версии.
-  - Добавлено и полностью реализовано компактирование и снапшоты AOF (Issue **P2**):
-    - Фоновый поток компактизации (background compaction thread) с настраиваемым интервалом и порогами.
-    - Создание полных снапшотов (full snapshot) — дамп состояния в момент времени.
-    - Инкрементальный AOF после снапшота (rotate log files) и логика ротации AOF.
-    - Атомарный swap нового компактного файла (temp → prod) для безопасной замены AOF/snapshot файлов.
-    - Recovery strategy: восстановление через snapshot + инкрементальный AOF replay, включая корректную обработку неполных/коррумпированных записей в хвосте AOF.
-    - Конфигурируемые пороги компактизации (по размеру файла, по количеству записей, по времени).
-    - Graceful handling компактификации при shutdown: финальный flush и опциональный финальный снапшот.
-    - Метрики для мониторинга: частота компактизации, размеры файлов, время восстановления, количество операций компактизации и т.д.
-    - Юнит- и интеграционные тесты для основных сценариев компактизации и восстановления.
-  - Новый модуль: `src/engine/compaction.rs`.
-  - Расширен модуль: `src/engine/aof.rs` (логика ротации, recovery-интеграция).
-  - Интеграция RecoveryManager/CompactionManager в `PersistentStore` (инициализация, trigger_compaction, create_snapshot, метрики).
-  - Интеграция RecoveryManager/CompactionManager в `PersistentStore` (инициализация, trigger_compaction, create_snapshot, метрики).
-- **error**:
-  - Добавлены ошибки для декодирования zsp-протокола: `zsp_decoder`;
-  - Добавлены ошибки для кодирования zsp-протокола: `zsp_encoder`;
-  - Добавлены ошибки для версионирования zsp-протокола: `zsp_version`;
-  - Добавлены ошибки для парсинга zsp-протокола: `zsp_parser`;
-  - Добавлены ошибки для сериализации zsp-протокола: `zsp_serialization`;
-- **zsp**
-  - Добавлен файл для версионирования протокола: `version.rs`;
-- **zumic**
-  - Добавлены дполнительные правила в: `taplo.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `clippy.toml`
-  - Добавлено подробное описание в `Makefile`
-    Отлично! Давай аккуратно добавим выполнение **Issue #GEO-1** в твой Changelog. Можно оформить так:
-- **database/geo**
-  - Реализован **R-tree** для 2D spatial indexing (Issue **#GEO-1**):
-  - Поддержка **bulk loading** для эффективного построения дерева.
-- **Nearest neighbor search (k-NN)** и **range queries** через bounding box.
-  - Инкрементальные обновления: вставка/удаление без полного rebuild.
-  - Бенчмарки показывают высокую производительность:
-    - radius queries < 1 µs – 1.6 µs на 100k точек
-    - k-NN queries ~18–19 ms на 100k точек
-    - throughput до 25–94 M elements/s в зависимости от операции и размера.
-    - Метрики использования памяти: overhead 91–212% относительно flat array (для R-tree приемлемо).
-    - Модули: `geo_rtree.rs`, интеграция в `geo.rs`.
-    - Юнит- и интеграционные тесты пройдены успешно.
-- **database/bitmap**
-  - Реализован SIMD-accelerated bitcount (Issue #BITMAP-1):
-    - Использование popcnt для современных x86_64 CPU.
-    - SIMD ускорение через AVX2/AVX-512 для пакетной обработки битов.
-    - Fallback на lookup-таблицу для старых CPU.
-    - Runtime feature detection и автоматический выбор оптимального алгоритма.
-    - Поддержка выравненной и невыравненной памяти (aligned/unaligned).
-    - Benchmark suite для сравнения производительности всех реализаций.
-    - Метрики throughput и latency для анализа производительности.
-- **logging**
-  - Реализован менеджмент конфигурации логирования (Issue **#LOG-1**):
-  - Структура `LoggingConfig` для хранения всех параметров логирования (`level`, `format`, `log_dir`, `rotation`, `console_enabled`, `file_enabled`, `max_file_size_mb`, `retention_days`).
-  - Поддержка чтения конфигурации из `src/config/default.toml`.
-  - Валидация конфигурации при старте сервера.
-  - Hot-reload для non-critical параметров (`level`, фильтры модулей).
-  - Переопределение через environment variables: `ZUMIC_LOG_LEVEL`, `ZUMIC_LOG_DIR`.
-  - Пер-модульная настройка уровня логирования через `RUST_LOG`.
-  - Юнит- и интеграционные тесты для проверки корректной работы конфигурации.
-  - Реализованы множественные форматы вывода логов:
-    - JSON-формат для интеграции с ELK/Loki (структурированные записи с полями `timestamp`, `level`, `target`, `span`, `fields`, `message`).
-    - Compact-формат для контейнеров/ограниченных сред.
-    - Pretty-формат с цветами и читаемым оформлением для разработки.
-    - Поддержка дополнительных полей: `instance_id`, `version`, `environment`.
-    - Конфигурируемый формат timestamp и timezone.
-    - Управление включением/исключением полей span для снижения verbosity.
-    - Файлы: `src/logging/formatter.rs`, `src/logging/formats/*`.
-  - Полноценный менеджмент конфигурации логирования:
-    - Структура конфигурации `LoggingConfig` (уровень, формат, каталог логов, политика ротации, включение консоли/файла, max_size, retention и т.д.).
-    - Чтение и валидация конфигурации из `src/config/default.toml`.
-    - Переопределение параметров через переменные окружения (`ZUMIC_LOG_LEVEL`, `ZUMIC_LOG_DIR`) и поддержка per-module уровней (`RUST_LOG`).
-    - Hot-reload для non-critical параметров (уровни, фильтры).
-    - Файл: `src/logging/config.rs`, `src/config/default.toml`.
-  - Надёжное управление lifecycle non-blocking guards:
-    - `LoggingHandle` для хранения `WorkerGuard` (file / network) и управления shutdown/flush.
-    - Методы: `flush()` (инкремент метрик + точка для будущего explicit flush), `shutdown()` и `shutdown_async()` с таймаутом.
-    - Интеграция с graceful shutdown: при получении SIGINT/SIGTERM — статистика, ожидание flushа и безопасный drop guards в blocking-потоке с таймаутом.
-    - Ведение метрик: количество дропнутых сообщений, количество flush'ей, флаг процесса shutdown.
-    - Файлы: `src/logging/handle.rs`, `src/logging/mod.rs`.
-- **logging**
-  - Расширенная ротация файлов и управление логами:
-    - Ротация по размеру файла (настраиваемый порог, по умолчанию 100 MB).
-    - Почасовая ротация (для high-volume логов).
-    - Политика хранения: автоматическое удаление старых логов по возрасту.
-    - Опциональная компрессия старых файлов (gzip).
-    - Атомарная ротация/переименование файлов без потери сообщений.
-    - Настраиваемые стратегии именования логов (`simple`, `dated`, `sequential`, `full`) — поддержка шаблона `zumic-{date}-{seq}.log`.
-    - Фоновая задача очистки/сжатия старых файлов с настраиваемым интервалом.
-    - Метрики ротации: события ротации, количество сжатых/удалённых файлов, освобождённый объём диска.
-    - Новые файлы: `src/logging/sinks/rotation.rs`, расширение `src/logging/sinks/file.rs`.
-- **logging**
-  - Добавлены тесты для `handle.rs`
-  - Добавлены тесты для `slow_log.rs`
-  - Добавлены тесты для `formatter.rs`
-  - Добавлены тесты для `filters.rs`
-  - Добавлены тесты для `config.rs`
-  - Добавлены тесты для `sinks/console.rs`
-  - Добавлены тесты для `sinks/file.rs`
-- **README**
-  - Добавлен пример работы с `SET` командами
-- **Database**
-  - Добавлен в `Value` дополнительные методы для работы с массивами, строками и числами в `types.rs`: `as_array`, `as_array_mut`, `as_str`, `as_int`;
-- **error\***
-  - Добавлены ошибки для клиента в `client`;
-- **command**
-  - Добавлены команды для работы с сервером в `server.rs`: `INFO`, `DBSIZE`, `TIME`, `SELECT`, `SAVE`, `BGSAVE`, `SHUTDOWN`, `PING`, `ECHO`;
-- **.github**
-  - Добавлен `actions`: `build-linux-artifacts`, `build-macos-artifacts`, `build-windows-artifacts`, `build-zumic-binary`, `fuzz`, `upload-artifacts`
-- **zumic**
-  - Добавлен отдельный крейт для обработки ошибок: `zumic-error`
-- **scripts**
-  - Добавлен дополнительный скрипт для `prepare-release.sh`
-- **ZDB**
-  - Добавлены regression тесты для `decode`
-- **Makefile**
-  - Добавлены доп. команды запуска для следующих режимов: `run-m`, `run-p`, `run-c`. Подробнее смотри в Makefile
-- **zumic-error\***
-  - Добавлены дополнительные тесты для: `cluster`, `network`, `storage`
-- **examples**
-  - Добавлен новый крейт для примеров
-    Чтобы отразить выполнение вашего **SAX-style Streaming Parser** в changelog, нужно описать не «выполнена Issue #3», а конкретно **что изменилось/добавилось в функционале** и как это улучшает систему. Например, в стиле вашего changelog это можно оформить так:
-- **ZDB / Streaming Parser**
-  - Добавлен новый SAX-style потоковый парсер `StreamingParser<R: Read>` для обработки дампов **без загрузки всего файла в память**.
-  - Введён trait `ParseHandler` с callback-методами `on_header()`, `on_entry()`, `on_end()` и `on_error()`, позволяющий писать event-driven обработчики.
-  - Реализованы стандартные handler'ы:
-    - `CollectHandler` — совместимость со старым API (собирает записи в `Vec`);
-    - `FilterHandler` — фильтрация ключей на лету без буферизации;
-    - `CountHandler` — подсчёт статистики без десериализации значений.
-  - Парсер поддерживает работу с большими дампами (1GB+) с **константным потреблением памяти**.
-  - Юнит- и интеграционные тесты для потокового парсинга добавлены и покрывают сценарии успешного разбора, truncated-файлов и обработки ошибок.
-  - Логи парсера теперь содержат структурированную диагностику ошибок: `variant`, `offset`, `tag`, `key` и `hint`.
-- **Benchmark suite (Issue #5)**
-  - Добавлен и интегрирован полный benchmark-suite в `benches/`:
-    - `compression_levels.rs` — ZSTD levels 1–22 (разные размеры данных и типы payload).
-    - `redis_rdb_comparison.rs` — сравнение парсинга ZDB vs Redis RDB (rdb-rs / опция redis-dump-parser).
-    - `streaming_benchmarks.rs` — сравнение streaming vs buffered, разные chunk sizes.
-    - `codec_benchmarks.rs` — microbenchmarks encode/decode по каждому `Value` типу (String, Int, Float, Hash, ZSet, List, Set).
-  - Собраны ключевые результаты (локальный прогон):
-    - Buffered decode: до **~5.2 GB/s** на больших буферах.
-    - Streaming decode: **1.2–1.5 GB/s**.
-    - Encode (без сжатия): **4–6 GB/s** на крупных значениях.
-    - ZSTD 1–3: throughput **2.5–3.5 GB/s**, size reduction **2–4×** на сжимаемых данных.
-    - Высокие уровни (17–22): throughput падает до **30–50 MB/s**, но дают дополнительное сжатие **~25–40%**.
-    - Random payload: ratio ≈ 1.00 — реализована эвристика skip-logic для таких данных.
-    - Redis RDB parsing: **1.5–2 GB/s**; ZDB buffered decode показывает паритет или преимущество на крупных структурах (до +20–30% в некоторых сценариях).
-- **Memory & profiling**
-  - Добавлены скрипты/инструкции для memory-профилинга (`heaptrack`, `massif`, jemalloc profiling) и примерные команды в `scripts/` для измерения peak RSS при больших Hash/ZSet.
-  - Benchmarks дополнены замерами throughput и compression ratio, а также output-логами для последующего анализа.
-- **Regression & CI**
-  - Criterion baseline snapshots подготовлены для ключевых bench'ей, добавлена основа для автоматической проверки регрессий (скрипт сравнения результатов и пример workflow для CI).
-  - Добавлены regression-тесты производительности и стабильности, чтобы ловить регрессии на encode/decode, streaming vs buffered и heavy compression levels.
-- **Интеграция / engine**
-  - Обновлена логика в `zdb/encode` и `zdb/decode` для корректной поддержки потокового пути (streaming), в том числе:
-    - `read_value`/`read_value_with_version` переработаны для работы в streaming-контексте.
-    - Ошибки теперь возвращают семантичный `ZdbError` (контекст: `tag`, `offset`, `key`, `hint`).
-  - Обновлены и добавлены unit-/integration тесты на обработку усечённых дампов и усечённых value-блоков (truncated cases).
-- **Документация**
-  - Добавлены инструкции в `README-benches.md` с описанием запуска бенчмарков, профайлинга и интерпретации результатов.
-  - В `Makefile` добавлены цели для локального запуска bench’ей и сбора артефактов.
+  - Each variant includes context for precise diagnostics:
+    - `tag: Option<u8>` — record tag/type, if known;
+    - `offset: Option<u64>` — file position (byte offset);
+    - `key: Option<String>` — current record key/identifier (if applicable);
+    - `source: Option<Box<dyn std::error::Error + Send + Sync>>` — original source error.
+  - Uses `thiserror::Error` for structured messages and automatic `Display`/`source` implementation.
+  - Added `From<ZdbError> for std::io::Error` conversion for compatibility with existing APIs that require `io::Error`.
+  - For critical errors, readable recovery hints are generated (e.g., `"Try using --repair"`, `"Check snapshot integrity"`, `"Consider running zdb-repair tool"`), included in `Display`/logs.
 
-### Изменено
+- **zumic**
+  - Added `.env.example` with common environment variables for convenient development and project startup.
+
+- **engine**
+  - Added async `AsyncStorage` trait for a smooth transition to an async version.
+  - Added and fully implemented AOF compaction and snapshots (Issue **P2**):
+    - Background compaction thread with configurable interval and thresholds.
+    - Full snapshot creation — state dump at a point in time.
+    - Incremental AOF after snapshot (log file rotation) and AOF rotation logic.
+    - Atomic swap of new compact file (temp → prod) for safe AOF/snapshot replacement.
+    - Recovery strategy: restore via snapshot + incremental AOF replay, including correct handling of incomplete/corrupted AOF tail records.
+    - Configurable compaction thresholds (by file size, record count, time).
+    - Graceful compaction handling on shutdown: final flush and optional final snapshot.
+    - Monitoring metrics: compaction frequency, file sizes, recovery time, compaction operation count, etc.
+    - Unit and integration tests for main compaction and recovery scenarios.
+  - New module: `src/engine/compaction.rs`.
+  - Extended module: `src/engine/aof.rs` (rotation logic, recovery integration).
+  - Integrated RecoveryManager/CompactionManager into `PersistentStore` (initialization, trigger_compaction, create_snapshot, metrics).
+
+- **error**
+  - Added ZSP decode errors: `zsp_decoder`;
+  - Added ZSP encode errors: `zsp_encoder`;
+  - Added ZSP versioning errors: `zsp_version`;
+  - Added ZSP parsing errors: `zsp_parser`;
+  - Added ZSP serialization errors: `zsp_serialization`;
+
+- **zsp**
+  - Added protocol versioning file: `version.rs`;
+
+- **zumic**
+  - Added additional rules in: `taplo.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `clippy.toml`.
+  - Added detailed description in `Makefile`.
+
+- **database/geo**
+  - Implemented **R-tree** for 2D spatial indexing (Issue **#GEO-1**):
+    - **Bulk loading** support for efficient tree construction.
+    - **Nearest neighbor search (k-NN)** and **range queries** via bounding box.
+    - Incremental updates: insert/delete without full rebuild.
+    - Benchmarks show high performance:
+      - radius queries < 1 µs – 1.6 µs on 100k points
+      - k-NN queries ~18–19 ms on 100k points
+      - throughput up to 25–94 M elements/s depending on operation and size.
+    - Memory usage metrics: 91–212% overhead relative to flat array (acceptable for R-tree).
+    - Modules: `geo_rtree.rs`, integration in `geo.rs`.
+    - Unit and integration tests passed successfully.
+
+- **database/bitmap**
+  - Implemented SIMD-accelerated bitcount (Issue #BITMAP-1):
+    - Uses `popcnt` for modern x86_64 CPUs.
+    - SIMD acceleration via AVX2/AVX-512 for batch bit processing.
+    - Fallback to lookup table for older CPUs.
+    - Runtime feature detection and automatic optimal algorithm selection.
+    - Support for aligned and unaligned memory.
+    - Benchmark suite comparing all implementation performance.
+    - Throughput and latency metrics for performance analysis.
+
+- **logging**
+  - Implemented logging configuration management (Issue **#LOG-1**):
+    - `LoggingConfig` structure for all logging parameters (`level`, `format`, `log_dir`, `rotation`, `console_enabled`, `file_enabled`, `max_file_size_mb`, `retention_days`).
+    - Configuration reading from `src/config/default.toml`.
+    - Configuration validation on server startup.
+    - Hot-reload for non-critical parameters (`level`, module filters).
+    - Environment variable overrides: `ZUMIC_LOG_LEVEL`, `ZUMIC_LOG_DIR`.
+    - Per-module log level configuration via `RUST_LOG`.
+    - Unit and integration tests for configuration correctness.
+  - Implemented multiple log output formats:
+    - JSON format for ELK/Loki integration (structured records with `timestamp`, `level`, `target`, `span`, `fields`, `message`).
+    - Compact format for containers/limited environments.
+    - Pretty format with colors and readable layout for development.
+    - Support for additional fields: `instance_id`, `version`, `environment`.
+    - Configurable timestamp format and timezone.
+    - Span field include/exclude control to reduce verbosity.
+    - Files: `src/logging/formatter.rs`, `src/logging/formats/*`.
+  - Full logging configuration lifecycle management:
+    - `LoggingConfig` structure (level, format, log directory, rotation policy, console/file enable, max_size, retention, etc.).
+    - Read and validate configuration from `src/config/default.toml`.
+    - Parameter override via environment variables (`ZUMIC_LOG_LEVEL`, `ZUMIC_LOG_DIR`) and per-module levels (`RUST_LOG`).
+    - Hot-reload for non-critical parameters (levels, filters).
+    - File: `src/logging/config.rs`, `src/config/default.toml`.
+  - Reliable non-blocking guard lifecycle management:
+    - `LoggingHandle` for storing `WorkerGuard` (file / network) and managing shutdown/flush.
+    - Methods: `flush()` (metrics increment + hook for future explicit flush), `shutdown()` and `shutdown_async()` with timeout.
+    - Graceful shutdown integration: on SIGINT/SIGTERM — collect stats, wait for flush, and safely drop guards in a blocking thread with timeout.
+    - Metrics: dropped messages count, flush count, shutdown flag.
+    - Files: `src/logging/handle.rs`, `src/logging/mod.rs`.
+
+- **logging**
+  - Extended file rotation and log management:
+    - File size rotation (configurable threshold, default 100 MB).
+    - Hourly rotation (for high-volume logs).
+    - Retention policy: automatic deletion of old logs by age.
+    - Optional compression of old files (gzip).
+    - Atomic file rotation/rename without message loss.
+    - Configurable log naming strategies (`simple`, `dated`, `sequential`, `full`) — supports `zumic-{date}-{seq}.log` template.
+    - Background cleanup/compression task for old files with configurable interval.
+    - Rotation metrics: rotation events, compressed/deleted file count, freed disk space.
+    - New files: `src/logging/sinks/rotation.rs`, extended `src/logging/sinks/file.rs`.
+
+- **logging**
+  - Added tests for `handle.rs`.
+  - Added tests for `slow_log.rs`.
+  - Added tests for `formatter.rs`.
+  - Added tests for `filters.rs`.
+  - Added tests for `config.rs`.
+  - Added tests for `sinks/console.rs`.
+  - Added tests for `sinks/file.rs`.
+
+- **README**
+  - Added `SET` command usage example.
+
+- **Database**
+  - Added additional methods to `Value` for arrays, strings, and numbers in `types.rs`: `as_array`, `as_array_mut`, `as_str`, `as_int`;
+
+- **error**
+  - Added client errors in `client`.
+
+- **command**
+  - Added server commands in `server.rs`: `INFO`, `DBSIZE`, `TIME`, `SELECT`, `SAVE`, `BGSAVE`, `SHUTDOWN`, `PING`, `ECHO`.
+
+- **.github**
+  - Added actions: `build-linux-artifacts`, `build-macos-artifacts`, `build-windows-artifacts`, `build-zumic-binary`, `fuzz`, `upload-artifacts`.
+
+- **zumic**
+  - Added a separate crate for error handling: `zumic-error`.
+
+- **scripts**
+  - Added additional script `prepare-release.sh`.
+
+- **ZDB**
+  - Added regression tests for `decode`.
+
+- **Makefile**
+  - Added run commands for modes: `run-m`, `run-p`, `run-c`. See Makefile for details.
+
+- **zumic-error**
+  - Added additional tests for: `cluster`, `network`, `storage`.
+
+- **examples**
+  - Added a new crate for examples.
+
+- **ZDB / Streaming Parser**
+  - Added SAX-style streaming parser `StreamingParser<R: Read>` for processing dumps **without loading the entire file into memory**.
+  - Introduced `ParseHandler` trait with callback methods `on_header()`, `on_entry()`, `on_end()`, and `on_error()` for event-driven handlers.
+  - Implemented standard handlers:
+    - `CollectHandler` — compatibility with old API (collects records into `Vec`);
+    - `FilterHandler` — on-the-fly key filtering without buffering;
+    - `CountHandler` — statistics counting without value deserialization.
+  - Parser supports large dumps (1GB+) with **constant memory usage**.
+  - Unit and integration tests for streaming parsing cover successful parsing, truncated files, and error handling.
+  - Parser logs now include structured error diagnostics: `variant`, `offset`, `tag`, `key`, and `hint`.
+
+- **Benchmark suite (Issue #5)**
+  - Added and integrated a full benchmark suite in `benches/`:
+    - `compression_levels.rs` — ZSTD levels 1–22 (different data sizes and payload types).
+    - `redis_rdb_comparison.rs` — ZDB vs Redis RDB parsing comparison (rdb-rs / optional redis-dump-parser).
+    - `streaming_benchmarks.rs` — streaming vs buffered, different chunk sizes.
+    - `codec_benchmarks.rs` — microbenchmarks for encode/decode by `Value` type (String, Int, Float, Hash, ZSet, List, Set).
+  - Key results (local run):
+    - Buffered decode: up to **~5.2 GB/s** on large buffers.
+    - Streaming decode: **1.2–1.5 GB/s**.
+    - Encode (without compression): **4–6 GB/s** on large values.
+    - ZSTD 1–3: throughput **2.5–3.5 GB/s**, size reduction **2–4×** on compressible data.
+    - High levels (17–22): throughput drops to **30–50 MB/s**, but gives additional compression **~25–40%**.
+    - Random payload: ratio ≈ 1.00 — skip-logic heuristic implemented for such data.
+    - Redis RDB parsing: **1.5–2 GB/s**; ZDB buffered decode shows parity or advantage on large structures (up to +20–30% in some scenarios).
+
+- **Memory & profiling**
+  - Added scripts/instructions for memory profiling (`heaptrack`, `massif`, jemalloc profiling) and example commands in `scripts/` for measuring peak RSS on large Hash/ZSet.
+  - Benchmarks extended with throughput and compression ratio measurements, plus output logs for later analysis.
+
+- **Regression & CI**
+  - Criterion baseline snapshots prepared for key benchmarks, foundation added for automatic regression checks (result comparison script and example CI workflow).
+  - Added performance and stability regression tests to catch regressions in encode/decode, streaming vs buffered, and heavy compression levels.
+
+- **Integration / engine**
+  - Updated logic in `zdb/encode` and `zdb/decode` for correct streaming path support, including:
+    - `read_value`/`read_value_with_version` reworked for streaming context.
+    - Errors now return semantic `ZdbError` (context: `tag`, `offset`, `key`, `hint`).
+  - Updated and added unit/integration tests for handling truncated dumps and truncated value blocks.
+
+- **Documentation**
+  - Added instructions in `README-benches.md` describing benchmark runs, profiling, and result interpretation.
+  - Added Makefile targets for local benchmark runs and artifact collection.
+
+### Changed
 
 - **ZDB / decode / encode**
-  - `src/engine/zdb/decode.rs` и `src/engine/zdb/encode.rs` обновлены для использования `ZdbError` в местах, где раньше возвращались generic `io::Error`.
-  - Наиболее проблемные места (чтение сжатых блоков, проверка magic/version, skip/seek операций) теперь возвращают семантичные варианты `ZdbError` с заполненным контекстом (tag, offset, key).
-  - `skip_bytes`, `read_value_with_version` и сопутствующие функции переписаны/обернуты, чтобы при ошибках гарантированно возвращать `UnexpectedEof`/`CorruptedData` с указанием offset и длины ожидаемых данных.
-  - Логика маппинга ошибок: низкоуровневые ошибки (zstd, io, decompression) оборачиваются в `CompressionError`/`Io` и снабжаются подсказками по восстановлению.
+  - Updated `src/engine/zdb/decode.rs` and `src/engine/zdb/encode.rs` to use `ZdbError` where generic `io::Error` was previously returned.
+  - Most problematic areas (compressed block reads, magic/version checks, skip/seek operations) now return semantic `ZdbError` variants with filled context (tag, offset, key).
+  - `skip_bytes`, `read_value_with_version`, and related functions were rewritten/wrapped to guarantee `UnexpectedEof`/`CorruptedData` with expected-data offset/length context on errors.
+  - Error mapping logic: low-level errors (zstd, io, decompression) are wrapped in `CompressionError`/`Io` with recovery hints.
 
 - **ZDB / Streaming Parser**
-  - `ParseHandler::on_error(&self, err: ZdbError)` — добавлен новый контракт: обработчики парсера получают структурированную ошибку, а не строковую `io::Error`.
-  - Потоковый парсер (`StreamingParser`) теперь проксирует `ZdbError` наружу, позволяя вызывающим компонентам принимать решения: abort / skip-entry / try-repair.
-  - Логирование ошибок парсера улучшено: в логах выводятся `variant`, `offset`, `tag`, `key` и `hint` (если есть).
+  - `ParseHandler::on_error(&self, err: ZdbError)` — added new contract: parser handlers receive structured errors instead of stringy `io::Error`.
+  - Streaming parser (`StreamingParser`) now proxies `ZdbError` outward, allowing callers to decide: abort / skip-entry / try-repair.
+  - Parser error logging improved: logs include `variant`, `offset`, `tag`, `key`, and `hint` (if present).
 
-- **Интеграция**
-  - Интеграция с `zumic-error`: `ZdbError` экспортируется/подключается в общий крейт ошибок, что упрощает единообразную обработку ошибок на верхнем уровне приложения.
-  - Механизм совместимости: там, где внешние API ожидали `std::io::Error`, теперь используются `ZdbError::into()` через `From` — обратная совместимость сохранена.
-- Оптимизирована интеграция шардирования и `AOF/Recovery` в `PersistentStore`;
-- Улучшена логика `компактизации` и `recovery`, исправлена обработка edge-case ситуаций (неполные или коррумпированные AOF-записи);
-- Добавлены дополнительные метрики и логирование для мониторинга состояния восстановления и компактизации;
-- Обновлены тесты в `persistent`, `recovery`, `aof`;
-- Изменено название файлов в модуле error: с `version` на `zdb_version`;
-- В `engine/zdb/file.rs` изменил название ошибки: с `VersionError` на `ZdbVersionError`;
-- В `pubsub/zsp_integration.rs` изменил название ошибок: c `DecodeError`, `EncodeError` на `ZspDecodeError`, `ZspEncodeError`;
+- **Integration**
+  - Integrated with `zumic-error`: `ZdbError` is exported/connected in the common error crate, simplifying uniform top-level error handling.
+  - Compatibility mechanism: where external APIs expected `std::io::Error`, `ZdbError::into()` via `From` is now used — backward compatibility preserved.
+
+- Optimized sharding and `AOF/Recovery` integration in `PersistentStore`;
+
+- Improved `compaction` and `recovery` logic, fixed edge-case handling (incomplete or corrupted AOF records);
+
+- Added additional metrics and logging for recovery and compaction monitoring;
+
+- Updated tests in `persistent`, `recovery`, `aof`;
+
+- Renamed error module files: from `version` to `zdb_version`;
+
+- In `engine/zdb/file.rs` renamed error: from `VersionError` to `ZdbVersionError`;
+
+- In `pubsub/zsp_integration.rs` renamed errors: from `DecodeError`, `EncodeError` to `ZspDecodeError`, `ZspEncodeError`;
 
 - **database/bitmap**
-  - Оптимизирован bitcount: теперь высокая скорость подсчёта установленных битов даже на больших bitmap (1GB+) благодаря SIMD и popcnt.
-  - Улучшена стабильность и корректность подсчёта битов для любых offset'ов.
-- Инициализация подписчиков/слоёв логирования теперь возвращает `LoggingHandle` и гарантирует, что `WorkerGuard` не теряются при выходе процесса — это убирает риск потери логов при shutdown.
-- Файловый sink: вынесены точки создания guard'ов в `src/logging/sinks/file.rs`, теперь init возвращает guard, который хранится в `LoggingHandle`.
-- main.rs: добавлена интеграция logging-handle в цепочку graceful shutdown (сбор метрик логирования перед остановкой, вызов async shutdown с таймаутом).
-- Логирование стартапа теперь включает дополнительные custom fields (`instance_id`, `environment`, версия).
+  - Optimized bitcount: now high-speed set-bit counting even on large bitmaps (1GB+) thanks to SIMD and popcnt.
+  - Improved stability and correctness of bit counting for any offsets.
+
+- Logging subscriber/layer initialization now returns `LoggingHandle` and guarantees `WorkerGuard` is not lost on process exit — eliminating log loss risk on shutdown.
+
+- File sink: guard creation points extracted to `src/logging/sinks/file.rs`; init now returns a guard stored in `LoggingHandle`.
+
+- `main.rs`: integrated logging handle into graceful shutdown chain (collect logging metrics before stop, call async shutdown with timeout).
+
+- Startup logging now includes additional custom fields (`instance_id`, `environment`, version).
 
 - **logging**
-  - File sink обновлён: интеграция ротации, сжатия и автоматической очистки.
-  - Инициализация file sink теперь возвращает guard, который хранится в `LoggingHandle` для корректного shutdown.
-  - Конфигурация расширена: параметры ротации, компрессии, retention и naming добавлены в `LoggingConfig` и `config/default.toml`.
-  - При старте выполняется проверка старых логов и фоновая очистка; операция логируется.
-  - Изменил команды запуска в `README.md`
+  - File sink updated: rotation, compression, and automatic cleanup integration.
+  - File sink initialization now returns a guard stored in `LoggingHandle` for correct shutdown.
+  - Configuration extended: rotation, compression, retention, and naming parameters added to `LoggingConfig` and `config/default.toml`.
+  - On startup, old logs are checked and background cleanup is performed; operation is logged.
+  - Updated run commands in `README.md`.
 
 - **.github/actions**
-  - Обновлён workflow `dependency-check.yml` для проверки зависимостей Rust:
-    - Переписан шаг извлечения зависимостей: теперь используется `cargo tree --prefix none > dependencies.txt` с последующей фильтрацией имён через `awk`.
-    - Подготовка нормализованного blacklist: удалены комментарии, пустые строки и CRLF.
-    - Проверка на черный список выполняется через `grep -Fxf` для корректного сопоставления всех совпадений.
-    - Добавлен вывод всех найденных черных зависимостей с удобным форматированием.
-    - Опционально запускается `cargo-audit` для проверки CVE, но не на каждом PR.
-    - Workflow теперь триггерится не только на PR, но и по расписанию (`cron`) и вручную (`workflow_dispatch`).
-    - Повышена стабильность и читаемость скрипта, улучшено логирование результатов проверки зависимостей.
+  - Updated `dependency-check.yml` workflow for Rust dependency checking:
+    - Rewrote dependency extraction step: now uses `cargo tree --prefix none > dependencies.txt` with name filtering via `awk`.
+    - Normalized blacklist preparation: removed comments, empty lines, and CRLF.
+    - Blacklist check performed via `grep -Fxf` for correct matching of all matches.
+    - Added output of all found blacklisted dependencies with convenient formatting.
+    - Optionally runs `cargo-audit` for CVE checks, but not on every PR.
+    - Workflow now triggers not only on PR, but also on schedule (`cron`) and manually (`workflow_dispatch`).
+    - Improved script stability and readability, improved dependency check result logging.
 
 - **Makefile**
-  - Добавлены новые CI/CD команды: `make ci-local`, `make simulate-ci`, `make test-ci`
-  - Добавлены улучшенные fuzz команды: `make fuzz`, `make fuzz-quick`, `make fuzz-long`, `make fuzz-build`, `make fuzz-clean`, `make fuzz-target TARGET=decode_value MINUTES=10`
-  - Добавлен улучшенный процесс релиза: `make prepare-release VERSION=v0.5.0`, `make release-all `, `make git-release VERSION=v0.5.0`
-  - Добавлена мультиплатформенная сборка: `make build-all-platforms`
+  - Added new CI/CD commands: `make ci-local`, `make simulate-ci`, `make test-ci`.
+  - Added improved fuzz commands: `make fuzz`, `make fuzz-quick`, `make fuzz-long`, `make fuzz-build`, `make fuzz-clean`, `make fuzz-target TARGET=decode_value MINUTES=10`.
+  - Added improved release process: `make prepare-release VERSION=v0.5.0`, `make release-all`, `make git-release VERSION=v0.5.0`.
+  - Added multi-platform build: `make build-all-platforms`.
 
 - **scripts**
-  - Добавлены улучшения для `run_fuzz.sh`: `красивый вывод с рамками и иконками`,
-    `автоустановка cargo-fuzz если отсутствует`, `подсчёт артефактов и крашей`, `показывает последние 10 строк лога`, `правильные коды выхода`, `работает из директории fuzz (избегает путаницы с путями)`
+  - Improved `run_fuzz.sh`: pretty output with frames and icons, auto-install `cargo-fuzz` if missing, artifact/crash counting, shows last 10 log lines, correct exit codes, runs from `fuzz` directory (avoids path confusion).
 
 - **github/workflows**
-  - Добавлены улучшения сборки для релиза: `мультиплатформенная сборка`, `использование composite actions`, `автоматические SHA256 чексуммы`, `извлечение changelog`
+  - Improved release build: multi-platform build, use of composite actions, automatic SHA256 checksums, changelog extraction.
 
 - **ZDB**
-  - Добавлены константы безопасности: `MAX_COMPRESSED_SIZE`, `MAX_STRING_SIZE`, `MAX_COLLECTION_SIZE`, `MAX_BITMAP_SIZE`,
-  - Исправлена `read_compressed_value`
-  - Добавлены проверки во все функции чтения: `read_string_value`, `read_hash_value`, `read_zset_value`, `read_set_value`, `read_array_value`, `read_bitmap_value`, `read_dump_with_version`, `StreamReader::next`
+  - Added safety constants: `MAX_COMPRESSED_SIZE`, `MAX_STRING_SIZE`, `MAX_COLLECTION_SIZE`, `MAX_BITMAP_SIZE`.
+  - Fixed `read_compressed_value`.
+  - Added checks to all read functions: `read_string_value`, `read_hash_value`, `read_zset_value`, `read_set_value`, `read_array_value`, `read_bitmap_value`, `read_dump_with_version`, `StreamReader::next`.
 
 - **ZDB / Streaming Parser**
-  - Усилена обработка конца файла в `StreamingParser::read_next_entry`:
-  - Теперь `UnexpectedEof` при попытке читать следующий байт трактуется как корректный EOF **только если** до этого не было разобрано ни одной записи (пустой дамп). Если EOF наступает **после** успешной разбора хотя бы одной записи — парсер возвращает ошибку `UnexpectedEof` (фикс регрессии: корректное обнаружение усечённых дампов).
-  - Это исправляет `test_truncated_file_fails` и предотвращает молчаливое игнорирование усечённых файлов.
-  - Файл: `src/engine/zdb/streaming.rs` (функция `read_next_entry`).
-  - Обновлены и добавлены unit-тесты на случаи усечения файла (truncated), проверяющие, что парсер возвращает ошибку при частично обрезанном дампе.
-  - Небольшие улучшения статистики парсера: теперь `stats.records_parsed` и `bytes_read` корректно учитываются при ошибках EOF.
+  - Strengthened EOF handling in `StreamingParser::read_next_entry`:
+    - `UnexpectedEof` when trying to read the next byte is now treated as valid EOF **only if** no records have been parsed yet (empty dump). If EOF occurs **after** at least one successfully parsed record, the parser returns `UnexpectedEof` (regression fix: correct detection of truncated dumps).
+    - This fixes `test_truncated_file_fails` and prevents silent ignoring of truncated files.
+  - File: `src/engine/zdb/streaming.rs` (function `read_next_entry`).
+  - Updated and added unit tests for file truncation cases, verifying parser returns error on partially cut dumps.
+  - Minor parser statistics improvements: `stats.records_parsed` and `bytes_read` are now correctly accounted for on EOF errors.
 
 - **ZDB / decode (read_value_with_version)**
-  - Исправлена небезопасная утилита пропуска байт `skip_bytes`:
-  - `skip_bytes` теперь строго читает ровно N байт и возвращает `Err(io::ErrorKind::UnexpectedEof)`, если поток закончился раньше — ранее использовавшийся паттерн `io::copy(... take(n) ...)` мог не заметить усечение и продолжить парсинг.
-  - Это закрывает класс ошибок, когда усечённые блоки (bitmap, compressed blob и т.д.) не вызывали ошибки и приводили к silent corruption при загрузке.
-  - Файл: `src/engine/zdb/decode.rs` (функция `skip_bytes`).
-  - Добавлен тест `test_truncated_value_fails`:
-  - Тест формирует значение `TAG_STR + len + data`, отрезает последний байт и проверяет, что `read_value_with_version` возвращает `Err` с `kind() == io::ErrorKind::UnexpectedEof`.
-  - Тест оформлен с док-комментарием в стиле остальных unit-тестов.
-  - Рефакторинг: все места, где ранее использовался `io::copy(... take(n) ...)` для обязательного чтения ровно N байт, пересмотрены — там, где это критично, теперь используется `skip_bytes` (строгое чтение) или дополнительно проверяется число прочитанных байт.
-  - Юнит- и regression-тесты для `read_value_with_version` обновлены/дополнены для проверки поведения при усечённых сжатых и некорректных блоках.
+  - Fixed unsafe byte-skip utility `skip_bytes`:
+    - `skip_bytes` now strictly reads exactly N bytes and returns `Err(io::ErrorKind::UnexpectedEof)` if the stream ends earlier — previously used `io::copy(... take(n) ...)` pattern could miss truncation and continue parsing.
+    - This closes a class of errors where truncated blocks (bitmap, compressed blob, etc.) did not cause errors and led to silent corruption on load.
+  - File: `src/engine/zdb/decode.rs` (function `skip_bytes`).
+  - Added test `test_truncated_value_fails`:
+    - Test forms `TAG_STR + len + data` value, cuts off last byte, and verifies `read_value_with_version` returns `Err` with `kind() == io::ErrorKind::UnexpectedEof`.
+    - Test formatted with doc comment in the style of other unit tests.
+  - Refactoring: all places where `io::copy(... take(n) ...)` was previously used for mandatory exact-N-byte reads were reviewed — where critical, `skip_bytes` (strict read) is now used or read byte count is additionally checked.
+  - Unit and regression tests for `read_value_with_version` updated/supplemented to verify behavior on truncated compressed and corrupted blocks.
 
-- **Тесты / CI**
-  - Добавлены regression-тесты, покрывающие случаи truncated AOF/dump и truncated value blocks (decode), чтобы предотвратить регрессии в будущем.
-  - Обновлён набор тестов `decode` и `streaming` — CI теперь ловит случаи некорректной обработки EOF.
-- Добавлены unit- и regression-тесты:
-  - Тесты, проверяющие конкретные варианты ошибок (`UnsupportedVersion`, `UnexpectedEof`, `CorruptedData`) и наличие контекстных полей (offset/tag/key).
-  - Регресс-тесты на усечённые дампы/блоки: теперь явно assert-ятся соответствующие варианты `ZdbError`.
-  - Обновлены existing decode/streaming тесты для проверки наличия recovery-hint в сообщении об ошибке.
-- CI: добавлены проверки формата сообщений ошибок (включая hint) в паре ключевых regression-тестов, чтобы не допустить "потерю" диагностической информации при рефакторинге.
+- **Tests / CI**
+  - Added regression tests covering truncated AOF/dump and truncated value block (decode) cases to prevent future regressions.
+  - Updated `decode` and `streaming` test sets — CI now catches incorrect EOF handling cases.
 
-### Исправлено
+- Added unit and regression tests:
+  - Tests verifying specific error variants (`UnsupportedVersion`, `UnexpectedEof`, `CorruptedData`) and presence of context fields (offset/tag/key).
+  - Regression tests for truncated dumps/blocks: now explicitly assert corresponding `ZdbError` variants.
+  - Updated existing decode/streaming tests to verify recovery hint presence in error messages.
 
-- Исправлены ошибки в `recovery` после неполного AOF (`truncated records`);
-- Исправлено обновление метрик при `компактизации` и `recovery`;
-- Исправлены мелкие баги при атомарной замене файлов `snapshot/AOF`;
-- Устранена потенциальная потеря логов при аварийном завершении: guards больше не дропаются до того, как явно не завершён `LoggingHandle`.
-- Исправлено: корректный извлекаемый `WorkerGuard` для безопасного `drop` в async shutdown (вместо попыток напрямую `drop` `ManuallyDrop`, используем `take()` и отправку в `spawn_blocking`).
-- Исправлена валидация конфигурации логирования: некорректные комбинации (например, `file_enabled = true` без доступного `log_dir`) теперь валидируются на старте и приводят к информативной ошибке.
+- CI: added error message format checks (including hint) in a couple of key regression tests to prevent loss of diagnostic information during refactoring.
+
+### Fixed
+
+- Fixed errors in `recovery` after incomplete AOF (`truncated records`);
+- Fixed metrics updates during `compaction` and `recovery`;
+- Fixed minor bugs in atomic `snapshot/AOF` file replacement;
+- Eliminated potential log loss on abnormal termination: guards are no longer dropped before `LoggingHandle` is explicitly finished.
+- Fixed: correct extractable `WorkerGuard` for safe `drop` in async shutdown (instead of directly `drop`ping `ManuallyDrop`, use `take()` and send to `spawn_blocking`).
+- Fixed logging configuration validation: invalid combinations (e.g., `file_enabled = true` without accessible `log_dir`) are now validated at startup and produce an informative error.
 - **logging**
-  - Устранены гонки при ротации — ротация выполняется атомарно и не приводит к потере сообщений в non-blocking writer.
-  - Поведение shutdown скорректировано: guard'ы корректно флашатся и закрываются, чтобы избежать потери логов.
-- Исправил условия проверке в ф-ии `finish`
-- Исправил конфигурацию в тестовой ф-ии `test_sampling_behavior_records_sampled`
+  - Eliminated races during rotation — rotation is performed atomically and does not cause message loss in the non-blocking writer.
+  - Shutdown behavior corrected: guards are properly flushed and closed to avoid log loss.
+- Fixed condition check in `finish` function.
+- Fixed configuration in test function `test_sampling_behavior_records_sampled`.
 - **database/bitmap**
-  - Исправлена компиляция и использование SIMD bitcount на стабильном Rust:
-    - `AVX2` и `AVX-512` код теперь включается только при наличии соответствующей фичи и архитектуры `x86_64`.
-    - Fallback на lookup-таблицу работает для всех остальных случаев.
-    - Устранена ошибка `E0658` при компиляции на stable Rust.
+  - Fixed compilation and SIMD bitcount usage on stable Rust:
+    - `AVX2` and `AVX-512` code is now enabled only when the corresponding feature and `x86_64` architecture are present.
+    - Fallback to lookup table works for all other cases.
+    - Eliminated `E0658` error when compiling on stable Rust.
 
-### Удалено
+### Removed
 
-- Удалены файлы из модуля error: `decode.rs` и `encode.rs`;
-- Удалён модуль `error` из проекта, так как был добавлен отдельный крей для обработки ошибок `zumic-error`
+- Removed error module files: `decode.rs` and `encode.rs`;
+- Removed the `error` module from the project, as a separate error-handling crate `zumic-error` was added.
 
 ## [v0.4.0] - 2025-09-08
 
-### Добавлено
+### Added
 
-- **Sharding в Persistent и Cluster Store**
-  - Реализован шардированный индекс для распределения данных по N шардов с использованием консистентного хеширования, что устраняет узкие места глобального мьютекса.
-  - Каждый шард защищён отдельным `RwLock` для снижения блокировок и повышения параллелизма чтения.
-  - Конфигурируемое количество шардов (`num_shards`) для `persistent` и `cluster` профилей.
-  - Для операций `mset` и `mget` реализована shard-aware логика для минимизации межшардовых блокировок.
-  - Введены пер-шардовые метрики: количество ключей, lock contention, latency операций.
-  - Поддержка шардирования добавлена в конфиги:
-    - `config/persistent.toml` с секцией `[persistent_store.sharding]`
-    - `config/cluster.toml` с секцией `[cluster]`
-  - Новый модуль `src/engine/sharding.rs` с реализацией шардирования.
-  - Проведены нагрузочные тесты, показывающие улучшенную производительность после внедрения шардинга.
-- **Динамическое управление шардированием и ребалансировка слотов**
-  - Добавлен `SlotManager` с runtime изменениями для распределения 16384 слотов между шардом с поддержкой миграции и версии карты слотов.
-  - Внедрен мониторинг нагрузки по операциям в секунду и по доступу к слотам, учёт "горячих" ключей.
-  - Реализован механизм постепенной миграции слотов для плавного ребалансинга без прерывания операций.
-  - Добавлена поддержка альтернативного консистентного хеширования в `SlotManager`.
-  - Реализован `AdvancedRebalancer` с конфигурируемыми порогами, batch-обработкой миграций и триггерами (дисбаланс, горячие ключи, ручной запуск).
-  - В кластерный хранилище интегрирован `SlotManager`, поддерживаются мульти-шардовые операции с учетом кросс-шардовых вызовов и их учётом в метриках.
-  - Добавлен фоновый тред для автоматической проверки и запуска ребалансировки.
-  - Введены подробные метрики по состоянию кластера, ребалансировкам и здоровью системы с историей и отчётами.
-  - Разработаны и покрыты тестами основные сценарии управления слотами и ребалансировки, включая миграции, ограничение нагрузки и эффективность ребаланса.
-- **Подключение кластерного хранилища в main.rs**
-  - Вместо вывода ошибки при выборе `StorageType::Cluster` теперь создаётся кластер из трёх InMemoryStore шардов.
-  - Используется `InClusterStore` с динамическим распределением ключей по слотам.
-  - Обеспечена возможность запуска сервера с переключением между разными типами хранилища (`Memory`, `Persistent`, `Cluster`) через конфиг.
-  - Позволяет легко тестировать и проверять работу кластерного слоя в режиме реального времени.
-- **Новые типы ошибок для SlotManager в системе глобальных ошибок**
-  - Ошибки миграции и ребаланса слотов вынесены в отдельный модуль `error/slot_manager.rs`.
-  - Определён enum `SlotManagerError` с вариантами для активной миграции, отсутствия миграции, повторной постановки в очередь, ошибками ввода-вывода, невалидными слотами и другими.
-  - Реализованы конвертации из стандартных `PoisonError`, строк и других типов в `SlotManagerError`.
-  - Позволяет централизованно и типобезопасно обрабатывать ошибки SlotManager на уровне runtime.
+- **Sharding in Persistent and Cluster Store**
+  - Implemented a sharded index for distributing data across N shards using consistent hashing, eliminating global mutex bottlenecks.
+  - Each shard is protected by a separate `RwLock` to reduce locking and increase read parallelism.
+  - Configurable shard count (`num_shards`) for `persistent` and `cluster` profiles.
+  - Shard-aware logic implemented for `mset` and `mget` to minimize cross-shard locking.
+  - Introduced per-shard metrics: key count, lock contention, operation latency.
+  - Sharding support added to configs:
+    - `config/persistent.toml` with `[persistent_store.sharding]` section
+    - `config/cluster.toml` with `[cluster]` section
+  - New module `src/engine/sharding.rs` with sharding implementation.
+  - Load tests show improved performance after sharding introduction.
 
-### Изменено
+- **Dynamic Shard Management and Slot Rebalancing**
+  - Added `SlotManager` with runtime changes for distributing 16384 slots across shards, with migration support and slot map versioning.
+  - Introduced load monitoring by operations per second and slot access, including hot key tracking.
+  - Implemented gradual slot migration for smooth rebalancing without operation interruption.
+  - Added alternative consistent hashing support in `SlotManager`.
+  - Implemented `AdvancedRebalancer` with configurable thresholds, batch migration processing, and triggers (imbalance, hot keys, manual start).
+  - Integrated `SlotManager` into cluster storage, supporting multi-shard operations with cross-shard call accounting and metrics.
+  - Added background thread for automatic rebalance checks and triggers.
+  - Introduced detailed metrics for cluster state, rebalances, and system health with history and reports.
+  - Developed and tested main slot management and rebalancing scenarios, including migrations, load limiting, and rebalance efficiency.
 
-- Интеграция шардированного индекса в `PersistentStore` и `ClusterStore`:
-  - Индекс разделён на шарды для параллельного доступа.
-  - Добавлена логика выбора и доступа к нужному шару по ключу.
-  - Внедрено обновление и подсчёт пер-шард метрик (кол-во ключей, операции чтения/записи, блокировки).
-  - Обновлено логирование операций в AOF и cluster replication с учётом шардирования.
-  - Оптимизированы операции `set`, `get`, `del`, `mset`, `mget` с минимизацией блокировок между шардом.
-  - Расширен `PersistentStore` и `ClusterStore` для интеграции с динамическим распределением слотов.
-  - Улучшена учётная логика операций с учётом мульти-шардового распределения и кросс-шардовых вызовов.
-  - Обновлены конфигурационные файлы для поддержки параметров шардирования и ребалансировки.
+- **Cluster Store connection in main.rs**
+  - Instead of returning an error when `StorageType::Cluster` is selected, a cluster of three InMemoryStore shards is now created.
+  - Uses `InClusterStore` with dynamic key distribution across slots.
+  - Enables server startup with switching between storage types (`Memory`, `Persistent`, `Cluster`) via config.
+  - Allows easy testing and validation of the cluster layer in real time.
 
-### Исправлено
+- **New SlotManager error types in global error system**
+  - Slot migration and rebalancing errors moved to a separate module `error/slot_manager.rs`.
+  - Defined `SlotManagerError` enum with variants for active migration, missing migration, re-queueing, I/O errors, invalid slots, and others.
+  - Implemented conversions from standard `PoisonError`, strings, and other types to `SlotManagerError`.
+  - Enables centralized and type-safe SlotManager error handling at runtime level.
 
-- Исправлен flaky тест `test_sharded_mset_mget` в `persistent.rs`:
-  - Обеспечена корректная и стабильная проверка распределения ключей после операций mset/mget.
-  - Добавлена проверка на балансировку шардов с порогом неравномерности не выше 2.0.
-  - Повышена надёжность и воспроизводимость теста для шардированного persistent store.
+### Changed
+
+- Integrated sharded index into `PersistentStore` and `ClusterStore`:
+  - Index split into shards for parallel access.
+  - Added shard selection and access logic by key.
+  - Added per-shard metric updates and counting (key count, read/write operations, locks).
+  - Updated AOF logging and cluster replication with sharding awareness.
+  - Optimized `set`, `get`, `del`, `mset`, `mget` operations with minimized inter-shard locking.
+  - Extended `PersistentStore` and `ClusterStore` for integration with dynamic slot distribution.
+  - Improved operation accounting for multi-shard distribution and cross-shard calls.
+  - Updated configuration files to support sharding and rebalancing parameters.
+
+### Fixed
+
+- Fixed flaky test `test_sharded_mset_mget` in `persistent.rs`:
+  - Ensured correct and stable key distribution verification after mset/mget operations.
+  - Added shard balance check with imbalance threshold not exceeding 2.0.
+  - Improved reliability and reproducibility of the test for sharded persistent store.
 
 ## [v0.3.0] - 2025-09-05
 
-### Добавлено
+### Added
 
-- **Интеграционные тесты TCP-соединений**:
-  - новые async-тесты для команд `PING`, `QUIT`, idle timeout и проверки ограничения
-    `max_connections_per_ip`.
-  - тесты используют `tokio::net::TcpStream` с разделением на `read`/`write` половинки
-    через `stream.into_split()`.
-  - тесты полностью работают в одном потоке (`current_thread`) и не требуют
-    многопоточности.
-  - обеспечена проверка корректного ответа сервера и таймаутов без зависаний.
+- **TCP connection integration tests**:
+  - New async tests for `PING`, `QUIT`, idle timeout, and `max_connections_per_ip` limit checks.
+  - Tests use `tokio::net::TcpStream` with read/write split via `stream.into_split()`.
+  - Tests fully run in a single thread (`current_thread`) and do not require multithreading.
+  - Ensured correct server responses and timeouts without hangs.
 
-- **Расширенная поддержка типов сообщений в Pub/Sub и интеграция с ZSP**:
-  - `PubSub` структура сообщений `(MessagePayload)` теперь поддерживает бинарные
-    данные `(Bytes)`, строки `(String)`, JSON-объекты `(Json)`, а также
-    произвольные сериализованные объекты с указанием типа `(Serialized)`.
-  - протокол **ZSP (Zumic Serialization Protocol)** и его кодеки теперь умеют
-    сериализовать и десериализовать все эти `payload-форматы` с сохранением
-    `type-safety`.
-  - маппинг между слоями **PubSub** и **ZSP** через новые функции в модуле
-    `zsp_integration.rs`: корректный `roundtrip` любой комбинации типов, включая
-    `legacy` и расширенный формат (бинарный, JSON, сериализованный).
-  - введён единый тип сообщений для `wire-level` команд: `PubSubMessage`.
-  - поддержаны интеграционные и юнит-тесты на максимально покрытие всех вариантов
-    передачи и восстановления сообщений через протокол.
+- **Extended Pub/Sub message type support and ZSP integration**:
+  - `PubSub` message payload (`MessagePayload`) now supports binary data (`Bytes`), strings (`String`), JSON objects (`Json`), and arbitrary serialized objects with type annotation (`Serialized`).
+  - **ZSP (Zumic Serialization Protocol)** and its codecs now serialize and deserialize all these payload formats while preserving type safety.
+  - Mapping between **PubSub** and **ZSP** layers via new functions in `zsp_integration.rs`: correct roundtrip of any type combination, including legacy and extended formats (binary, JSON, serialized).
+  - Introduced a unified wire-level command message type: `PubSubMessage`.
+  - Supported integration and unit tests for maximum coverage of all message transfer and recovery variants through the protocol.
 
-- **Новые ошибки и диагностика:**
-  - добавлены детальные типы ошибок `(RecvError, TryRecvError, ZspIntegrationError)`
-    для всех операций `pubsub` и протокольных команд, поддерживаются конвертации и
-    подробные сообщения.
-  - единообразная обработка ошибок на всех этапах — подписка, получение,
-    сериализация, взаимодействие с `wire-level`.
+- **New errors and diagnostics**:
+  - Added detailed error types (`RecvError`, `TryRecvError`, `ZspIntegrationError`) for all pubsub and protocol command operations, with conversions and detailed messages.
+  - Uniform error handling at all stages — subscription, receive, serialization, wire-level interaction.
 
-- **Внутренние улучшения Pub/Sub**:
-  - фильтры сообщений расширены: поддержка фильтрации по размеру, метаданным, типу
-    payload, JSON-ключам, паттернам поиска.
-  - поддержка локального буфера сообщений для отложенного получения и сложных
-    сценариев высокой нагрузки.
-  - реализована статистика по подписчику: счётчики полученных, отфильтрованных,
-    просроченных, десериализационных ошибок, таймстемпы активности.
+- **Internal Pub/Sub improvements**:
+  - Extended message filters: filtering by size, metadata, payload type, JSON keys, search patterns.
+  - Support for local message buffer for deferred receive and complex high-load scenarios.
+  - Implemented subscriber statistics: counters for received, filtered, expired, deserialization errors, activity timestamps.
 
-- **Массовая подписка на каналы:**
-  - новый компонент `MultiSubscriber` — поддержка подписки на множество каналов с
-    `round-robin API`.
-  - агрегация статистики по всем подписчикам и получение сообщений с любого/всех
-    каналов в одном интерфейсе.
+- **Multi-channel subscription**:
+  - New `MultiSubscriber` component — supports subscribing to multiple channels with a round-robin API.
+  - Aggregated statistics across all subscribers and receiving messages from any/all channels in one interface.
 
-- **Команды ZSP PubSub**:
-  - реализована сериализация и десериализация `wire-level` команд: `SUBSCRIBE`,
-    `UNSUBSCRIBE`, `PUBLISH`, включая сложные payload.
-  - поддержан legacy формат и новый расширенный формат для pubsub-команд.
+- **ZSP PubSub commands**:
+  - Implemented serialization and deserialization of wire-level commands: `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, including complex payloads.
+  - Supported legacy format and new extended format for pubsub commands.
 
-- **Тестирование:**
-  - добавлен интеграционный тестовый набор в корневой папке tests/ — покрытие всех
-    типов сообщений и команд на `codec/protocol-уровне`.
-  - все тесты проходят — гарантии `interoperability` между слоями.
+- **Testing**:
+  - Added integration test suite in root `tests/` — coverage of all message types and commands at codec/protocol level.
+  - All tests pass — interoperability guarantees between layers.
 
-- **Баннер при запуске сервера:**
-  - новый модуль `network/banner.rs` с поддержкой двух режимов отображения
-    (полный/компактный).
-  - отображает версию, режим работы `(debug/release)`, адрес и порт, тип хранилища,
-    PID, имя хоста, ОС/архитектуру, количество CPU, объём памяти, git-commit,
-    время сборки, ссылку на сайт.
-  - автоматический выбор режима (debug → полный, release → компактный) или
-    принудительно через переменную окружения `ZUMIC_BANNER=full|compact`.
-- запуск с баннером:
-  - обновлён `main.rs`: перед стартом TCP-листенера вызывается banner::print_banner(
-    ...) с подставленными параметрами.
-  - форматированный и цветной вывод при поддержке TTY, с адаптацией по терминалу.
-  - порт берётся из конфига, либо по умолчанию `6174`.
-- новые цели Makefile:
-  - группа `##@ Запуск`: `run, run-full`, `run-compact`, `run-release` для быстрого запуска
-    с разными режимами баннера.
-  - обновлены названия секций Makefile на русский, добавлено единообразное описание
-    целей.
-  - разделены секции `##@ Сборка`, `##@ Тест`, `##@ Запуск` и др. для лучшей читаемости.
-  - обновлен help вывод с локализированным заголовком.
-- **CONTRIBUTING.md:**
-  - добавил подробное описание, как можно внести вклад в развитие проекта.
+- **Server startup banner**:
+  - New `network/banner.rs` module with two display modes (full/compact).
+  - Displays version, mode (`debug/release`), address and port, storage type, PID, hostname, OS/architecture, CPU count, memory, git commit, build time, website link.
+  - Automatic mode selection (debug → full, release → compact) or forced via `ZUMIC_BANNER=full|compact` environment variable.
 
-- **Fuzzing инфраструктура для `decode_value`**:
-  - добавлен fuzz-таргет `decode_value.rs` в `fuzz/fuzz_targets/`;
-  - реализованы проверки для функции `read_value_with_version` со случайными байтами;
-  - добавлены специальные тесты для `TAG_COMPRESSED` с корраптед ZSTD-данными;
-  - создан скрипт `scripts/run_fuzz.sh` для запуска fuzzing с логированием и сохранением артефактов;
-  - инфраструктура проверена на коротком запуске (10 минут) — стабильность и отсутствие падений подтверждена;
-  - цель 24-часового фаззинга будет достигнута при длительном запуске.
+- **Startup with banner**:
+  - Updated `main.rs`: before TCP listener start, calls `banner::print_banner(...)` with provided parameters.
+  - Formatted and colored output when TTY is supported, with terminal adaptation.
+  - Port taken from config, or defaults to `6174`.
 
-### Изменено
+- **New Makefile targets**:
+  - `##@ Run` group: `run`, `run-full`, `run-compact`, `run-release` for quick startup with different banner modes.
+  - Updated Makefile section names to Russian, added uniform target descriptions.
+  - Split sections into `##@ Build`, `##@ Test`, `##@ Run`, etc. for better readability.
+  - Updated help output with localized header.
 
-- полная рефакторизация слоёв взаимодействия `Pub/Sub` и `ZSP`: изоляция кодеков,
-  перенос логики маппинга в отдельные модули;
-- серьёзно улучшена типобезопасность и расширяемость сообщений — платформа готова
-  к добавлению новых форматов payload;
-- обновлены/расширены примеры, комментарии и документация для новых структур и
-  протокольных команд;
-- улучшена логика падения/выхода при ошибках: не бывает зависших тасков,
-  гарантировано корректное завершение процессов после тестов;
-- изменил название структур данных: `intset`, `listpack`, `smarthash`;
-- В .gitignore внес новые файлы, которые должны быть скрыты: `bin`, `client`;
-- В `zdb_protocol` была добавлена новая ф-я `load_from_reader` для тестов и для fuzz
-  и изменена ф-я `load_from_zdb`;
-- **Конфигурация сервера (`config/default.toml`)**:
-  - listen_address изменён с `0.0.0.0:6379` на `127.0.0.1:6174` для тестов и разработки.
-  - удалён устаревший файл `zumic.conf`, все параметры теперь в `Settings` и
-    `default.toml`.
+- **CONTRIBUTING.md**:
+  - Added detailed description of how to contribute to the project.
+
+- **Fuzzing infrastructure for `decode_value`**:
+  - Added fuzz target `decode_value.rs` in `fuzz/fuzz_targets/`;
+  - Implemented checks for `read_value_with_version` with random bytes;
+  - Added special tests for `TAG_COMPRESSED` with corrupted ZSTD data;
+  - Created `scripts/run_fuzz.sh` script for fuzzing runs with logging and artifact saving;
+  - Infrastructure verified on a short run (10 minutes) — stability and no crashes confirmed;
+  - The 24-hour fuzzing goal will be achieved with a long run.
+
+### Changed
+
+- Full refactor of `Pub/Sub` and `ZSP` interaction layers: codec isolation, mapping logic moved to separate modules;
+- Significantly improved type safety and extensibility of messages — platform is ready for adding new payload formats;
+- Updated/expanded examples, comments, and documentation for new structures and protocol commands;
+- Improved crash/exit error handling: no hanging tasks, guaranteed correct process completion after tests;
+- Renamed data structures: `intset`, `listpack`, `smarthash`;
+- Updated `.gitignore` with new files that should be hidden: `bin`, `client`;
+- In `zdb_protocol`, added new function `load_from_reader` for tests and fuzzing and changed `load_from_zdb`;
+- **Server configuration (`config/default.toml`)**:
+  - `listen_address` changed from `0.0.0.0:6379` to `127.0.0.1:6174` for tests and development.
+  - Removed outdated `zumic.conf` file; all parameters now in `Settings` and `default.toml`.
 - **Settings (`config/settings.rs`)**:
-  - обновлена десериализация и значения по умолчанию для новых параметров TCP:
-    `listen_address`, `max_connections_per_ip`, `connection_timeout`, `read_timeout`,
-    `write_timeout`.
-  - введены опциональные поля с `Option` и безопасными значениями по умолчанию.
-  - убрана зависимость от устаревшего конфига `zumic.conf`.
+  - Updated deserialization and default values for new TCP parameters: `listen_address`, `max_connections_per_ip`, `connection_timeout`, `read_timeout`, `write_timeout`.
+  - Introduced optional fields with `Option` and safe defaults.
+  - Removed dependency on outdated `zumic.conf` config.
 
-### Исправлено
+### Fixed
 
-- решены проблемы с сравнением между `Arc<str>` и `&str` в клиентских и серверных
-  API.
-- исправлены вызовы макросов (json!) в тестах.
-- исправлены ошибки конструирования enum-ов — все типы и функции принимают и
-  возвращают правильные аргументы.
-- обработана автоматическая очистка и дроп каналов, что позволило избежать
-  "зависания" процессов после завершения тестов.
-- **изменения в конфиге**:
-  - config/default.toml: listen_address изменён с `0.0.0.0:6379` на `0.0.0.0:6174`.
-  - config/settings.rs: новые значения по умолчанию для функции default_listen() →
-    `127.0.0.1:6174`.
-- **рефакторинг сетевых модулей**:
-  - network/mod.rs — добавлено описание модуля и упоминание нового подмодуля banner.
-  - network/zsp/mod.rs — документация переписана для чёткого описания структуры
-    ZSP (frame + protocol).
+- Resolved comparison issues between `Arc<str>` and `&str` in client and server APIs.
+- Fixed macro calls (`json!`) in tests.
+- Fixed enum construction errors — all types and functions now accept and return correct arguments.
+- Handled automatic cleanup and channel drop, avoiding process "hangs" after test completion.
+- **Config changes**:
+  - `config/default.toml`: `listen_address` changed from `0.0.0.0:6379` to `0.0.0.0:6174`.
+  - `config/settings.rs`: new default value for `default_listen()` → `127.0.0.1:6174`.
+- **Network module refactoring**:
+  - `network/mod.rs` — added module description and mention of new `banner` submodule.
+  - `network/zsp/mod.rs` — documentation rewritten for clear ZSP structure description (frame + protocol).
 - **main.rs**:
-  - добавлен импорт banner и вызов печати баннера перед запуском листенера.
-  - определение отображаемого порта и названия хранилища вынесено в отдельные
-    переменные.
-  - логика запуска сервера сохранена без изменений.
+  - Added `banner` import and banner print call before listener startup.
+  - Port and storage name display logic extracted into separate variables.
+  - Server startup logic preserved unchanged.
 
-## [0.2.0] - 2025-07-21
+## [v0.2.0] - 2025-07-21
 
-### Добавлено
+### Added
 
-- **Pub/Sub: Асинхронный API для подписок**
-  - в типы `Subscription` и `PatternSubscription` добавлены методы:
-    - `async fn recv()` — асинхронное получение следующего сообщения.
-    - `fn try_recv()` — немедленное попытка получить сообщение без блокировки
-      (`Subscription`).
-  - использование внутренних приемников через `receiver()` помечено как устаревшее
-    (`deprecated`) с рекомендацией пользоваться новым API.
-  - обеспечена полная совместимость с Tokio broadcast каналами.
-  - добавлены подробные комментарии и документация для новых методов.
-  - проведено плотное покрытие тестами (unit и integration) функционала асинхронного
-    получения сообщений.
-  - улучшена эргономика и безопасность работы с подписками во внутренней pub/sub
-    системе.
+- **Pub/Sub: Async API for subscriptions**
+  - Added methods to `Subscription` and `PatternSubscription`:
+    - `async fn recv()` — asynchronously receive the next message.
+    - `fn try_recv()` — immediately try to receive a message without blocking (`Subscription`).
+  - Direct use of internal receivers via `receiver()` marked as deprecated with recommendation to use the new API.
+  - Full compatibility with Tokio broadcast channels ensured.
+  - Added detailed comments and documentation for new methods.
+  - Thorough test coverage (unit and integration) for async message receive functionality.
+  - Improved ergonomics and safety of subscription handling in internal pub/sub system.
 
-- **ZDB (Zumic Dump File) — Продвинутая система версионирования формата дампов**:
-  - введена поддержка legacy дампов без явной версии.
-  - реализована многоуровневая проверка совместимости версий (`can_read`,
-    `can_write`).
-  - добавлена детальная диагностика и предупреждения при работе с устаревшими и
-    несовместимыми версиями.
-  - введены рекомендации по миграции устаревших версий к новым форматам.
-  - реализован API для определения версии дампа и проверки совместимости с текущим
-    читателем.
-  - добавлены обширные unit-тесты, покрывающие все аспекты версии и миграции.
+- **ZDB (Zumic Dump File) — Advanced dump format versioning system**:
+  - Added support for legacy dumps without explicit version.
+  - Implemented multi-level version compatibility checks (`can_read`, `can_write`).
+  - Added detailed diagnostics and warnings when working with outdated and incompatible versions.
+  - Introduced migration recommendations from outdated versions to new formats.
+  - Implemented API for dump version detection and compatibility check with current reader.
+  - Added extensive unit tests covering all versioning and migration aspects.
 
 - **GitHub Action**:
-  - **CI/CD и шаблоны GitHub**:
-    - добавлены шаблоны Issues: `enhancement.yml`, `feature.yml`, `question.yml`,
-      `config.yml`.
-    - добавлен workflow `release.yml` для автоматизации публикаций релизов.
+  - **CI/CD and GitHub templates**:
+    - Added Issue templates: `enhancement.yml`, `feature.yml`, `question.yml`, `config.yml`.
+    - Added `release.yml` workflow for release publication automation.
   - **book**
-    - добавлены базовые главы и их описание.
+    - Added basic chapters and their descriptions.
 
 - **Env**
   - **Environment configuration** (`.env`)
@@ -1079,186 +1084,142 @@
      ZUMIC_THREAD_POOL=*
     ```
 
-- **Модули**
-  - Добавлены каркас и менеджер плагинов:
-    - Файл `modules/api.rs` с трэйтом `Module`.
-    - Файл `modules/loader.rs` с динамической загрузкой `.so/.dll`.
-    - Файл `modules/wasm.rs` с обёрткой для WASM.
-    - Файл `modules/plugin_manager.rs` (раньше `mod.rs`) с `Plugin` и `Manager`.
+- **Modules**
+  - Added plugin skeleton and manager:
+    - File `modules/api.rs` with `Module` trait.
+    - File `modules/loader.rs` with dynamic `.so/.dll` loading.
+    - File `modules/wasm.rs` with WASM wrapper.
+    - File `modules/plugin_manager.rs` (formerly `mod.rs`) with `Plugin` and `Manager`.
 
 - **Lua Integration**:
-  - Внедрена базовая интеграция Lua-скриптов с использованием библиотеки `mlua`.
-  - Добавлен безопасный движок выполнения Lua-скриптов (`LuaEngine`) с
-    конфигурируемыми ограничениями по времени, памяти и количеству инструкций.
-  - Реализован экспорт типа `Sds` в Lua с методами: `.len()`, `.to_vec()`,
-    `.as_str()`, `.substr()`, `.concat()`, `.upper()`, `.lower()`.
-  - Обеспечена песочница для скриптов: отключён доступ к OS/файлам/сети,
-    предотвращены бесконечные циклы и превышение памяти.
-  - Добавлена функция выполнения Lua-скриптов с передачей аргументов и возвратом
-    результата.
-  - Написан набор автоматизированных тестов, покрывающих работу движка, методы
-    `Sds` и обработку ошибок.
+  - Introduced basic Lua script integration using `mlua`.
+  - Added safe Lua script execution engine (`LuaEngine`) with configurable time, memory, and instruction limits.
+  - Implemented `Sds` type export to Lua with methods: `.len()`, `.to_vec()`, `.as_str()`, `.substr()`, `.concat()`, `.upper()`, `.lower()`.
+  - Provided script sandbox: disabled access to OS/files/network, prevented infinite loops and memory overuse.
+  - Added Lua script execution function with argument passing and result return.
+  - Wrote automated tests covering engine operation, `Sds` methods, and error handling.
 
-### Изменено
+### Changed
 
-- Внёс улучшения в файл `SECURITY.md`;
-- Вынес файл `pull_request_template.md` в корень .github;
-- Улучшена обработка ошибок с использованием новых ошибок `VersionError` и
-  лучшее логирование для диагностики версий.
-- Устранены Clippy предупреждения `uninlined_format_args` во всём pub/sub коде:
-  все форматные макросы `format!`, `println!` и `panic!` переведены на
-  современный рекомендуемый синтаксис с захватом переменных (`format!("msg{i}")`
-  вместо `format!("msg{}", i)`), что позволило успешно пройти сборку и CI/CD.
-
-- **Pub/Sub: Улучшена обработка ошибок**
-  - Введены централизованные типы ошибок `RecvError` и `TryRecvError` в модуле `
-src/error/pubsub.rs`.
-  - Заменены ранее использовавшиеся generic ошибки
-    `tokio::sync::broadcast::error::RecvError` на подробные и семантически
-    значимые варианты ошибок.
-  - Добавлены варианты ошибок для таких случаев, как закрытый канал, таймаут,
-    сериализационные ошибки, отставание приёмника, превышение лимита подписчиков,
-    некорректные паттерны и несуществующие каналы.
-  - Реализованы преобразования (`From`) из ошибок `broadcast` и `globset` в новые
-    типы ошибок.
-  - Обновлена сигнатура методов в `Subscription`, `PatternSubscription` и `Broker`
-    для использования новых ошибок.
-  - Обеспечена лучшая диагностика и типобезопасность при работе с Pub/Sub API.
+- Improved `SECURITY.md`;
+- Moved `pull_request_template.md` to `.github` root;
+- Improved error handling using new `VersionError` errors and better logging for version diagnostics.
+- Eliminated Clippy `uninlined_format_args` warnings across all pub/sub code:
+  all `format!`, `println!`, and `panic!` format macros converted to modern recommended syntax with variable capture (`format!("msg{i}")` instead of `format!("msg{}", i)`), allowing successful build and CI/CD pass.
+- **Pub/Sub: Improved error handling**
+  - Introduced centralized error types `RecvError` and `TryRecvError` in `src/error/pubsub.rs`.
+  - Replaced previously used generic `tokio::sync::broadcast::error::RecvError` with detailed and semantically meaningful error variants.
+  - Added error variants for cases such as closed channel, timeout, serialization errors, receiver lag, subscriber limit exceeded, invalid patterns, and non-existent channels.
+  - Implemented conversions (`From`) from `broadcast` and `globset` errors to new error types.
+  - Updated method signatures in `Subscription`, `PatternSubscription`, and `Broker` to use new errors.
+  - Provided better diagnostics and type safety for Pub/Sub API.
 
 ## [v0.1.0] - 2025-06-06
 
-### Добавлено
+### Added
 
-- **Основные команды**:
-  - реализованы базовые команды для строк: `SET`, `GET`, `DEL`, `EXISTS`, и т.д.
-  - реализованы базовые команды для чисел: `INCR`, `DECR`, `INCRBY`, `DECRBY`.
-  - реализованы базовые команды для чисел: `INCRBYFLOAT`, `DECRBYFLOAT`, `SETFLOAT`.
-  - добавлены тесты для методов: `INCRBYFLOAT`, `DECRBYFLOAT`, `SETFLOAT`.
-  - реализованы базовые команды для hash: `HSET`, `HGET`, `HDEL`, `HGETALL`.
-  - добавлены тесты для методов: `HSET`, `HGET`, `HDEL`, `HGETALL`.
-  - реализованы базовые команды для множеств: `SADD`, `SREM`, `SCARD`, `SMEMBERS`,
-    `SISMEMBER`.
-  - добавлены тесты для методов: `SADD`, `SREM`, `SCARD`, `SMEMBERS`, `SISMEMBER`.
-  - реализованы базовые команды для отсортированных множеств: `ZADD`, `ZSCORE`,
-    `ZCARD`, `ZREM`, `ZRANGE`, `ZREVRANGE`.
-  - добавлены тесты для методов: `ZADD`, `ZSCORE`, `ZCARD`, `ZREM`, `ZRANGE`,
-    `ZREVRANGE`.
-  - реализованы базовые команды для списков: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`,
-    `LLEN`, `LRANGE`.
-  - добавлены тесты для методов: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`.
-  - добавлены три новых метода для типа `ArcBytes` следующие: `expect_utf8`,
-    `make_mut`, `try_unwrap`.
-  - добавлены три новых метода для типа `SmartHash` следующие: `new`, `hset`, `hget`,
-    `hdel`.
-  - добавлены тесты для типа `SmartHash` его методов: `new`, `hset`, `hget`, `hdel`.
-  - добавил дополнительные методы для типа `SkipList`: `contains`, `is_empty`,
-    `clear`, `front`, `back`.
-  - добавил тесты для всех методов `SkipList`.
-  - добавил дополнительные методы для типа `SmartHash`: `keys`, `values`, `entries`,
-    `do_downgrade`.
+- **Core commands**:
+  - Implemented basic string commands: `SET`, `GET`, `DEL`, `EXISTS`, etc.
+  - Implemented basic integer commands: `INCR`, `DECR`, `INCRBY`, `DECRBY`.
+  - Implemented basic float commands: `INCRBYFLOAT`, `DECRBYFLOAT`, `SETFLOAT`.
+  - Added tests for methods: `INCRBYFLOAT`, `DECRBYFLOAT`, `SETFLOAT`.
+  - Implemented basic hash commands: `HSET`, `HGET`, `HDEL`, `HGETALL`.
+  - Added tests for methods: `HSET`, `HGET`, `HDEL`, `HGETALL`.
+  - Implemented basic set commands: `SADD`, `SREM`, `SCARD`, `SMEMBERS`, `SISMEMBER`.
+  - Added tests for methods: `SADD`, `SREM`, `SCARD`, `SMEMBERS`, `SISMEMBER`.
+  - Implemented basic sorted set commands: `ZADD`, `ZSCORE`, `ZCARD`, `ZREM`, `ZRANGE`, `ZREVRANGE`.
+  - Added tests for methods: `ZADD`, `ZSCORE`, `ZCARD`, `ZREM`, `ZRANGE`, `ZREVRANGE`.
+  - Implemented basic list commands: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`.
+  - Added tests for methods: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`.
+  - Added three new methods for `ArcBytes`: `expect_utf8`, `make_mut`, `try_unwrap`.
+  - Added methods for `SmartHash`: `new`, `hset`, `hget`, `hdel`.
+  - Added tests for `SmartHash` methods: `new`, `hset`, `hget`, `hdel`.
+  - Added additional methods for `SkipList`: `contains`, `is_empty`, `clear`, `front`, `back`.
+  - Added tests for all `SkipList` methods.
+  - Added additional methods for `SmartHash`: `keys`, `values`, `entries`, `do_downgrade`.
 
-- **Бенчмарки**:
-  - добавлены бенчмарки для следующих команд: `basic`, `float`, `int`, `string`,
-    `hash`, `set`, `list`, `zset`.
+- **Benchmarks**:
+  - Added benchmarks for commands: `basic`, `float`, `int`, `string`, `hash`, `set`, `list`, `zset`.
 
-- **GEO-команды**:
-  - реализованы команды работы с геоданными: `GEOADD`, `GEOPOS`, `GEODIST`,
-    `GEORADIUS`, `GEORADIUSBYMEMBER`.
-  - поддержка хранения и извлечения координат с высокой точностью.
-  - добавлены тесты на корректность гео-вычислений и сериализации ответов.
+- **GEO commands**:
+  - Implemented geo commands: `GEOADD`, `GEOPOS`, `GEODIST`, `GEORADIUS`, `GEORADIUSBYMEMBER`.
+  - Support for storing and retrieving coordinates with high precision.
+  - Added tests for geo computation correctness and response serialization.
 
-- **Поддержка GEO в ZDB и ZSP**:
-  - обновлены `zdb` и `zsp` модули для поддержки сериализации массивов
-    гео-результатов.
-  - обновлён тип `Value` для поддержки GEO-ответов.
+- **GEO support in ZDB and ZSP**:
+  - Updated `zdb` and `zsp` modules to support serialization of geo result arrays.
+  - Updated `Value` type to support GEO responses.
 
-- **Кастомные типы**:
-  - реализованы кастомные типы, такие как `ArcBytes` и `QuickList`.
-  - реализован кастомный типы, такие как `Zip` и `Map` в перечислении `SmartHash`.
+- **Custom types**:
+  - Implemented custom types such as `ArcBytes` and `QuickList`.
+  - Implemented custom `Zip` and `Map` variants in `SmartHash` enum.
 
 - **ZSP (Zumic Serialization Protocol)**:
-  - реализованы декодер, encoder, типы для обработки различных типов данных (`Int`,
-    `Str`, `List`, `Set`, `Hash`, `ZSet`).
-  - поддержка частичного чтения для строк и массивов.
-  - добавлен протокол сериализации ZSP с поддержкой кастомных типов и базовых
-    операций.
+  - Implemented decoder, encoder, types for handling various data types (`Int`, `Str`, `List`, `Set`, `Hash`, `ZSet`).
+  - Support for partial reads for strings and arrays.
+  - Added ZSP serialization protocol with support for custom types and basic operations.
 
 - **ACL**:
-  - реализовано управление пользователями, разрешениями и обработка каналов.
-  - поддержка загрузки конфигурации пользователей из `zumic.conf` с шаблонами
-    пользователей.
+  - Implemented user management, permissions, and channel handling.
+  - Support for loading user configuration from `zumic.conf` with user templates.
 
-- **Аутентификация**:
-  - реализован модуль `auth` с поддержкой аутентификации пользователей и ACL.
+- **Authentication**:
+  - Implemented `auth` module with user authentication and ACL support.
 
-- **Хеширование паролей**:
-  - реализовано хеширование паролей с использованием библиотеки `argon2` в модуле
-    `password.rs`.
+- **Password hashing**:
+  - Implemented password hashing using `argon2` in `password.rs`.
 
-- **Модуль команд**:
-  - реализована базовая структура команд с командами: `SetCommand`, `GetCommand`,
-    `DelCommand`, `MsetCommand`.
+- **Command module**:
+  - Implemented basic command structure with commands: `SetCommand`, `GetCommand`, `DelCommand`, `MsetCommand`.
 
-- **Модуль сети**:
-  - начата реализация базового TCP-сервера для сетевого взаимодействия.
+- **Network module**:
+  - Started implementation of a basic TCP server for network interaction.
 
-- **Типы и утилиты**:
-  - определен enum `Value` с типами данных, такими как `Int`, `Str`, `List`, `Set`
-    и другие.
-  - введены вспомогательные структуры, такие как `ArcBytes`, для эффективной работы
-    с байтами.
-  - введены вспомогательные структуры, такие как `SkipList`, для эффективной работы
-    с отсортированными коллекциями.
+- **Types and utilities**:
+  - Defined `Value` enum with data types such as `Int`, `Str`, `List`, `Set`, and others.
+  - Introduced helper structures such as `ArcBytes` for efficient byte handling.
+  - Introduced helper structures such as `SkipList` for efficient sorted collection handling.
 
-- **Тесты**
-  - добавлены тесты для методов: `ZADD`, `ZSCORE`, `ZCARD`, `ZREM`, `ZRANGE`,
-    `ZREVRANGE`;
-  - реализованы базовые команды для списков: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`,
-    `LLEN`, `LRANGE`;
-  - добавлены тесты для методов: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`,
-    `LRANGE`;
-  - добавлены три новых метода для типа `ArcBytes` следующие: `expect_utf8`,
-    `make_mut`, `try_unwrap`;
-  - добавлены три новых метода для типа `SmartHash` следующие: `new`, `hset`,
-    `hget`, `hdel`;
-  - добавлены тесты для типа `SmartHash` его методов: `new`, `hset`, `hget`,
-    `hdel`;
-  - добавил дополнительные методы для типа `SkipList`: `contains`, `is_empty`,
-    `clear`, `front`, `back`;
-  - добавил тесты для всех методов `SkipList`;
-  - добавил дополнительные методы для типа `SmartHash`: `keys`, `values`,
-    `entries`, `do_downgrade`;
-  - добавил интеграционный тест для `zsp_codec`
+- **Tests**:
+  - Added tests for methods: `ZADD`, `ZSCORE`, `ZCARD`, `ZREM`, `ZRANGE`, `ZREVRANGE`;
+  - Implemented basic list commands: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`;
+  - Added tests for methods: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`;
+  - Added three new methods for `ArcBytes`: `expect_utf8`, `make_mut`, `try_unwrap`;
+  - Added methods for `SmartHash`: `new`, `hset`, `hget`, `hdel`;
+  - Added tests for `SmartHash` methods: `new`, `hset`, `hget`, `hdel`;
+  - Added additional methods for `SkipList`: `contains`, `is_empty`, `clear`, `front`, `back`;
+  - Added tests for all `SkipList` methods;
+  - Added additional methods for `SmartHash`: `keys`, `values`, `entries`, `do_downgrade`;
+  - Added integration test for `zsp_codec`.
 
-- **Инициализация проекта**:
-  - изначальная настройка структуры проекта и базовых утилит.
+- **Project initialization**:
+  - Initial project structure and basic utilities setup.
 
-### Изменено
+### Changed
 
-- существенные обновления реализации ZSP для улучшения совместимости с различными
-  типами данных, такими как строки, множества, хеши и другие.
-- изменена логика ф-ии. Результат улучшена производительность для команды
-  `AppendCommand`.
-- добавил документацию: `database`, `command`.
-- изменил логику ф-ии. `hset`, `hdel` в перечислении `SmartHash`.
-- изменил логику ф-ии в zsp/frame/zap_types: `convert_smart_hash`
-- изменил логику ф-ии в zsp/protocol/serializer: `value_to_frame`
-- изменил логику ф-ии в command/zset для всех: `execute` ф-ий.
-- изменил логику работы database/skip_list добавил ф-ю: `find_update` для более
-  безопасной работы с сырыми указателями в unsave режиме.
-- изменил логику работы database/skip_list добавил поле `backward` в структуру
-  Node.
-- изменил названия методов в `SmartHash` на: `insert`, `get`, `remove`, `get_all`.
-- расширен интерфейс `Store` для поддержки операций с геоданными.
-- обновлены реализации `MemoryStore`, `PersistentStore`, `ClusterStore` для полной
-  поддержки GEO-команд.
-- переработан `StorageEngine` с маршрутизацией GEO-команд в соответствующий backend.
-- изменена логика сериализации в `zsp` для поддержки вложенных структур гео-ответов
-  (списки координат, расстояний и т.п.).
+- Significant updates to ZSP implementation to improve compatibility with various data types such as strings, sets, hashes, and others.
+- Changed function logic. Result: improved performance for `AppendCommand`.
+- Added documentation: `database`, `command`.
+- Changed `hset`, `hdel` logic in `SmartHash` enum.
+- Changed `convert_smart_hash` logic in `zsp/frame/zap_types`.
+- Changed `value_to_frame` logic in `zsp/protocol/serializer`.
+- Changed `execute` function logic in `command/zset` for all commands.
+- Changed `database/skip_list` logic: added `find_update` function for safer raw pointer handling in unsafe mode.
+- Changed `database/skip_list` logic: added `backward` field to `Node` struct.
+- Renamed `SmartHash` methods to: `insert`, `get`, `remove`, `get_all`.
+- Extended `Store` interface to support geo-data operations.
+- Updated `MemoryStore`, `PersistentStore`, `ClusterStore` implementations for full GEO command support.
+- Refactored `StorageEngine` with GEO command routing to the corresponding backend.
+- Changed serialization logic in `zsp` to support nested geo response structures (coordinate lists, distances, etc.).
 
-### Исправлено
+### Fixed
 
-- исправлены проблемы с совместимостью различных типов данных ZSP при сериализации
-  и десериализации.
-- исправил добавив реализацию `Drop` для `SkipList`, которая позволит автоматически
-  освобождать памяти при уничтожении структуры.
+- Fixed compatibility issues with various ZSP data types during serialization and deserialization.
+- Fixed by adding `Drop` implementation for `SkipList`, which allows automatic memory deallocation when the structure is destroyed.
+
+[Unreleased]: https://github.com/MiCkEyZzZ/zumic/compare/v0.5.0...HEAD
+[v0.5.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.4.0...v0.5.0
+[v0.4.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.3.0...v0.4.0
+[v0.3.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.2.0...v0.3.0
+[v0.2.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.1.0...v0.2.0
+[v0.1.0]: https://github.com/MiCkEyZzZ/zumic/releases/tag/v0.1.0

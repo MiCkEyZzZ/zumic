@@ -1,0 +1,60 @@
+# Normalize text files to LF in the repository.
+* text=auto eol=lf
+
+# Source code and configuration
+*.rs      text eol=lf
+*.toml    text eol=lf
+*.json    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.md      text eol=lf
+*.txt     text eol=lf
+*.sh      text eol=lf
+*.bash    text eol=lf
+*.zsh     text eol=lf
+*.ps1     text eol=lf
+*.sql     text eol=lf
+
+# Build and tooling files
+justfile  text eol=lf
+Justfile  text eol=lf
+Makefile  text eol=lf
+Dockerfile text eol=lf
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+
+# Documentation/book sources
+*.adoc    text eol=lf
+*.rst     text eol=lf
+
+# Lockfiles
+Cargo.lock text eol=lf
+
+# Binary files
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.gif     binary
+*.ico     binary
+*.pdf     binary
+*.wasm    binary
+*.gz      binary
+*.zip     binary
+*.tar     binary
+*.zst     binary
+*.xz      binary
+*.bz2     binary
+*.7z      binary
+*.db      binary
+*.bin     binary
+*.exe     binary
+*.dll     binary
+*.so      binary
+*.dylib   binary
+*.a       binary
+*.o       binary
+
+# Fuzz corpora/artifacts should not be normalized or diffed as text.
+fuzz/corpus/**    -text -diff
+fuzz/artifacts/** -text -diff
