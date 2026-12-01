@@ -26,8 +26,8 @@ ZUMIC_MODE=cluster cargo run --bin zumic
 
 | Mode         | Persistence | File Created | Data Survives Restart |
 | ------------ | ----------- | ------------ | --------------------- |
-| `memory`     | ❌ No       | None         | ❌ No                 |
-| `persistent` | ✅ Yes      | `zumic.aof`  | ✅ Yes                |
+| `memory`     | ❌ No        | None         | ❌ No                 |
+| `persistent` | ✅ Yes       | `zumic.aof`  | ✅ Yes                |
 | `cluster`    | 🚧 WIP      | TBD          | 🚧 WIP                |
 
 **Memory mode**: All data stored in RAM only. Fast, but data is lost on restart.
@@ -208,4 +208,7 @@ PRs.
 
 ## License
 
-See. [LICENSE](./LICENSE)
+Licensed under either:
+
+- [Apache License, Version 2.0](LICENSE.APACHE)
+- [MIT License](LICENSE.MIT)
