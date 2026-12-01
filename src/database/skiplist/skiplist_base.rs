@@ -97,7 +97,7 @@ where
         let head = Box::new(Node::head());
 
         Self {
-            head: Box::into_non_null(head),
+            head: unsafe { NonNull::new_unchecked(Box::into_raw(head)) },
             level: 1,
             length: 0,
         }
@@ -167,7 +167,7 @@ where
             }
 
             let new_node = Node::new(key, value);
-            let new_ptr = Box::into_non_null(new_node);
+            let new_ptr = NonNull::new_unchecked(Box::into_raw(new_node));
 
             for i in 0..lvl {
                 (*new_ptr.as_ptr()).forward[i] = (*update[i]).forward[i];
