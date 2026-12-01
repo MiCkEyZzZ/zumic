@@ -3,7 +3,7 @@
 //! Каждый генератор создаёт стратегии для генерации случайных, но валидных
 //! данных определённого типа с акцентом на edge cases.
 
-use std::{cmp, f64, ops::RangeInclusive};
+use std::{cmp, ops::RangeInclusive};
 
 use ordered_float::OrderedFloat;
 use proptest::{prelude::*, string::string_regex};
@@ -304,8 +304,8 @@ pub fn numeric_edge_case_strategy() -> impl Strategy<Value = Value> {
             Just(f64::MAX),
             Just(f64::MIN_POSITIVE),
             Just(f64::EPSILON),
-            Just(f64::consts::PI),
-            Just(f64::consts::E),
+            Just(std::f64::consts::PI),
+            Just(std::f64::consts::E),
             // Subnormal numbers
             Just(f64::from_bits(1)),
             Just(f64::from_bits(0x000FFFFFFFFFFFFF)),

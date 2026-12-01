@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, collections::BinaryHeap, f64};
+use std::{cmp::Ordering, collections::BinaryHeap};
 
 use crate::{database::haversine_distance, GeoEntry, GeoPoint};
 
@@ -539,7 +539,6 @@ impl RTree {
     ) -> usize {
         let entry_bbox = BoundingBox::from_point(entry.point);
         let mut best_idx = 0;
-        #[allow(deprecated)]
         let mut min_enlargement: f64 = f64::INFINITY;
 
         for (i, child) in children.iter().enumerate() {
