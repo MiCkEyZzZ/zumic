@@ -1,8 +1,10 @@
 # Zumic
 
-> ⚠️ Project Status: Active development. Experimental project. Not yet production-ready (except for basic persistent mode).
+> ⚠️ Project Status: Active development. Experimental project. Not yet production-ready
+(except for basic persistent mode).
 
-Zumic is an in-memory data store with persistence support, written in Rust. Designed for modern workloads with extensibility and observability.
+Zumic is an in-memory data store with persistence support, written in Rust. Designed
+for modern workloads with extensibility and observability.
 
 ## Quick Start
 
@@ -29,15 +31,19 @@ ZUMIC_MODE=cluster cargo run --bin zumic
 | `cluster`    | 🚧 WIP      | TBD          | 🚧 WIP                |
 
 **Memory mode**: All data stored in RAM only. Fast, but data is lost on restart.
-**Persistent mode**: Data is written to `zumic.aof` file. After server restart, all data is restored automatically.
+**Persistent mode**: Data is written to `zumic.aof` file. After server restart,
+all data is restored automatically.
 **Cluster mode**: Distributed mode (work in progress).
 
 ## Protocol vs CLI output — short explanation
 
 There are two common ways to interact with Zumic:
 
-- **Wire(raw)** — the exact bytes exchanged on the network ZSP. Tools like `nc` show raw frames including protocol prefixes (`+`, `:`, `,`, `$`, `*`, etc.). Use this for protocol debugging and tests.
-- **CLI(pretty)** — the Zumic client parses protocol frames and prints the _semantic_ value only (no protocol prefixes). This is human-friendly and is the CLI default.
+- **Wire(raw)** — the exact bytes exchanged on the network ZSP. Tools like `nc`
+  show raw frames including protocol prefixes (`+`, `:`, `,`, `$`, `*`, etc.). Use
+  this for protocol debugging and tests.
+- **CLI(pretty)** — the Zumic client parses protocol frames and prints the _semantic_
+  value only (no protocol prefixes). This is human-friendly and is the CLI default.
 - **JSON** — is a machine-readable output, convenient for scripts and CI.
 
 Mapping examples:
@@ -140,7 +146,7 @@ cargo run --bin zumic-cli -- --output json   GET mykey
 
 ## Architecture Idea
 
-```
+```text
                         ┌─────────────────────────┐
                         │        CLIENTS          │
                         │ CLI • SDK • Tools       │
@@ -190,14 +196,16 @@ cargo run --bin zumic-cli -- --output json   GET mykey
 
 ## Troubleshooting
 
-- If `nc` output differs from `zumic-cli` output, that is expected: `nc` shows protocol frames; `zumic-cli` prints parsed values.
+- If `nc` output differs from `zumic-cli` output, that is expected: `nc` shows protocol
+  frames; `zumic-cli` prints parsed values.
 - If you need protocol-level debugging, use `nc` or `--output raw`.
 - To integrate Zumic into scripts, prefer `--output json` for deterministic parsing.
 
 ## Contributing
 
-See. [CONTRIBUTING.md](CONTRIBUTING.md). Follow tests and linting rules before submitting PRs.
+See. [CONTRIBUTING.md](CONTRIBUTING.md). Follow tests and linting rules before submitting
+PRs.
 
 ## License
 
-See. [LICENSE](LICENSE)
+See. [LICENSE](./LICENSE)

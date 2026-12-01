@@ -193,9 +193,10 @@ fn example_huge_dump() -> io::Result<()> {
         // и т.д.
 
         processed += 1;
-        if processed % 1_000_000 == 0 {
+
+        if processed.is_multiple_of(1_000_000) {
             println!("Processed {} million records...", processed / 1_000_000);
-        }
+        };
 
         Ok(())
     });

@@ -1,7 +1,8 @@
 use crate::{
     zsp::{command::Command as ZSPCommand, zsp_types::ZspFrame, PubSubMessage},
-    AuthCommand, DelCommand, GetCommand, MGetCommand, MSetCommand, ParseError, RenameCommand,
-    RenameNxCommand, Sds, SetCommand, SetNxCommand, StoreCommand, Value,
+    AuthCommand, DecrByCommand, DecrCommand, DelCommand, GetCommand, IncrByCommand, IncrCommand,
+    MGetCommand, MSetCommand, ParseError, RenameCommand, RenameNxCommand, Sds, SetCommand,
+    SetNxCommand, StoreCommand, Value,
 };
 
 /// RawCommand → ExeCommand
@@ -15,6 +16,16 @@ impl IntoExecutable for ZSPCommand {
             ZSPCommand::Set { key, value } => Ok(StoreCommand::Set(SetCommand { key, value })),
             ZSPCommand::Get { key } => Ok(StoreCommand::Get(GetCommand { key })),
             ZSPCommand::Del { key } => Ok(StoreCommand::Del(DelCommand { key })),
+            ZSPCommand::Incr { key } => Ok(StoreCommand::Incr(IncrCommand { key })),
+            ZSPCommand::IncrBy { key, value } => Ok(StoreCommand::Incrby(IncrByCommand {
+                key,
+                increment: value,
+            })),
+            ZSPCommand::Decr { key } => Ok(StoreCommand::Decr(DecrCommand { key })),
+            ZSPCommand::DecrBy { key, value } => Ok(StoreCommand::Decrby(DecrByCommand {
+                key,
+                decrement: value,
+            })),
             ZSPCommand::MSet { entries } => Ok(StoreCommand::MSet(MSetCommand { entries })),
             ZSPCommand::MGet { keys } => Ok(StoreCommand::MGet(MGetCommand { keys })),
             ZSPCommand::SetNx { key, value } => {
@@ -53,8 +64,8 @@ fn parse_raw_command(frame: ZspFrame) -> Result<ZSPCommand, ParseError> {
         ZspFrame::Array(items) if !items.is_empty() => {
             // RESP3: команды могут приходить как InlineString или BulkString
             let cmd_str = match &items[0] {
-                ZspFrame::InlineString(cmd) => cmd.to_string(),
-                ZspFrame::BinaryString(Some(bytes)) => {
+                ZspFrame::SimpleString(cmd) => cmd.to_string(),
+                ZspFrame::BulkString(Some(bytes)) => {
                     String::from_utf8(bytes.clone()).map_err(|_| ParseError::InvalidUtf8)?
                 }
                 _ => return Err(ParseError::CommandMustBeString),
@@ -98,6 +109,56 @@ fn parse_from_str_command(
 
             let key = parse_key(&items[1], "DEL")?;
             Ok(ZSPCommand::Del { key })
+        }
+        "incr" => {
+            if items.len() != 2 {
+                return Err(ParseError::WrongArgCount("INCR", 1));
+            }
+            let key = parse_key(&items[1], "INCR")?;
+            Ok(ZSPCommand::Incr { key })
+        }
+        "incrby" => {
+            if items.len() != 3 {
+                return Err(ParseError::WrongArgCount("INCRBY", 2));
+            }
+            let key = parse_key(&items[1], "INCRBY")?;
+            let value = match &items[2] {
+                ZspFrame::Integer(n) => *n,
+                ZspFrame::SimpleString(s) => s
+                    .parse::<i64>()
+                    .map_err(|_| ParseError::InvalidValueType("INCRBY"))?,
+                ZspFrame::BulkString(Some(b)) => String::from_utf8(b.clone())
+                    .map_err(|_| ParseError::InvalidUtf8)?
+                    .parse::<i64>()
+                    .map_err(|_| ParseError::InvalidValueType("INCRBY"))?,
+                _ => return Err(ParseError::InvalidValueType("INCRBY")),
+            };
+            Ok(ZSPCommand::IncrBy { key, value })
+        }
+        "decr" => {
+            if items.len() != 2 {
+                return Err(ParseError::WrongArgCount("DECR", 1));
+            }
+            let key = parse_key(&items[1], "DECR")?;
+            Ok(ZSPCommand::Decr { key })
+        }
+        "decrby" => {
+            if items.len() != 3 {
+                return Err(ParseError::WrongArgCount("DECRBY", 2));
+            }
+            let key = parse_key(&items[1], "DECRBY")?;
+            let value = match &items[2] {
+                ZspFrame::Integer(n) => *n,
+                ZspFrame::SimpleString(s) => s
+                    .parse::<i64>()
+                    .map_err(|_| ParseError::InvalidValueType("DECRBY"))?,
+                ZspFrame::BulkString(Some(b)) => String::from_utf8(b.clone())
+                    .map_err(|_| ParseError::InvalidUtf8)?
+                    .parse::<i64>()
+                    .map_err(|_| ParseError::InvalidValueType("DECRBY"))?,
+                _ => return Err(ParseError::InvalidValueType("DECRBY")),
+            };
+            Ok(ZSPCommand::DecrBy { key, value })
         }
         "mset" => {
             if items.len() < 3 || items.len().is_multiple_of(2) {
@@ -240,12 +301,10 @@ fn parse_from_str_command(
     }
 }
 
-// Вспомогательные ф-ии
-
 fn parse_pubsub_message_legacy(frame: &ZspFrame) -> Result<PubSubMessage, ParseError> {
     match frame {
-        ZspFrame::BinaryString(Some(data)) => Ok(PubSubMessage::Bytes(data.clone())),
-        ZspFrame::InlineString(s) => Ok(PubSubMessage::String(s.to_string())),
+        ZspFrame::BulkString(Some(data)) => Ok(PubSubMessage::Bytes(data.clone())),
+        ZspFrame::SimpleString(s) => Ok(PubSubMessage::String(s.to_string())),
         _ => Err(ParseError::InvalidValueType("PUBLISH")),
     }
 }
@@ -255,8 +314,8 @@ fn parse_binary_data(
     cmd: &'static str,
 ) -> Result<Vec<u8>, ParseError> {
     match frame {
-        ZspFrame::BinaryString(Some(data)) => Ok(data.clone()),
-        ZspFrame::InlineString(s) => Ok(s.as_bytes().to_vec()),
+        ZspFrame::BulkString(Some(data)) => Ok(data.clone()),
+        ZspFrame::SimpleString(s) => Ok(s.as_bytes().to_vec()),
         _ => Err(ParseError::InvalidValueType(cmd)),
     }
 }
@@ -266,8 +325,8 @@ fn parse_string_data(
     cmd: &'static str,
 ) -> Result<String, ParseError> {
     match frame {
-        ZspFrame::InlineString(s) => Ok(s.to_string()),
-        ZspFrame::BinaryString(Some(data)) => {
+        ZspFrame::SimpleString(s) => Ok(s.to_string()),
+        ZspFrame::BulkString(Some(data)) => {
             String::from_utf8(data.clone()).map_err(|_| ParseError::InvalidUtf8)
         }
         _ => Err(ParseError::InvalidValueType(cmd)),
@@ -279,8 +338,8 @@ fn parse_key(
     cmd: &'static str,
 ) -> Result<String, ParseError> {
     match frame {
-        ZspFrame::InlineString(s) => Ok(s.to_string()),
-        ZspFrame::BinaryString(Some(bytes)) => {
+        ZspFrame::SimpleString(s) => Ok(s.to_string()),
+        ZspFrame::BulkString(Some(bytes)) => {
             String::from_utf8(bytes.clone()).map_err(|_| ParseError::KeyNotUtf8(cmd))
         }
         _ => Err(ParseError::InvalidKey(cmd)),
@@ -292,8 +351,8 @@ fn parse_value(
     cmd: &'static str,
 ) -> Result<Value, ParseError> {
     match frame {
-        ZspFrame::InlineString(s) => Ok(Value::Str(Sds::from_str(s))),
-        ZspFrame::BinaryString(Some(bytes)) => Ok(Value::Str(Sds::from_vec(bytes.clone()))),
+        ZspFrame::SimpleString(s) => Ok(Value::Str(Sds::from_str(s))),
+        ZspFrame::BulkString(Some(bytes)) => Ok(Value::Str(Sds::from_vec(bytes.clone()))),
         ZspFrame::Integer(n) => Ok(Value::Int(*n)),
         ZspFrame::Float(f) => Ok(Value::Float(*f)),
         ZspFrame::Bool(b) => Ok(Value::Bool(*b)),
@@ -302,20 +361,22 @@ fn parse_value(
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
 
     use super::*;
 
-    /// Тест проверяет корректный парсинг команды SET с двумя
-    /// строковыми аргументами (ключ и значение)
     #[test]
     fn test_parse_set_command() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("SET")),
-            ZspFrame::InlineString(Cow::Borrowed("anton")),
-            ZspFrame::InlineString(Cow::Borrowed("hisvalue")),
+            ZspFrame::SimpleString(Cow::Borrowed("SET")),
+            ZspFrame::SimpleString(Cow::Borrowed("anton")),
+            ZspFrame::SimpleString(Cow::Borrowed("hisvalue")),
         ]);
 
         let set_cmd = parse_command(frame).unwrap();
@@ -329,13 +390,11 @@ mod tests {
         }
     }
 
-    /// Тест проверяет парсинг команды GET с аргументом в виде
-    /// BinaryString
     #[test]
     fn test_parse_get_command_with_binary_key() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::BinaryString(Some(b"GET".to_vec())),
-            ZspFrame::BinaryString(Some(b"anton".to_vec())),
+            ZspFrame::BulkString(Some(b"GET".to_vec())),
+            ZspFrame::BulkString(Some(b"anton".to_vec())),
         ]);
 
         let get_cmd = parse_command(frame).unwrap();
@@ -348,13 +407,11 @@ mod tests {
         }
     }
 
-    /// Тест проверяет парсинг команды DEL с ключом в виде
-    /// InlineString
     #[test]
     fn test_parse_del_command_with_simple_key() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("DEL")),
-            ZspFrame::InlineString(Cow::Borrowed("anton")),
+            ZspFrame::SimpleString(Cow::Borrowed("DEL")),
+            ZspFrame::SimpleString(Cow::Borrowed("anton")),
         ]);
 
         let del_cmd = parse_command(frame).unwrap();
@@ -367,12 +424,11 @@ mod tests {
         }
     }
 
-    /// Тест проверяет парсинг SET с числовым значением
     #[test]
     fn test_parse_set_command_with_int_value() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("SET")),
-            ZspFrame::InlineString(Cow::Borrowed("count")),
+            ZspFrame::SimpleString(Cow::Borrowed("SET")),
+            ZspFrame::SimpleString(Cow::Borrowed("count")),
             ZspFrame::Integer(42),
         ]);
 
@@ -387,53 +443,45 @@ mod tests {
         }
     }
 
-    /// Тест проверяет поведение при неизвестной команде
     #[test]
     fn test_unknown_command() {
-        let frame = ZspFrame::Array(vec![ZspFrame::InlineString(Cow::Borrowed("KIN"))]);
+        let frame = ZspFrame::Array(vec![ZspFrame::SimpleString(Cow::Borrowed("KIN"))]);
 
         let err = parse_command(frame).unwrap_err();
         assert_eq!(err.to_string(), "Unknown command");
     }
 
-    /// Тест проверяет ошибку при слишком большом числе
-    /// аргументов в GET
     #[test]
     fn test_get_command_with_too_many_args() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("GET")),
-            ZspFrame::InlineString(Cow::Borrowed("anton")),
-            ZspFrame::InlineString(Cow::Borrowed("hisvalue")),
+            ZspFrame::SimpleString(Cow::Borrowed("GET")),
+            ZspFrame::SimpleString(Cow::Borrowed("anton")),
+            ZspFrame::SimpleString(Cow::Borrowed("hisvalue")),
         ]);
 
         let err = parse_command(frame).unwrap_err();
         assert_eq!(err.to_string(), "GET requires 1 argument(s)");
     }
 
-    /// Тест проверяет ошибку, если ключ передан некорректного
-    /// типа (Integer)
     #[test]
     fn test_set_command_with_invalid_key_type() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("SET")),
+            ZspFrame::SimpleString(Cow::Borrowed("SET")),
             ZspFrame::Integer(123),
-            ZspFrame::InlineString(Cow::Borrowed("value")),
+            ZspFrame::SimpleString(Cow::Borrowed("value")),
         ]);
 
         let err = parse_command(frame).unwrap_err();
         assert_eq!(err.to_string(), "SET: invalid key");
     }
 
-    /// Тест проверяет ошибку, если команда не представлена
-    /// массивом
     #[test]
     fn test_command_not_array() {
-        let frame = ZspFrame::InlineString(Cow::Borrowed("SET"));
+        let frame = ZspFrame::SimpleString(Cow::Borrowed("SET"));
         let err = parse_command(frame).unwrap_err();
         assert_eq!(err.to_string(), "Expected array for command");
     }
 
-    /// Тест проверяет ошибку при пустом массиве команды
     #[test]
     fn test_command_array_empty() {
         let frame = ZspFrame::Array(vec![]);
@@ -444,8 +492,8 @@ mod tests {
     #[test]
     fn test_parse_set_with_float() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::BinaryString(Some(b"SET".to_vec())),
-            ZspFrame::BinaryString(Some(b"price".to_vec())),
+            ZspFrame::BulkString(Some(b"SET".to_vec())),
+            ZspFrame::BulkString(Some(b"price".to_vec())),
             ZspFrame::Float(19.99),
         ]);
 
@@ -463,8 +511,8 @@ mod tests {
     #[test]
     fn test_parse_set_with_bool() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("SET")),
-            ZspFrame::InlineString(Cow::Borrowed("active")),
+            ZspFrame::SimpleString(Cow::Borrowed("SET")),
+            ZspFrame::SimpleString(Cow::Borrowed("active")),
             ZspFrame::Bool(true),
         ]);
 

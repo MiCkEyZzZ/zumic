@@ -34,10 +34,6 @@ pub struct ZumicClient {
     authenticated: bool,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl ZumicClient {
     /// Подключается к серверу Zumic
     pub async fn connect(
@@ -186,6 +182,94 @@ impl ZumicClient {
         }
     }
 
+    pub async fn incr(
+        &mut self,
+        key: &str,
+    ) -> ClientResult<i64> {
+        debug!("INCR {key}");
+        let response = self
+            .connection
+            .execute_command(&Command::Incr {
+                key: key.to_string(),
+            })
+            .await?;
+        match response {
+            Response::Integer(n) => Ok(n),
+            Response::Error(msg) => Err(ClientError::ServerError {
+                message: msg.to_string(),
+            }
+            .into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    pub async fn incrby(
+        &mut self,
+        key: &str,
+        value: i64,
+    ) -> ClientResult<i64> {
+        debug!("INCRBY {key} {value}");
+        let response = self
+            .connection
+            .execute_command(&Command::IncrBy {
+                key: key.to_string(),
+                value,
+            })
+            .await?;
+        match response {
+            Response::Integer(n) => Ok(n),
+            Response::Error(msg) => Err(ClientError::ServerError {
+                message: msg.to_string(),
+            }
+            .into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    pub async fn decr(
+        &mut self,
+        key: &str,
+    ) -> ClientResult<i64> {
+        debug!("DECR {key}");
+        let response = self
+            .connection
+            .execute_command(&Command::Decr {
+                key: key.to_string(),
+            })
+            .await?;
+        match response {
+            Response::Integer(n) => Ok(n),
+            Response::Error(msg) => Err(ClientError::ServerError {
+                message: msg.to_string(),
+            }
+            .into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    pub async fn decrby(
+        &mut self,
+        key: &str,
+        value: i64,
+    ) -> ClientResult<i64> {
+        debug!("DECRBY {key} {value}");
+        let response = self
+            .connection
+            .execute_command(&Command::DecrBy {
+                key: key.to_string(),
+                value,
+            })
+            .await?;
+        match response {
+            Response::Integer(n) => Ok(n),
+            Response::Error(msg) => Err(ClientError::ServerError {
+                message: msg.to_string(),
+            }
+            .into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
     pub async fn execute(
         &mut self,
         command: Command,
@@ -207,10 +291,6 @@ impl ZumicClient {
         self.connection.close().await
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для ClientConfig
-////////////////////////////////////////////////////////////////////////////////
 
 impl Default for ClientConfig {
     fn default() -> Self {

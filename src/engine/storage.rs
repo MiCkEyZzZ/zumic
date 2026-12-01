@@ -34,6 +34,28 @@ pub trait Storage {
         key: &Sds,
     ) -> StoreResult<bool>;
 
+    fn incr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64>;
+
+    fn incrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64>;
+
+    fn decr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64>;
+
+    fn decrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64>;
+
     /// Устанавливает несколько пар ключ-значение за одну операцию.
     fn mset(
         &self,

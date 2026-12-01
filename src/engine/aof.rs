@@ -111,10 +111,6 @@ pub struct AofLog {
     metrics_last_integrity_check: AtomicU64,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl AofLog {
     /// Изначальный размер батча перед flush в режиме Always.
     const INITIAL_BATCH: usize = 32;
@@ -1020,10 +1016,6 @@ impl AofLog {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для AofOp, AofLog
-////////////////////////////////////////////////////////////////////////////////
-
 impl TryFrom<u8> for AofOp {
     type Error = io::Error;
 
@@ -1052,7 +1044,7 @@ impl Drop for AofLog {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -1061,9 +1053,6 @@ mod tests {
 
     use super::*;
 
-    /// Вспомогательная функция для проверки append_set и append_del с
-    /// последующим воспроизведением в соответствии с заданной политикой
-    /// синхронизации.
     fn run_append_replay(policy: SyncPolicy) -> io::Result<()> {
         let temp_file = NamedTempFile::new()?;
         let path = temp_file.path();
@@ -1091,29 +1080,21 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет поведение добавления и воспроизведения с помощью
-    /// SyncPolicy::Always
     #[test]
     fn test_always_policy() {
         run_append_replay(SyncPolicy::Always).unwrap();
     }
 
-    /// Тест проверяет поведение добавления и воспроизведения с помощью
-    /// SyncPolicy::EverySec
     #[test]
     fn test_everysec_policy() {
         run_append_replay(SyncPolicy::EverySec).unwrap();
     }
 
-    /// Тест проверяет поведение добавления и воспроизведения с помощью
-    /// SyncPolicy::No
     #[test]
     fn test_no_policy() {
         run_append_replay(SyncPolicy::No).unwrap();
     }
 
-    /// Тест проверяет несколько операций SET при всех политиках синхронизации и
-    /// проверяет порядок воспроизведения.
     #[test]
     fn test_append_multiple_set_under_all_policies() {
         for policy in &[SyncPolicy::Always, SyncPolicy::EverySec, SyncPolicy::No] {
@@ -1142,8 +1123,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что `rewrite()` сжимает AOF, сохраняя только последние
-    /// операции SET и удаляя перезаписанные или удаленные ключи.
     #[test]
     fn test_rewrite_compacts_log() -> io::Result<()> {
         // Create AOF with duplicate keys and deletions
@@ -1192,8 +1171,6 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет, что метрики операций и flush корректно считаются при
-    /// SyncPolicy::Always.
     #[test]
     fn test_metrics_always_policy() -> io::Result<()> {
         let temp = NamedTempFile::new()?;
@@ -1235,8 +1212,6 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет, что при SyncPolicy::No flush не происходит
-    /// автоматически.
     #[test]
     fn test_metrics_no_policy() -> io::Result<()> {
         let temp = NamedTempFile::new()?;

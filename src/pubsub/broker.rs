@@ -122,10 +122,6 @@ pub struct ChannelSnapshot {
     pub stats: ChannelStats,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl Broker {
     /// Создаёт новый брокер с конфигурацией по умолчанию
     pub fn new() -> Self {
@@ -599,11 +595,6 @@ impl Broker {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для BrokerConfig, PublishOptions, ChannelStats,
-// BrokerMetrics, Broker
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for BrokerConfig {
     fn default() -> Self {
         Self {
@@ -661,7 +652,7 @@ impl Default for Broker {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -680,8 +671,6 @@ mod tests {
         (broker, sub)
     }
 
-    /// Тест проверяет, что сообщение доставляется подписчику,
-    /// и что счётчики публикаций и ошибок обновляются корректно.
     #[tokio::test]
     async fn test_publish_and_receive() {
         let (broker, mut sub) = setup_one().await;
@@ -709,8 +698,6 @@ mod tests {
         assert_eq!(broker.metrics().total_messages.load(Ordering::Relaxed), 1);
     }
 
-    /// Тест проверяет, что все подписчики канала получают
-    /// сообщение.
     #[tokio::test]
     async fn test_multiple_subscribers_receive() {
         let broker = Broker::new();
@@ -736,7 +723,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет немедленное получение через `try_recv().await`.
     #[tokio::test]
     async fn test_subscription_try_recv_success() {
         let broker = Broker::new();
@@ -788,8 +774,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что `try_recv().await` возвращает `Empty` на пустом
-    /// канале.
     #[tokio::test]
     async fn test_subscription_try_recv_empty() {
         let broker = Broker::new();

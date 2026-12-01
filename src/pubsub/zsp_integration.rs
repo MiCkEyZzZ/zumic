@@ -27,10 +27,6 @@ pub enum PubSubCommand {
     Publish(String, MessagePayload),
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные ф-ии
-////////////////////////////////////////////////////////////////////////////////
-
 /// Кодирует Message в байты, используя ваш ZspEncoder
 pub fn encode_message(msg: &Message) -> Result<Bytes, RecvError> {
     let zsp_frame = message_to_zsp_frame(msg);
@@ -61,10 +57,10 @@ pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
 
 /// Кодирует SUBSCRIBE команду
 pub fn encode_subscribe(channels: &[String]) -> Result<Bytes, RecvError> {
-    let mut components = vec![ZspFrame::InlineString(Cow::Borrowed("SUBSCRIBE"))];
+    let mut components = vec![ZspFrame::SimpleString(Cow::Borrowed("SUBSCRIBE"))];
 
     for channel in channels {
-        components.push(ZspFrame::BinaryString(Some(channel.as_bytes().to_vec())));
+        components.push(ZspFrame::BulkString(Some(channel.as_bytes().to_vec())));
     }
 
     let frame = ZspFrame::Array(components);
@@ -74,10 +70,10 @@ pub fn encode_subscribe(channels: &[String]) -> Result<Bytes, RecvError> {
 
 /// Кодирует UNSUBSCRIBE команду
 pub fn encode_unsubscribe(channels: &[String]) -> Result<Bytes, RecvError> {
-    let mut components = vec![ZspFrame::InlineString(Cow::Borrowed("UNSUBSCRIBE"))];
+    let mut components = vec![ZspFrame::SimpleString(Cow::Borrowed("UNSUBSCRIBE"))];
 
     for channel in channels {
-        components.push(ZspFrame::BinaryString(Some(channel.as_bytes().to_vec())));
+        components.push(ZspFrame::BulkString(Some(channel.as_bytes().to_vec())));
     }
 
     let frame = ZspFrame::Array(components);
@@ -99,31 +95,29 @@ pub fn encode_publish(
     // Здесь вам нужно будет добавить функцию command_to_frame в ваш ZSP
     // Пока что делаем вручную:
     let mut components = vec![
-        ZspFrame::InlineString(Cow::Borrowed("PUBLISH")),
-        ZspFrame::BinaryString(Some(channel.as_bytes().to_vec())),
+        ZspFrame::SimpleString(Cow::Borrowed("PUBLISH")),
+        ZspFrame::BulkString(Some(channel.as_bytes().to_vec())),
     ];
 
     match payload {
         MessagePayload::Bytes(bytes) => {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("BYTES")));
-            components.push(ZspFrame::BinaryString(Some(bytes.to_vec())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("BYTES")));
+            components.push(ZspFrame::BulkString(Some(bytes.to_vec())));
         }
         MessagePayload::String(s) => {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("STRING")));
-            components.push(ZspFrame::BinaryString(Some(s.as_bytes().to_vec())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("STRING")));
+            components.push(ZspFrame::BulkString(Some(s.as_bytes().to_vec())));
         }
         MessagePayload::Json(json) => {
             let json_str = serde_json::to_string(json)
                 .map_err(|e| RecvError::SerializationError(e.to_string()))?;
-            components.push(ZspFrame::InlineString(Cow::Borrowed("JSON")));
-            components.push(ZspFrame::BinaryString(Some(json_str.into_bytes())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("JSON")));
+            components.push(ZspFrame::BulkString(Some(json_str.into_bytes())));
         }
         MessagePayload::Serialized { data, content_type } => {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("SERIALIZED")));
-            components.push(ZspFrame::BinaryString(Some(
-                content_type.as_bytes().to_vec(),
-            )));
-            components.push(ZspFrame::BinaryString(Some(data.to_vec())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("SERIALIZED")));
+            components.push(ZspFrame::BulkString(Some(content_type.as_bytes().to_vec())));
+            components.push(ZspFrame::BulkString(Some(data.to_vec())));
         }
     }
 
@@ -149,8 +143,8 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
 
                 // Разбираем команду здесь, возвращая owned значения.
                 let cmd_str = match &items[0] {
-                    ZspFrame::InlineString(s) => s.as_ref().to_uppercase(),
-                    ZspFrame::BinaryString(Some(bytes)) => {
+                    ZspFrame::SimpleString(s) => s.as_ref().to_uppercase(),
+                    ZspFrame::BulkString(Some(bytes)) => {
                         String::from_utf8_lossy(bytes).to_uppercase()
                     }
                     _ => {
@@ -198,7 +192,7 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
                             PubSubMessage::Bytes(d)
                         } else {
                             let payload_type = match &items[2] {
-                                ZspFrame::InlineString(s) => s.as_ref(),
+                                ZspFrame::SimpleString(s) => s.as_ref(),
                                 _ => {
                                     return Err(RecvError::SerializationError(
                                         "Payload type must be string".to_string(),
@@ -281,51 +275,43 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
     Ok(None)
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Внутренние методы и функции
-////////////////////////////////////////////////////////////////////////////////
-
 /// Преобразует Message в ZspFrame для кодирования
 fn message_to_zsp_frame(msg: &Message) -> ZspFrame<'_> {
     let mut components = Vec::new();
 
     // MESSAGE marker
-    components.push(ZspFrame::InlineString(Cow::Borrowed("MESSAGE")));
+    components.push(ZspFrame::SimpleString(Cow::Borrowed("MESSAGE")));
 
     // Channel
-    components.push(ZspFrame::BinaryString(Some(
-        msg.channel.as_bytes().to_vec(),
-    )));
+    components.push(ZspFrame::BulkString(Some(msg.channel.as_bytes().to_vec())));
 
     // Payload type + data
     match &msg.payload {
         MessagePayload::Bytes(bytes) => {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("BYTES")));
-            components.push(ZspFrame::BinaryString(Some(bytes.to_vec())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("BYTES")));
+            components.push(ZspFrame::BulkString(Some(bytes.to_vec())));
         }
         MessagePayload::String(s) => {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("STRING")));
-            components.push(ZspFrame::BinaryString(Some(s.as_bytes().to_vec())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("STRING")));
+            components.push(ZspFrame::BulkString(Some(s.as_bytes().to_vec())));
         }
         MessagePayload::Json(json) => {
             let json_str = serde_json::to_string(json).unwrap_or_default();
-            components.push(ZspFrame::InlineString(Cow::Borrowed("JSON")));
-            components.push(ZspFrame::BinaryString(Some(json_str.into_bytes())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("JSON")));
+            components.push(ZspFrame::BulkString(Some(json_str.into_bytes())));
         }
         MessagePayload::Serialized { data, content_type } => {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("SERIALIZED")));
-            components.push(ZspFrame::BinaryString(Some(
-                content_type.as_bytes().to_vec(),
-            )));
-            components.push(ZspFrame::BinaryString(Some(data.to_vec())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("SERIALIZED")));
+            components.push(ZspFrame::BulkString(Some(content_type.as_bytes().to_vec())));
+            components.push(ZspFrame::BulkString(Some(data.to_vec())));
         }
     }
 
     // Optional metadata
     if let Some(metadata) = &msg.metadata {
         if let Ok(metadata_json) = serde_json::to_string(metadata) {
-            components.push(ZspFrame::InlineString(Cow::Borrowed("METADATA")));
-            components.push(ZspFrame::BinaryString(Some(metadata_json.into_bytes())));
+            components.push(ZspFrame::SimpleString(Cow::Borrowed("METADATA")));
+            components.push(ZspFrame::BulkString(Some(metadata_json.into_bytes())));
         }
     }
 
@@ -337,7 +323,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
     match frame {
         ZspFrame::Array(components) if components.len() >= 4 => {
             // Проверяем MESSAGE marker
-            if let ZspFrame::InlineString(msg_type) = &components[0] {
+            if let ZspFrame::SimpleString(msg_type) = &components[0] {
                 if msg_type.as_ref() != "MESSAGE" {
                     return Err(ZspIntegrationError::Serialization(
                         "Expected MESSAGE marker".to_string(),
@@ -355,7 +341,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
                 .map_err(|e| ZspIntegrationError::Serialization(e.to_string()))?;
 
             // Извлекаем тип payload
-            let payload_type = if let ZspFrame::InlineString(pt) = &components[2] {
+            let payload_type = if let ZspFrame::SimpleString(pt) = &components[2] {
                 pt.as_ref().to_string()
             } else {
                 return Err(ZspIntegrationError::Serialization(
@@ -419,7 +405,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
             };
 
             if components.len() > metadata_start {
-                if let ZspFrame::InlineString(metadata_marker) = &components[metadata_start] {
+                if let ZspFrame::SimpleString(metadata_marker) = &components[metadata_start] {
                     if metadata_marker.as_ref() == "METADATA"
                         && components.len() > metadata_start + 1
                     {
@@ -470,17 +456,13 @@ fn pubsub_to_message_payload(message: PubSubMessage) -> MessagePayload {
 /// Вспомогательная функция для извлечения binary string
 fn extract_binary_string(frame: &ZspFrame) -> Result<Vec<u8>, ZspIntegrationError> {
     match frame {
-        ZspFrame::BinaryString(Some(bytes)) => Ok(bytes.clone()),
-        ZspFrame::InlineString(s) => Ok(s.as_bytes().to_vec()),
+        ZspFrame::BulkString(Some(bytes)) => Ok(bytes.clone()),
+        ZspFrame::SimpleString(s) => Ok(s.as_bytes().to_vec()),
         _ => Err(ZspIntegrationError::Serialization(
             "Expected binary string".to_string(),
         )),
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для RecvError
-////////////////////////////////////////////////////////////////////////////////
 
 impl From<crate::ZspDecodeError> for RecvError {
     fn from(err: crate::ZspDecodeError) -> Self {
@@ -509,7 +491,7 @@ impl From<ZspIntegrationError> for RecvError {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -518,8 +500,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверяет, что сообщение корректно кодируется и декодируется
-    /// (roundtrip)
     #[test]
     fn test_message_roundtrip() {
         let original_msg = Message::from_string("test_channel", "Hello, World!")
@@ -540,7 +520,6 @@ mod tests {
         assert_eq!(original_msg.metadata, decoded_msg.metadata);
     }
 
-    /// Тест проверяет корректность кодирования и декодирования JSON payload
     #[test]
     fn test_json_payload_roundtrip() {
         let json_data = json!({
@@ -562,7 +541,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет работу с сериализованным payload (Serialized)
     #[test]
     fn test_serialized_payload_roundtrip() {
         let payload_bytes = Bytes::from(vec![1, 2, 3, 4, 5]);
@@ -587,7 +565,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет кодирование и декодирование команды SUBSCRIBE
     #[test]
     fn test_subscribe_command_roundtrip() {
         let channels = vec!["ch1".to_string(), "ch2".to_string(), "ch3".to_string()];
@@ -604,8 +581,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет кодирование и декодирование PUBLISH команды с расширенным
-    /// форматом
     #[test]
     fn test_publish_command_enhanced_format() {
         let channel = "test_channel";
@@ -627,15 +602,13 @@ mod tests {
         }
     }
 
-    /// Тест проверяет декодирование PUBLISH команды в устаревшем (legacy)
-    /// формате
     #[test]
     fn test_publish_command_legacy_format() {
         // Имитировать устаревший формат вручную
         let components = vec![
-            ZspFrame::InlineString(Cow::Borrowed("PUBLISH")),
-            ZspFrame::BinaryString(Some(b"legacy_channel".to_vec())),
-            ZspFrame::BinaryString(Some(b"legacy_payload".to_vec())),
+            ZspFrame::SimpleString(Cow::Borrowed("PUBLISH")),
+            ZspFrame::BulkString(Some(b"legacy_channel".to_vec())),
+            ZspFrame::BulkString(Some(b"legacy_payload".to_vec())),
         ];
 
         let frame = ZspFrame::Array(components);
@@ -657,7 +630,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет PUBLISH команду с JSON payload
     #[test]
     fn test_json_publish_command() {
         let json_data = json!({"event": "user_login", "user_id": 42});

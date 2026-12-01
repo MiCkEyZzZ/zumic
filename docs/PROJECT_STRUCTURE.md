@@ -1,6 +1,6 @@
-# Схема проекта Zumic.
+# Repository Structure
 
-```
+```text
 zumic
 ├── .cargo
 │   └── config.toml
@@ -275,8 +275,11 @@ zumic
 │   │   │   │   └── serializer.rs
 │   │   │   ├── mod.rs
 │   │   │   └── version.rs
+│   │   ├── admin_commands.rs
 │   │   ├── banner.rs
 │   │   ├── connection.rs
+│   │   ├── connection_registry.rs
+│   │   ├── connection_state.rs
 │   │   ├── mod.rs
 │   │   └── server.rs
 │   ├── observability

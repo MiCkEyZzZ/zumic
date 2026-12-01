@@ -24,6 +24,4 @@ pub mod connection_state;
 pub mod server;
 pub mod zsp;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use zsp::*;

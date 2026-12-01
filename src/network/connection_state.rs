@@ -82,10 +82,6 @@ pub struct ConnectionInfo {
     pub stats: Arc<ConnectionStats>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl ConnectionMetadata {
     /// Создаёт новую структуру соединения.
     ///
@@ -438,11 +434,6 @@ impl ConnectionInfo {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для ConnectionState, ConnectionStats,
-// ConnectionSnapshot
-////////////////////////////////////////////////////////////////////////////////
-
 impl std::fmt::Display for ConnectionState {
     /// Форматирует состояние соединения в человекочитаемую строку.
     ///
@@ -519,7 +510,7 @@ impl Default for ConnectionStats {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -528,7 +519,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверяет строковое представление состояний соединения.
     #[test]
     fn test_connection_state_display() {
         assert_eq!(ConnectionState::New.to_string(), "new");
@@ -538,7 +528,6 @@ mod tests {
         assert_eq!(ConnectionState::Closing.to_string(), "closing");
     }
 
-    /// Тест проверяет корректность создания метаданных соединения.
     #[test]
     fn test_connection_metadata_creation() {
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
@@ -553,7 +542,6 @@ mod tests {
         assert!(meta.username.is_none());
     }
 
-    /// Тест проверяет обновление метаданных соединения.
     #[test]
     fn test_connection_metadata_updates() {
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
@@ -575,7 +563,6 @@ mod tests {
         assert_eq!(meta.state, ConnectionState::Authenticated);
     }
 
-    /// Тест проверяет работу атомарной статистики соединения.
     #[test]
     fn test_connection_stats_atomic() {
         let stats = ConnectionStats::new();
@@ -595,7 +582,6 @@ mod tests {
         assert_eq!(stats.get_errors(), 1);
     }
 
-    /// Тест проверяет работу структуры `ConnectionInfo`.
     #[test]
     fn test_connection_info() {
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
@@ -622,7 +608,6 @@ mod tests {
         assert_eq!(info.stats.get_errors(), 1);
     }
 
-    /// Тест проверяет формирование снимка состояния соединения.
     #[test]
     fn test_connection_snapshot() {
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();

@@ -4,7 +4,7 @@
 
 | Version   | Supported | Notes                                                                   |
 | --------- | --------- | ------------------------------------------------------------------------|
-| >= v0.1.0 | ✅        | Actively supported versions; we fix discovered vulnerabilities and bugs |
+| >= v0.1.0 | ✅         | Actively supported versions; we fix discovered vulnerabilities and bugs |
 | < v0.1.0  | ❌         | Legacy versions; not receiving security updates                         |
 
 ## Reporting a Vulnerability
@@ -20,4 +20,5 @@ Please include the following information:
 
 1. The version of Zumic where the issue was found
 2. A detailed description of the vulnerability and steps to reproduce it
-3. Any additional context that may help us understand and resolve the issue more quickly
+3. Any additional context that may help us understand and resolve the issue more
+  quickly

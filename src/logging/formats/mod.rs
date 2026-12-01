@@ -10,8 +10,10 @@ pub enum TimestampFormat {
     /// RFC3339 (ISO 8601): "2025-10-04T12:34:56.789Z"
     #[default]
     Rfc3339,
+
     /// Unix timestamp (seconds since epoch)
     Unix,
+
     /// Custom format string (strftime)
     Custom,
 }
@@ -21,6 +23,7 @@ pub enum TimestampFormat {
 pub enum Timezone {
     #[default]
     Utc,
+
     Local,
 }
 
@@ -30,12 +33,15 @@ pub struct CustomFields {
     /// Instance ID (для различения инстансов в кластере)
     #[serde(default)]
     pub instance_id: Option<String>,
+
     /// Version приложения
     #[serde(default)]
     pub version: Option<String>,
+
     /// Environment (dev/staging/production)
     #[serde(default)]
     pub environment: Option<String>,
+
     /// Hostname
     #[serde(default)]
     pub hostname: Option<String>,
@@ -47,6 +53,7 @@ pub struct TimestampConfig {
     /// Формат timestamp (RFC3339, Unix, Custom)
     #[serde(default)]
     pub format: TimestampFormat,
+
     /// Timezone (UTC, Local)
     #[serde(default)]
     pub timezone: Timezone,

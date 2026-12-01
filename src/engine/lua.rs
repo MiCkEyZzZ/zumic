@@ -85,10 +85,6 @@ pub struct LuaEngine {
     instruction_count: Arc<Mutex<u64>>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl LuaEngine {
     /// Создает новый экземпляр Lua движка с указанной конфигурацией.
     ///
@@ -385,10 +381,6 @@ impl LuaEngine {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для LuaEngine,
-////////////////////////////////////////////////////////////////////////////////
-
 /// Реализация методов для работы с Sds в Lua.
 ///
 /// Предоставляет методы для манипуляции строками Sds из Lua-скриптов.
@@ -587,16 +579,13 @@ impl std::fmt::Display for LuaExecutionError {
 impl std::error::Error for LuaExecutionError {}
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет базовое выполнение Lua скрипта.
-    ///
-    /// Проверяет, что простой скрипт возвращает ожидаемое значение.
     #[test]
     fn test_basic_lua_execution() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
@@ -605,9 +594,6 @@ mod tests {
         assert_eq!(result, Value::Int(42));
     }
 
-    /// Тест проверяет операции со строками в Lua.
-    ///
-    /// Проверяет, что методы Sds корректно работают из Lua-скриптов.
     #[test]
     fn test_string_operations() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
@@ -624,9 +610,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет арифметические операции в Lua.
-    ///
-    /// Проверяет, что числовые операции корректно работают с типами Value.
     #[test]
     fn test_arithmetic_operations() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
@@ -640,9 +623,6 @@ mod tests {
         assert_eq!(result, Value::Int(30));
     }
 
-    /// Тест проверяет операции с таблицами в Lua.
-    ///
-    /// Проверяет, что Lua таблицы корректно конвертируются в QuickList.
     #[test]
     fn test_table_operations() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
@@ -666,10 +646,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет защиту от зависаний.
-    ///
-    /// Проверяет, что бесконечные циклы корректно прерываются по лимиту
-    /// инструкций.
     #[test]
     fn test_timeout_protection() {
         let config = LuaConfig {
@@ -691,9 +667,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// Тест проверяет методы Sds в Lua.
-    ///
-    /// Проверяет, что все методы Sds корректно работают из Lua-скриптов.
     #[test]
     fn test_sds_methods() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
@@ -709,9 +682,6 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    /// Тест проверяет проверку типов Value в Lua.
-    ///
-    /// Проверяет, что метод type() корректно определяет типы Value.
     #[test]
     fn test_value_type_checking() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
@@ -731,9 +701,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет обработку ошибок Lua.
-    ///
-    /// Проверяет, что ошибки Lua корректно преобразуются в LuaExecutionError.
     #[test]
     fn test_error_handling() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();

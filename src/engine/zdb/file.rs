@@ -3,6 +3,9 @@ use zumic_error::ZdbVersionError;
 /// «Магическое» начало файла: ASCII-буквы «ZDB».
 pub const FILE_MAGIC: &[u8; 3] = b"ZDB";
 
+/// Текущая версия формата дампа, как число (для совместимости).
+pub const DUMP_VERSION: u8 = FormatVersion::V3 as u8;
+
 /// Поддерживаемые версии формата дампа ZDB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -100,20 +103,6 @@ impl FormatVersion {
             FormatVersion::V1 => Some(FormatVersion::V2),
             FormatVersion::V2 => Some(FormatVersion::V3),
             FormatVersion::V3 => None,
-        }
-    }
-}
-
-impl std::fmt::Display for FormatVersion {
-    fn fmt(
-        &self,
-        f: &mut std::fmt::Formatter<'_>,
-    ) -> std::fmt::Result {
-        match self {
-            FormatVersion::Legacy => write!(f, "Legacy"),
-            FormatVersion::V1 => write!(f, "V1"),
-            FormatVersion::V2 => write!(f, "V2"),
-            FormatVersion::V3 => write!(f, "V3"),
         }
     }
 }
@@ -276,8 +265,23 @@ impl TryFrom<u8> for FormatVersion {
     }
 }
 
-/// Текущая версия формата дампа, как число (для совместимости).
-pub const DUMP_VERSION: u8 = FormatVersion::V3 as u8;
+impl std::fmt::Display for FormatVersion {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        match self {
+            FormatVersion::Legacy => write!(f, "Legacy"),
+            FormatVersion::V1 => write!(f, "V1"),
+            FormatVersion::V2 => write!(f, "V2"),
+            FormatVersion::V3 => write!(f, "V3"),
+        }
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {

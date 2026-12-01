@@ -51,8 +51,6 @@ pub mod store;
 pub mod zdb;
 pub mod zdb_protocol;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use aof::*;
 pub use cluster::*;
 pub use memory::*;

@@ -107,10 +107,6 @@ pub struct Acl {
     users: DashMap<String, Arc<RwLock<AclUser>>>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl AclUser {
     /// Создает нового пользователя ACL с заданным именем.
     pub fn new(username: &str) -> Result<Self, AclError> {
@@ -367,10 +363,6 @@ impl Acl {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Внешние методы и функции
-////////////////////////////////////////////////////////////////////////////////
-
 /// Парсим строки категории один раз, сразу в битовую маску.
 pub fn parse_category(cat: &str) -> CmdCategory {
     match cat {
@@ -388,10 +380,6 @@ pub fn lookup_cmd_idx(cmd: &str) -> Option<usize> {
     let lower = cmd.to_ascii_lowercase();
     COMMAND_INDEX.get(lower.as_str()).copied()
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для AclRule
-////////////////////////////////////////////////////////////////////////////////
 
 impl FromStr for AclRule {
     type Err = AclError;
@@ -436,16 +424,13 @@ impl FromStr for AclRule {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет, что пользователь по умолчанию (`AclUser::new`)
-    /// включён, имеет доступ ко всем категориям, командам, ключам и
-    /// каналам.
     #[test]
     fn default_user_allows_everything() {
         // AclUser::new создаёт пользователя с enabled = true,
@@ -476,10 +461,6 @@ mod tests {
         assert!(user.check_channel("anything"));
     }
 
-    /// Тест проверяет применение правил:
-    /// включение пользователя, разрешение категории @read, добавление
-    /// команды +get, запрет команды -del. Проверяем приоритеты между
-    /// категориями и командами.
     #[test]
     fn setuser_read_and_individual_commands() {
         let acl = Acl::default();
@@ -507,8 +488,6 @@ mod tests {
         assert!(!u.check_idx(cat_write, lookup_cmd_idx("del")));
     }
 
-    /// Тест проверяет работу шаблонов ключей (~pattern) и каналов
-    /// (&pattern).
     #[test]
     fn key_and_channel_patterns() {
         let acl = Acl::default();
@@ -531,9 +510,6 @@ mod tests {
         assert!(!u.check_channel("channel"));
     }
 
-    /// Тест проверяет, что выключенный пользователь (`off`) не
-    /// имеет доступ ни к чему, даже если разрешены все команды
-    /// и шаблоны.
     #[test]
     fn disabling_user_blocks_everything() {
         let acl = Acl::default();
@@ -555,8 +531,6 @@ mod tests {
         assert!(!u.check_channel("chan"));
     }
 
-    /// Тест проверяет, что пользователь удаляется и больше не
-    /// доступен через `acl_getuser`.
     #[test]
     fn removing_user_works() {
         let acl = Acl::default();
@@ -566,8 +540,6 @@ mod tests {
         assert!(acl.acl_getuser("anton").is_none());
     }
 
-    /// Тест проверяет, что при установке неизвестного правила
-    /// возвращается ошибка `InvalidAclRule`.
     #[test]
     fn unknown_rule_returns_error() {
         let acl = Acl::default();
@@ -575,8 +547,6 @@ mod tests {
         assert!(matches!(err, Err(AclError::InvalidAclRule(_))));
     }
 
-    /// Тест проверяет, что `AclUser::new` создаёт пользователя с
-    /// корректными значениями по умолчанию.
     #[test]
     fn test_create_user_and_check_defaults() {
         // Создаём нового пользователя и проверяем базовые поля
@@ -607,8 +577,6 @@ mod tests {
         assert!(user.check_channel("anychannel"));
     }
 
-    /// Тест проверяет перезапись правил пользователя при повторном
-    /// вызове `acl_setuser`.
     #[test]
     fn test_acl_overwrite_existing_user() {
         let acl = Acl::default();
@@ -638,8 +606,6 @@ mod tests {
         assert!(!u2.check_key("x99"));
     }
 
-    /// Тест проверяет список пользователей и удаление через
-    /// `acl_deluser`.
     #[test]
     fn test_acl_user_deletion_and_listing() {
         let acl = Acl::default();
@@ -656,8 +622,6 @@ mod tests {
         assert!(users.contains(&"boris".to_string()));
     }
 
-    /// Тест проверяет независимость ACL-настроек для нескольких
-    /// пользователей.
     #[test]
     fn test_multiple_users() {
         let acl = Acl::default();
@@ -679,7 +643,6 @@ mod tests {
         assert!(!user2.check_channel("channel"));
     }
 
-    /// Тест проверяет применение нескольких типов правил одновременно.
     #[test]
     fn test_multiple_rules() {
         let acl = Acl::default();
@@ -713,8 +676,6 @@ mod tests {
         assert!(!u.check_channel("channel"));
     }
 
-    /// Тест проверяет добавление нескольких хешей паролей через
-    /// правила ">hash".
     #[test]
     fn test_user_with_multiple_passwords() {
         let acl = Acl::default();
@@ -731,7 +692,6 @@ mod tests {
         assert!(u.password_hashes.contains(&"hash2".to_string()));
     }
 
-    /// Тест проверяет удаление пользователя через `acl_deluser`.
     #[test]
     fn test_acl_deluser_removes_user() {
         let acl = Acl::default();
@@ -744,8 +704,6 @@ mod tests {
         assert!(acl.acl_getuser("user").is_none());
     }
 
-    /// Тест проверяет, что ленивый rebuild паттерн ключей
-    /// отрабатывает один раз.
     #[test]
     fn lazy_key_rebuild_once() {
         let mut user = AclUser::new("u").unwrap();
@@ -759,8 +717,6 @@ mod tests {
         assert!(user.check_key("dzadza456"));
     }
 
-    /// Тест проверяет, что ленивый rebuild паттернов каналов
-    /// отрабатывает один раз.
     #[test]
     fn lazy_channel_rebuild_once() {
         let mut user = AclUser::new("u").unwrap();
@@ -772,8 +728,6 @@ mod tests {
         assert!(user.check_channel("topic123"));
     }
 
-    /// Тест проверяет, что reset_rules очищает всё и запрещает
-    /// любые операции.
     #[test]
     fn test_reset_rules_behavior() {
         let mut user = AclUser::new("u").unwrap();
@@ -796,8 +750,6 @@ mod tests {
         assert!(!user.check_channel("dzadzaXYZ"));
     }
 
-    /// Тест проверяет, что добавление дубликатов паттернов не
-    /// ломает сборщик.
     #[test]
     fn test_duplicate_patterns_no_panic() {
         let mut user = AclUser::new("u").unwrap();
@@ -811,8 +763,6 @@ mod tests {
         assert!(user.check_channel("kinchan123"));
     }
 
-    /// Тест проверяет, что при невалидном glob метод возвращает
-    /// Err, а состояние не меняется.
     #[test]
     fn test_invalid_glob_returns_err_and_state_unchanged() {
         let mut user = AclUser::new("u").unwrap();
@@ -822,7 +772,6 @@ mod tests {
         assert!(user.check_key("anything"));
     }
 
-    /// Тест проверяет, что deny перед allow для ключей.
     #[test]
     fn test_allow_and_deny_pattern_priority_key() {
         let mut user = AclUser::new("u").unwrap();
@@ -834,7 +783,6 @@ mod tests {
         assert!(!user.check_key("kindzadzaXYZ"));
     }
 
-    /// Тест проверяет приоритет deny перед allow для каналов.
     #[test]
     fn test_allow_and_deny_pattern_priority_channel() {
         let mut user = AclUser::new("u").unwrap();

@@ -229,6 +229,10 @@ impl Settings {
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::{env, fs, net::SocketAddr};
@@ -238,7 +242,6 @@ mod tests {
     use super::*;
     use crate::{Settings, StorageType};
 
-    /// Очищает все env-переменные с префиксом ZUMIC перед тестом
     fn clear_zumic_env() {
         for (key, _) in env::vars() {
             if key.starts_with("ZUMIC_") {
@@ -248,7 +251,6 @@ mod tests {
         env::remove_var("ZUMIC_MODE");
     }
 
-    /// Создаёт минимальную конфигурацию без зависимости от файлов
     fn load_minimal_settings() -> Result<Settings, ConfigError> {
         let builder = Config::builder()
             .set_default("listen_address", default_listen().to_string())?
@@ -261,7 +263,6 @@ mod tests {
         Ok(settings)
     }
 
-    /// Тест проверяет дефолтный конфиг и serde дефолт
     #[test]
     fn test_default_settings() {
         clear_zumic_env();
@@ -278,14 +279,12 @@ mod tests {
         assert_eq!(settings.thread_pool_size, num_cpus::get());
     }
 
-    /// Тест проверяет десериализации SocketAddr
     #[test]
     fn test_socket_addr_deserialization() {
         let s = "127.0.0.1:8080".parse::<SocketAddr>().unwrap();
         assert_eq!(s.to_string(), "127.0.0.1:8080");
     }
 
-    /// Тест проверяет загрузки профиля (cluster/memory/persistent)
     #[test]
     fn test_profile_override() {
         clear_zumic_env();
@@ -323,8 +322,6 @@ mod tests {
         assert_eq!(settings.max_connections, 500);
     }
 
-    /// Тест проверяет env override (используем set_override вместо реальных
-    /// env-переменных)
     #[test]
     fn test_env_override() {
         clear_zumic_env();
@@ -358,7 +355,6 @@ mod tests {
         assert!(matches!(settings.storage_type, StorageType::Persistent));
     }
 
-    /// Тест проверяет обратную совместимость log_level → logging.level
     #[test]
     fn test_logging_level_compatibility() {
         clear_zumic_env();
@@ -383,7 +379,6 @@ mod tests {
         assert_eq!(settings.logging.level, "debug");
     }
 
-    /// Тест проверяет применение env overrides для логирования
     #[test]
     fn test_logging_env_override() {
         clear_zumic_env();
@@ -406,7 +401,6 @@ mod tests {
         assert_eq!(settings.logging.level, "warn");
     }
 
-    /// Тест проверяет валидацию логирования
     #[test]
     fn test_logging_validation() {
         clear_zumic_env();

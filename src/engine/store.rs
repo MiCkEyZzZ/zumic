@@ -27,10 +27,6 @@ pub enum StorageEngine {
     Persistent(InPersistentStore),
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl StorageEngine {
     /// Устанавливает значение по ключу в выбранном движке хранения.
     /// Если значение уже существует, оно будет перезаписано.
@@ -71,6 +67,52 @@ impl StorageEngine {
             StorageEngine::Memory(store) => store.del(key),
             StorageEngine::Cluster(store) => store.del(key),
             StorageEngine::Persistent(store) => store.del(key),
+        }
+    }
+
+    pub fn incr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        match self {
+            StorageEngine::Memory(store) => store.incr(key),
+            StorageEngine::Cluster(store) => store.incr(key),
+            StorageEngine::Persistent(store) => store.incr(key),
+        }
+    }
+
+    pub fn incrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        match self {
+            StorageEngine::Memory(store) => store.incrby(key, delta),
+            StorageEngine::Cluster(store) => store.incrby(key, delta),
+            StorageEngine::Persistent(store) => store.incrby(key, delta),
+        }
+    }
+
+    pub fn decr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        match self {
+            StorageEngine::Memory(store) => store.decr(key),
+            StorageEngine::Cluster(store) => store.decr(key),
+            StorageEngine::Persistent(store) => store.decr(key),
+        }
+    }
+
+    pub fn decrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        match self {
+            StorageEngine::Memory(store) => store.decrby(key, delta),
+            StorageEngine::Cluster(store) => store.decrby(key, delta),
+            StorageEngine::Persistent(store) => store.decrby(key, delta),
         }
     }
 
@@ -361,7 +403,7 @@ impl StorageEngine {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -372,8 +414,6 @@ mod tests {
         Sds::from(data.as_bytes())
     }
 
-    /// Тест проверяет установку значения и последующее получение должно вернуть
-    /// то же значение.
     #[test]
     fn test_engine_set_and_get() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -384,7 +424,6 @@ mod tests {
         assert_eq!(got, Some(v));
     }
 
-    /// Тест проверяет получение по несуществующему ключу возвращает None.
     #[test]
     fn test_engine_get_nonexistent_key() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -393,7 +432,6 @@ mod tests {
         assert_eq!(got, None);
     }
 
-    /// Тест проверяет удаление существующего ключа должно удалить ключ.
     #[test]
     fn test_engine_delete() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -405,7 +443,6 @@ mod tests {
         assert_eq!(got, None)
     }
 
-    /// Тест проверяет удаление несуществующего ключа не должно вызывать ошибку.
     #[test]
     fn test_engine_delete_nonexistent_key() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -415,7 +452,6 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    /// Тест проверяет установка нескольких пар ключ-значение с помощью mset.
     #[test]
     fn test_engine_mset() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -432,8 +468,6 @@ mod tests {
         assert_eq!(engine.get(&k2).unwrap(), Some(v2));
     }
 
-    /// Тест проверяет получение нескольких значений с помощью mget возвращает
-    /// их в правильном порядке.
     #[test]
     fn test_engine_mget() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -447,7 +481,6 @@ mod tests {
         assert_eq!(got, vec![Some(v1), Some(v2)]);
     }
 
-    /// Тест проверяет успешное переименование ключа.
     #[test]
     fn test_engine_rename() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -460,8 +493,6 @@ mod tests {
         assert_eq!(got, Some(v));
     }
 
-    /// Тест проверяет попытку переименовать несуществующий ключ должна вернуть
-    /// ошибку.
     #[test]
     fn test_engine_rename_nonexistent_key() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -472,8 +503,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// Тест проверяет renamenx переименовывает ключ только если новый ключ
-    /// отсутствует.
     #[test]
     fn test_engine_renamenx() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -492,7 +521,6 @@ mod tests {
         assert!(!result);
     }
 
-    /// Тест проверяет, что `flushdb` очищает все данные из хранилища.
     #[test]
     fn test_engine_flushdb() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -509,7 +537,6 @@ mod tests {
         assert_eq!(b, None);
     }
 
-    /// Тест проверяет инициализацию движка с конфигурацией памяти.
     #[test]
     fn test_engine_initialize_memory() {
         let config = StorageConfig {
@@ -519,8 +546,6 @@ mod tests {
         assert!(engine.is_ok());
     }
 
-    /// Тест проверяет, что `get_store` возвращает объект трейта, с которым
-    /// можно работать.
     #[test]
     fn test_engine_get_store() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -528,7 +553,6 @@ mod tests {
         assert!(store.mget(&[]).is_ok());
     }
 
-    /// Тест проверяет, что `get_store_mut` возвращает изменяемый объект трейта.
     #[test]
     fn test_engine_get_store_mut() {
         let mut engine = StorageEngine::Memory(InMemoryStore::new());
@@ -538,7 +562,6 @@ mod tests {
         assert_eq!(got, Some(Value::Int(42)));
     }
 
-    /// Тестирует geo_add и geo_pos: добавление точки и получение её координат.
     #[test]
     fn test_engine_geo_add_and_pos() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -560,7 +583,6 @@ mod tests {
         assert!((pos.lat - 48.8566).abs() < 1e-6);
     }
 
-    /// Тестирует geo_dist: вычисление расстояния между двумя точками.
     #[test]
     fn test_engine_geo_dist() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
@@ -580,7 +602,6 @@ mod tests {
         assert!((d_m - 878_000.0).abs() < 20_000.0);
     }
 
-    /// Тестирует geo_radius: поиск точек в радиусе от координаты.
     #[test]
     fn test_engine_geo_radius() {
         let engine = StorageEngine::Memory(InMemoryStore::new());

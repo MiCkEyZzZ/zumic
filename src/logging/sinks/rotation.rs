@@ -375,6 +375,10 @@ pub fn apply_retention_policy(
     Ok(())
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -387,8 +391,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверят, что compress_log_file создаёт .log.gz, удаляет исходный
-    /// файл, и увеличивает счётчик compressed_count.
     #[test]
     fn test_compress_log_file_creates_gz_and_updates_metrics() {
         let dir = tempdir().unwrap();
@@ -405,7 +407,6 @@ mod tests {
         assert_eq!(stats.compressed_count, 1);
     }
 
-    /// Тест проверят удаление по возрасту (max_age_days).
     #[test]
     fn test_apply_retention_policy_deletes_old_files_by_age() {
         let dir = tempdir().unwrap();
@@ -435,7 +436,6 @@ mod tests {
         assert_eq!(s.deleted_count, 1);
     }
 
-    /// Тест проверят удаление по количеству файлов (max_files).
     #[test]
     fn test_apply_retention_policy_deletes_excess_files_by_count() {
         let dir = tempdir().unwrap();
@@ -464,7 +464,6 @@ mod tests {
         assert_eq!(s.deleted_count, 2);
     }
 
-    /// Тест проверят удаление по общему размеру (max_total_size_bytes).
     #[test]
     fn test_apply_retention_policy_deletes_excess_files_by_total_size() {
         let dir = tempdir().unwrap();
@@ -495,8 +494,6 @@ mod tests {
         assert!(total <= 1024 * 2);
     }
 
-    /// Тест проверят, что SizeRotatingWriter ротается при достижении лимита
-    /// и метрика rotation_count увеличивается.
     #[test]
     fn test_size_rotating_writer_rotates_on_size() {
         let dir = tempdir().unwrap();
@@ -517,8 +514,6 @@ mod tests {
         assert!(stats.rotation_count >= 1, "expected rotation_count >= 1");
     }
 
-    /// Тест проверят, что get_next_filename использует стратегию
-    /// Dated/Sequential/Full.
     #[test]
     fn test_file_naming_strategies_generate_expected_patterns() {
         let dir = tempdir().unwrap();

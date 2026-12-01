@@ -1,11 +1,3 @@
-//! Модуль для десериализации значений `Value` из бинарного формата.
-//!
-//! Поддерживаются все внутренние типы данных базы: строки, числа, множества,
-//! словари, ZSet, HyperLogLog и Stream.
-//!
-//! Каждое значение начинается с однобайтового тега, за которым следует длина и
-//! данные.
-
 use std::{
     collections::HashSet,
     fs::File,
@@ -596,10 +588,6 @@ pub fn skip_value<R: Read>(
     }
 }
 
-// ============================================================================
-// Функции чтения отдельных типов значений (для read_value_with_version)
-// ============================================================================
-
 fn read_string_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -1012,10 +1000,6 @@ fn read_bitmap_value<R: Read>(
     Ok(Value::Bitmap(bmp))
 }
 
-// ============================================================================
-// Skip utilities - пропуск значений без десериализации
-// ============================================================================
-
 /// Пропускает N байт без аллокаций без десериализации (прочитай и выкинь).
 ///
 /// Возвращает ошибку [`UnexpectedEof`], если в потоке недостаточно байт.
@@ -1061,6 +1045,10 @@ fn read_length<R: Read>(
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -1072,7 +1060,6 @@ mod tests {
     // потому что V3 ожидает varint-encoding.
     const LEGACY: FormatVersion = FormatVersion::V1;
 
-    /// Тест проверяет, что чтение строки даст `Value::Str("hello")`
     #[test]
     fn test_read_str() {
         let s = b"hello";
@@ -1086,7 +1073,6 @@ mod tests {
         assert_eq!(val, Value::Str(Sds::from_vec(b"hello".to_vec())));
     }
 
-    /// Тест проверяет, что чтение пустой строки даст `Value::Str("")`
     #[test]
     fn test_read_empty_str() {
         let mut data = vec![TAG_STR];
@@ -1097,7 +1083,6 @@ mod tests {
         assert_eq!(val, Value::Str(Sds::from_vec(Vec::new())));
     }
 
-    /// Тест проверяет, что чтение целого числа даст `Value::Int(i)`
     #[test]
     fn test_read_int() {
         let i = -123456i64;
@@ -1110,8 +1095,6 @@ mod tests {
         assert_eq!(val, Value::Int(i));
     }
 
-    /// Тест проверяет, что чтение числа с плавающей точкой даст
-    /// `Value::Float(f)`
     #[test]
     fn test_read_float() {
         use std::f64::consts::PI;
@@ -1128,7 +1111,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение булевого `true` даст `Value::Bool(true)`
     #[test]
     fn test_read_bool_true() {
         let data = vec![TAG_BOOL, 1];
@@ -1137,7 +1119,6 @@ mod tests {
         assert_eq!(val, Value::Bool(true));
     }
 
-    /// Тест проверяет, что чтение булевого `false` даст `Value::Bool(false)`
     #[test]
     fn test_read_bool_false() {
         let data = vec![TAG_BOOL, 0];
@@ -1146,7 +1127,6 @@ mod tests {
         assert_eq!(val, Value::Bool(false));
     }
 
-    /// Тест проверяет, что чтение `null` даст `Value::Null`
     #[test]
     fn test_read_null() {
         let data = vec![TAG_NULL];
@@ -1155,7 +1135,6 @@ mod tests {
         assert_eq!(val, Value::Null);
     }
 
-    /// Тест проверяет, что чтение пустого хеша даст пустой `Value::Hash`
     #[test]
     fn test_read_hash_empty() {
         let mut data = Vec::new();
@@ -1170,8 +1149,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение хеша с одной записью вернёт корректную пару
-    /// `ключ -> строка`
     #[test]
     fn test_read_hash_with_one_entry() {
         let key = b"key";
@@ -1204,8 +1181,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что при чтении хеша со значением не-строкой возвращается
-    /// ошибка `InvalidData`
     #[test]
     fn test_read_hash_value_not_str_error() {
         let key = b"key";
@@ -1236,7 +1211,6 @@ mod tests {
         assert!(io_err.to_string().contains("Expected Str for Hash value"));
     }
 
-    /// Тест проверяет, что чтение пустого ZSet даст пустой `Value::ZSet`
     #[test]
     fn test_read_zset_empty() {
         let mut data = Vec::new();
@@ -1254,8 +1228,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение ZSet с записями вернёт корректные `dict` и
-    /// `sorted`
     #[test]
     fn test_read_zset_with_entries() {
         let key1 = b"key1";
@@ -1290,7 +1262,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение пустого множества даст пустой `Value::Set`
     #[test]
     fn test_read_set_empty() {
         let mut data = Vec::new();
@@ -1305,7 +1276,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение множества с записями вернёт все элементы
     #[test]
     fn test_read_set_with_entries() {
         let elems: &[&[u8]] = &[b"one", b"two", b"three"];
@@ -1332,8 +1302,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение HLL меньше `DENSE_SIZE` заполнит остаток
-    /// нулями
     #[test]
     fn test_read_hll_with_less_than_dense_size() {
         let n = 2usize; // меньше DENSE_SIZE
@@ -1362,8 +1330,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что чтение HLL ровно `DENSE_SIZE` вернёт все данные без
-    /// изменений
     #[test]
     fn test_read_hll_with_exact_dense_size() {
         let regs = vec![7u8; DENSE_SIZE];
@@ -1390,8 +1356,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что неизвестный тег вызывает ошибку `InvalidData` с
-    /// сообщением "Unknown tag"
     #[test]
     fn test_read_unknown_tag_error() {
         let data = vec![255];

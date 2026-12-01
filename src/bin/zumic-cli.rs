@@ -1,9 +1,3 @@
-//! CLI клиент Zumic
-//!
-//! Клиент командной строки для взаимодействия с сервером Zumic.
-//! Поддерживает интерактивный режим (REPL), одиночные команды,
-//! получение информации о сервере, мониторинг и бенчмарки.
-
 use std::{net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result};
@@ -15,7 +9,6 @@ use zumic::{
     Value as ZumicValue,
 };
 
-/// Основная структура CLI аргументов
 #[derive(Parser)]
 #[command(name = "zumic-cli")]
 #[command(author = "Zumic Contributors")]
@@ -23,7 +16,6 @@ use zumic::{
 #[command(about = "Zumic CLI - Command line client for Zumic server", long_about = None)]
 #[command(propagate_version = true)]
 struct Cli {
-    /// Хост сервера (IP или доменное имя)
     #[arg(
         short = 'H',
         long,
@@ -32,7 +24,6 @@ struct Cli {
         help = "Server host to connect to"
     )]
     host: String,
-    /// Порт сервера
     #[arg(
         short,
         long,
@@ -41,7 +32,6 @@ struct Cli {
         help = "Server port to connect to"
     )]
     port: u16,
-    /// Пароль для аутентификации
     #[arg(
         short,
         long,
@@ -49,34 +39,28 @@ struct Cli {
         help = "Password for authentication (can use the ZUMIC_PASSWORD environment variable)"
     )]
     auth: Option<String>,
-    /// Таймаут соединения в секундах
     #[arg(long, default_value = "5", help = "Connection timeout in seconds")]
     timeout: u64,
-    /// Таймаут чтения данных в секундах
     #[arg(
         long,
         default_value = "30",
         help = "Server response timeout in seconds"
     )]
     read_timeout: u64,
-    /// Таймаут записи данных в секундах
     #[arg(
         long,
         default_value = "10",
         help = "Timeout for sending a command to the server in seconds"
     )]
     write_timeout: u64,
-    /// Включить подробный вывод (debug)
     #[arg(short, long, help = "Enable verbose output for debugging")]
     verbose: bool,
-    /// Подавить большинство логов (только warn/error)
     #[arg(
         short = 'q',
         long,
         help = "Suppress logging (warnings and errors only)"
     )]
     quiet: bool,
-    /// Формат вывода результатов
     #[arg(
         long,
         value_enum,
@@ -84,10 +68,8 @@ struct Cli {
         help = "Output format of the server response"
     )]
     output: OutputFormat,
-    /// Подкоманда для выполнения
     #[command(subcommand)]
     command: Option<Commands>,
-    /// Прямое выполнение команды (например: GET key)
     #[arg(help = "Direct command to execute (e.g., 'GET key' or 'SET key value')")]
     args: Vec<String>,
 }
@@ -95,21 +77,15 @@ struct Cli {
 /// Формат вывода CLI
 #[derive(Clone, Debug, clap::ValueEnum)]
 enum OutputFormat {
-    /// Человекочитаемый формат
     Pretty,
-    /// Сырой протокольный вывод
     Raw,
-    /// JSON формат
     Json,
 }
 
-/// Подкоманды CLI
 #[derive(Subcommand)]
 enum Commands {
-    /// Интерактивный режим (REPL)
     #[command(alias = "i")]
     Interactive {
-        /// Путь к файлу истории команд
         #[arg(
             long,
             default_value = "~/.zumic_history",
@@ -117,16 +93,12 @@ enum Commands {
         )]
         history: String,
     },
-    /// Выполнить одну команду и выйти
     #[command(alias = "e")]
     Exec {
-        /// Команда с аргументами
         #[arg(required = true, help = "Command to execute (e.g., 'GET key')")]
         args: Vec<String>,
     },
-    /// Проверка соединения с сервером
     Ping {
-        /// Количество пингов
         #[arg(
             short = 'c',
             long,
@@ -135,7 +107,6 @@ enum Commands {
         )]
         count: u32,
 
-        /// Интервал между пингами (мс)
         #[arg(
             short,
             long,
@@ -144,19 +115,14 @@ enum Commands {
         )]
         interval: u64,
     },
-    /// Получить информацию о сервере
     #[command(alias = "status")]
     Info {
-        /// Раздел информации (например: server, memory, stats)
         #[arg(help = "Name of the information section (e.g., 'server', 'memory', 'stats')")]
         section: Option<String>,
     },
-    /// Режим мониторинга команд (реaltime)
     Monitor,
-    /// Запуск бенчмарка
     #[command(alias = "bench")]
     Benchmark {
-        /// Количество запросов
         #[arg(
             short = 'n',
             long,
@@ -164,7 +130,6 @@ enum Commands {
             help = "Number of requests for the test"
         )]
         requests: usize,
-        /// Количество параллельных клиентов
         #[arg(
             short = 'c',
             long,
@@ -172,7 +137,6 @@ enum Commands {
             help = "Number of parallel clients"
         )]
         clients: usize,
-        /// Тестируемые команды (например: SET,GET)
         #[arg(
             short = 't',
             long,
@@ -183,7 +147,6 @@ enum Commands {
     },
 }
 
-/// Конфигурация CLI после разбора аргументов
 #[derive(Debug, Clone)]
 struct CliConfig {
     server_addr: SocketAddr,
@@ -222,11 +185,13 @@ async fn main() -> Result<()> {
     init_logging(cli.verbose, cli.quiet)?;
 
     let should_print_banner = matches!(cli.command, Some(Commands::Interactive { .. }));
+
     if should_print_banner {
         print_banner();
     }
 
     let config = CliConfig::try_from(&cli)?;
+
     debug!("CLI configuration: {config:?}");
 
     match handle_command(&cli, &config).await {
@@ -270,6 +235,7 @@ fn init_logging(
     quiet: bool,
 ) -> Result<()> {
     use tracing_subscriber::{fmt, EnvFilter};
+
     let level = if quiet {
         "off"
     } else if verbose {
@@ -277,6 +243,7 @@ fn init_logging(
     } else {
         "error"
     };
+
     let filter = EnvFilter::new(level);
 
     fmt()
@@ -303,6 +270,7 @@ async fn interactive_mode(
     println!("Interactive mode - placeholder");
     println!("Server: {}", config.server_addr);
     println!("For now, use: zumic-cli exec <command>");
+
     Ok(())
 }
 
@@ -340,8 +308,6 @@ fn format_value_for_cli(v: &ZumicValue) -> String {
     }
 }
 
-/// Форматирует значение как wire-level ZSP/RESP3-подобный фрейм.
-/// Возвращает строку содержащую CRLF где нужно.
 fn format_value_raw(v: &ZumicValue) -> String {
     match v {
         ZumicValue::Str(s) => {
@@ -405,7 +371,6 @@ fn format_value_raw(v: &ZumicValue) -> String {
     }
 }
 
-/// Конвертирует ZumicValue в serde_json::Value для --output json
 fn to_json_value(v: &ZumicValue) -> serde_json::Value {
     match v {
         ZumicValue::Str(s) => json!(String::from_utf8_lossy(s).to_string()),
@@ -523,12 +488,65 @@ async fn execute_command(
                 OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
             }
         }
+        "INCR" => {
+            if args.len() != 2 {
+                anyhow::bail!("Usage: INCR <key>");
+            }
+            let n = client.incr(&args[1]).await?;
+            match config.output_format {
+                OutputFormat::Pretty => println!("{n}"),
+                OutputFormat::Raw => print!(":{n}\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
+            }
+        }
+        "INCRBY" => {
+            if args.len() != 3 {
+                anyhow::bail!("Usage: INCRBY <key> <value>");
+            }
+            let value: i64 = args[2]
+                .parse()
+                .context("INCRBY: value must be an integer")?;
+            let n = client.incrby(&args[1], value).await?;
+            match config.output_format {
+                OutputFormat::Pretty => println!("{n}"),
+                OutputFormat::Raw => print!(":{n}\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
+            }
+        }
+        "DECR" => {
+            if args.len() != 2 {
+                anyhow::bail!("Usage: DECR <key>");
+            }
+            let n = client.decr(&args[1]).await?;
+            match config.output_format {
+                OutputFormat::Pretty => println!("{n}"),
+                OutputFormat::Raw => print!(":{n}\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
+            }
+        }
+        "DECRBY" => {
+            if args.len() != 3 {
+                anyhow::bail!("Usage: DECRBY <key> <value>");
+            }
+            let value: i64 = args[2]
+                .parse()
+                .context("DECRBY: value must be an integer")?;
+            let n = client.decrby(&args[1], value).await?;
+            match config.output_format {
+                OutputFormat::Pretty => println!("{n}"),
+                OutputFormat::Raw => print!(":{n}\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
+            }
+        }
         _ => {
-            anyhow::bail!("Unknown command: {cmd}. Supported commands: PING, GET, SET, DEL");
+            anyhow::bail!(
+                "Unknown command: {cmd}. Supported: PING, GET, SET, DEL, INCR, INCRBY, DECR, DECRBY"
+            );
         }
     }
 
     client.close().await?;
+
     Ok(())
 }
 
@@ -575,8 +593,10 @@ async fn ping_server(
     println!("Sent: {count}");
     println!("Successful: {successful}");
     println!("Lost: {}", count - successful);
+
     if successful > 0 {
         let avg_ms = (total_time.as_secs_f64() * 1000.0) / successful as f64;
+
         println!("Average time: {avg_ms:.2}ms");
     }
 
@@ -590,10 +610,13 @@ async fn get_server_info(
 ) -> Result<()> {
     println!("Info mode - placeholder");
     println!("Server: {}", config.server_addr);
+
     if let Some(sec) = section {
         println!("Section: {sec}");
     }
+
     println!();
+
     Ok(())
 }
 
@@ -601,6 +624,7 @@ async fn monitor_mode(config: &CliConfig) -> Result<()> {
     println!("Monitor mode - placeholder");
     println!("Server: {}", config.server_addr);
     println!();
+
     Ok(())
 }
 
@@ -615,5 +639,6 @@ async fn run_benchmark(
     println!("Requests: {requests}, Clients: {clients}");
     println!("Commands being tested: {tests}");
     println!();
+
     Ok(())
 }

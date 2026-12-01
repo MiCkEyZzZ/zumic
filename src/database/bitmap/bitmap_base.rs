@@ -34,10 +34,6 @@ pub struct Bitmap {
     pub strategy: Option<BitcountStrategy>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl Bitmap {
     /// Создаёт новый пустой `Bitmap`.
     ///
@@ -222,10 +218,6 @@ impl Bitmap {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для Bitmap
-////////////////////////////////////////////////////////////////////////////////
-
 impl BitAnd for &Bitmap {
     type Output = Bitmap;
 
@@ -305,15 +297,13 @@ impl Default for Bitmap {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет корректность установки и получения значений
-    /// отдельных битов.
     #[test]
     fn test_set_get_bit() {
         let mut bitmap = Bitmap::new();
@@ -323,8 +313,6 @@ mod tests {
         assert!(!bitmap.get_bit(5));
     }
 
-    /// Тест проверяет подсчёт установленных битов в заданном
-    /// диапазоне.
     #[test]
     fn test_bitcount() {
         let mut bitmap = Bitmap::new();
@@ -335,8 +323,6 @@ mod tests {
         assert_eq!(bitmap.bitcount(4, 15), 0);
     }
 
-    /// Тест проверяет побитовые операции `AND`, `OR`, `XOR`
-    /// между двумя Bitmap.
     #[test]
     fn test_bitop_and_or_xor() {
         let mut a = Bitmap::new();
@@ -360,7 +346,6 @@ mod tests {
         assert!(xor.get_bit(4));
     }
 
-    /// Тест проверяет побитовую операцию `NOT` над Bitmap.
     #[test]
     fn test_bitop_not() {
         let mut bitmap = Bitmap::with_capacity(8);
@@ -373,7 +358,6 @@ mod tests {
         assert!(!not.get_bit(7));
     }
 
-    /// Тест CPU features detection
     #[test]
     fn test_cpu_features() {
         let features = Bitmap::cpu_features();

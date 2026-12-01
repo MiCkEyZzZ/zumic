@@ -9,10 +9,6 @@ pub struct CommandRegistry {
     handlers: HashMap<String, Handler>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl CommandRegistry {
     pub fn new() -> Self {
         Self {
@@ -170,10 +166,6 @@ impl CommandRegistry {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для CommandRegistry, ConnectionRegistry
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for CommandRegistry {
     fn default() -> Self {
         Self::new()
@@ -181,7 +173,7 @@ impl Default for CommandRegistry {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -189,8 +181,6 @@ mod tests {
     use super::*;
     use crate::{Sds, Value};
 
-    /// Тест проверяет базовую регистрацию и вызов простой команды (`ping`),
-    /// возвращающей предопределённый результат.
     #[test]
     fn test_register_and_call_simple_command() {
         let mut registry = CommandRegistry::new();
@@ -202,8 +192,6 @@ mod tests {
         assert_eq!(result, b"pong");
     }
 
-    /// Тест проверяет, что команда может получать входные данные (`echo`)
-    /// и возвращать результат, включающий эти данные.
     #[test]
     fn test_command_receives_data() {
         let mut registry = CommandRegistry::new();
@@ -219,9 +207,6 @@ mod tests {
         assert_eq!(result, b"echo: hello");
     }
 
-    /// Тест проверяет, что команды могут взаимодействовать с контекстом базы
-    /// данных (`DbContext`): одна команда сохраняет значение, другая —
-    /// извлекает его.
     #[test]
     fn test_command_can_use_db_context() {
         let mut registry = CommandRegistry::new();
@@ -252,8 +237,6 @@ mod tests {
         assert_eq!(value, Value::Str(Sds::from(b"abc123".as_ref())));
     }
 
-    /// Тест проверяет, что при попытке вызвать неизвестную команду происходит
-    /// паника с ожидаемым сообщением об ошибке.
     #[test]
     #[should_panic(expected = "Unknown command: missing")]
     fn test_call_unknown_command_panics() {

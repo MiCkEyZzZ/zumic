@@ -39,10 +39,6 @@ pub struct IntSet {
     data64: Vec<i64>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl IntSet {
     pub fn new() -> Self {
         Self {
@@ -377,10 +373,6 @@ impl IntSet {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для IntSet, IntSetIter
-////////////////////////////////////////////////////////////////////////////////
-
 impl<'a> Iterator for IntSetIter<'a> {
     type Item = i64;
 
@@ -487,14 +479,13 @@ impl Default for IntSet {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет вставку и проверку наличия значения в диапазоне i16
     #[test]
     fn test_insert_and_contains_i16() {
         let mut set = IntSet::new();
@@ -503,7 +494,6 @@ mod tests {
         assert_eq!(set.len(), 1);
     }
 
-    /// Тест проверяет вставку значения вне диапазона i16, апгрейд до i32
     #[test]
     fn test_insert_and_contains_i32() {
         let mut set = IntSet::new();
@@ -514,7 +504,6 @@ mod tests {
         assert_eq!(set.enc, Encoding::Int32);
     }
 
-    /// Тест проверяет вставку значения вне диапазона i32, апгрейд до i64
     #[test]
     fn test_insert_and_contains_i64() {
         let mut set = IntSet::new();
@@ -525,7 +514,6 @@ mod tests {
         assert_eq!(set.enc, Encoding::Int64);
     }
 
-    /// Тест проверяет последовательный апгрейд: Int16 -> Int32 -> Int64
     #[test]
     fn test_encoding_upgrade_chain() {
         let mut set = IntSet::new();
@@ -541,7 +529,6 @@ mod tests {
         assert_eq!(set.len(), 3);
     }
 
-    /// Тест проверяет удаление значения
     #[test]
     fn test_remove() {
         let mut set = IntSet::new();
@@ -553,7 +540,6 @@ mod tests {
         assert!(!set.remove(999));
     }
 
-    /// Тест проверяет, что дубликаты не добавляются
     #[test]
     fn test_insert_duplicates() {
         let mut set = IntSet::new();
@@ -562,7 +548,6 @@ mod tests {
         assert_eq!(set.len(), 1);
     }
 
-    /// Тест проверяет zero-copy итератор
     #[test]
     fn test_iter_zero_copy() {
         let mut set = IntSet::new();
@@ -574,7 +559,6 @@ mod tests {
         assert_eq!(items, vec![1, 2, 3]);
     }
 
-    /// Тест проверяет ExactSizeIterator
     #[test]
     fn test_iter_exact_size() {
         let mut set = IntSet::new();
@@ -588,7 +572,6 @@ mod tests {
         assert_eq!(iter.len(), 9);
     }
 
-    /// Тест проверяет обратный итератор
     #[test]
     fn test_rev_iter() {
         let mut set = IntSet::new();
@@ -600,7 +583,6 @@ mod tests {
         assert_eq!(items, vec![3, 2, 1]);
     }
 
-    /// Тест проверяет range iterator
     #[test]
     fn test_iter_range() {
         let mut set = IntSet::new();
@@ -612,7 +594,6 @@ mod tests {
         assert_eq!(items, vec![3, 4, 5, 6]);
     }
 
-    /// Тест проверяет range iterator на границах
     #[test]
     fn test_iter_range_boundaries() {
         let mut set = IntSet::new();
@@ -636,7 +617,6 @@ mod tests {
         assert_eq!(items, Vec::<i64>::new());
     }
 
-    /// Тест проверяет range iterator с обратным порядком границ
     #[test]
     fn test_iter_range_inverted() {
         let mut set = IntSet::new();
@@ -648,7 +628,6 @@ mod tests {
         assert_eq!(items, Vec::<i64>::new());
     }
 
-    /// Тест проверяет range iterator на больших значениях (i32)
     #[test]
     fn test_iter_range_i32() {
         let mut set = IntSet::new();
@@ -661,7 +640,6 @@ mod tests {
         assert_eq!(items, vec![base + 3, base + 4, base + 5, base + 6]);
     }
 
-    /// Тест проверяет range iterator в обратном направлении
     #[test]
     fn test_iter_range_rev() {
         let mut set = IntSet::new();
@@ -673,7 +651,6 @@ mod tests {
         assert_eq!(items, vec![6, 5, 4, 3]);
     }
 
-    /// Тест проверяет итератор с пустым set
     #[test]
     fn test_iter_empty() {
         let set = IntSet::new();
@@ -682,7 +659,6 @@ mod tests {
         assert_eq!(set.iter_range(0, 10).count(), 0);
     }
 
-    /// Тест проверяет вставку граничных значений
     #[test]
     fn test_insert_max_min_edges() {
         let mut set = IntSet::new();
@@ -701,7 +677,6 @@ mod tests {
         assert_eq!(set.len(), values.len());
     }
 
-    /// Тест проверяет производительность итератора (нет аллокаций)
     #[test]
     fn test_iter_no_allocations() {
         let mut set = IntSet::new();
@@ -718,7 +693,6 @@ mod tests {
         assert_eq!(count, 1000);
     }
 
-    /// Тест проверяет итерацию по отсортированным элементам
     #[test]
     fn test_iter_ordered() {
         let mut set = IntSet::new();
@@ -729,7 +703,6 @@ mod tests {
         assert_eq!(items, vec![1, 2, 3]);
     }
 
-    /// Тест проверяет итерацию по большому диапазону
     #[test]
     fn test_iter_large() {
         let mut set = IntSet::new();

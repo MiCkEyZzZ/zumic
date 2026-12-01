@@ -20,8 +20,6 @@ pub mod zsp_encoder;
 pub mod zsp_parser;
 pub mod zsp_serialization;
 
-// Публичный экспорт всех типов ошибок и функций из вложенных модулей,
-// чтобы упростить доступ к ним из внешнего кода.
 pub use auth::*;
 pub use network::*;
 pub use parser::*;

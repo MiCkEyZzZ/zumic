@@ -6,7 +6,7 @@ use zumic::zsp::{decoder::ZspDecoder, encoder::ZspEncoder, zsp_types::ZspFrame};
 /// декодируется обратно без потерь.
 #[test]
 fn test_roundtrip_inline_string() {
-    let original = ZspFrame::InlineString("hello".into());
+    let original = ZspFrame::SimpleString("hello".into());
     let encoded = ZspEncoder::encode(&original).unwrap();
     let mut decoder = ZspDecoder::new();
     let mut slice = encoded.as_slice();
@@ -18,7 +18,7 @@ fn test_roundtrip_inline_string() {
 /// процесс кодирования и декодирования.
 #[test]
 fn test_roundtrip_binary_string() {
-    let original = ZspFrame::BinaryString(Some(b"world".to_vec()));
+    let original = ZspFrame::BulkString(Some(b"world".to_vec()));
     let encoded = ZspEncoder::encode(&original).unwrap();
     let mut decoder = ZspDecoder::new();
     let mut slice = encoded.as_slice();
@@ -32,8 +32,8 @@ fn test_roundtrip_binary_string() {
 fn test_roundtrip_array() {
     let original = ZspFrame::Array(vec![
         ZspFrame::Integer(42),
-        ZspFrame::InlineString("nested".into()),
-        ZspFrame::BinaryString(None),
+        ZspFrame::SimpleString("nested".into()),
+        ZspFrame::BulkString(None),
     ]);
     let encoded = ZspEncoder::encode(&original).unwrap();
     let mut decoder = ZspDecoder::new();
@@ -47,9 +47,9 @@ fn test_roundtrip_array() {
 #[test]
 fn test_roundtrip_dictionary() {
     let mut items = std::collections::HashMap::new();
-    items.insert("key1".into(), ZspFrame::InlineString("value1".into()));
+    items.insert("key1".into(), ZspFrame::SimpleString("value1".into()));
     items.insert("key2".into(), ZspFrame::Integer(100));
-    let original = ZspFrame::Dictionary(items);
+    let original = ZspFrame::Map(items);
     let encoded = ZspEncoder::encode(&original).unwrap();
     let mut decoder = ZspDecoder::new();
     let mut slice = encoded.as_slice();
@@ -61,7 +61,7 @@ fn test_roundtrip_dictionary() {
 /// декодироваться корректно.
 #[test]
 fn test_roundtrip_empty_dictionary() {
-    let original = ZspFrame::Dictionary(HashMap::new());
+    let original = ZspFrame::Map(HashMap::new());
     let encoded = ZspEncoder::encode(&original).unwrap();
 
     let mut decoder = ZspDecoder::new();
@@ -86,12 +86,12 @@ fn test_roundtrip_incomplete_dictionary() {
 #[test]
 fn test_roundtrip_mixed_types() {
     let original = ZspFrame::Array(vec![
-        ZspFrame::InlineString("hello".into()),
-        ZspFrame::BinaryString(Some(b"world".to_vec())),
+        ZspFrame::SimpleString("hello".into()),
+        ZspFrame::BulkString(Some(b"world".to_vec())),
         ZspFrame::Integer(100),
-        ZspFrame::Dictionary(HashMap::from([(
+        ZspFrame::Map(HashMap::from([(
             "key1".into(),
-            ZspFrame::InlineString("value1".into()),
+            ZspFrame::SimpleString("value1".into()),
         )])),
     ]);
     let encoded = ZspEncoder::encode(&original).unwrap();

@@ -54,10 +54,6 @@ impl InMemoryStore {
 }
 
 impl Storage for InMemoryStore {
-    /// Устанавливает значение для указанного ключа.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной установке значения
     fn set(
         &self,
         key: &Sds,
@@ -67,11 +63,6 @@ impl Storage for InMemoryStore {
         Ok(())
     }
 
-    /// Получает значение по указанному ключу.
-    ///
-    /// # Возвращает:
-    /// - `Ok(Some(Value))`, если ключ существует
-    /// - `Ok(None)`, если ключ отсутствует
     fn get(
         &self,
         key: &Sds,
@@ -79,11 +70,6 @@ impl Storage for InMemoryStore {
         Ok(self.data.get(key).map(|entry| entry.value().clone()))
     }
 
-    /// Удаляет значение по указанному ключу.
-    ///
-    /// # Возвращает:
-    /// - `Ok(true)`, если ключ существовал и был удалён
-    /// - `Ok(false)`, если ключ не существовал
     fn del(
         &self,
         key: &Sds,
@@ -91,10 +77,88 @@ impl Storage for InMemoryStore {
         Ok(self.data.remove(key).is_some())
     }
 
-    /// Массово устанавливает значения по ключам.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` после успешной установки всех переданных пар
+    fn incr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        let current = match self.get(key)? {
+            Some(Value::Int(v)) => v,
+            Some(Value::Str(s)) => {
+                let s = s.as_str()?;
+                s.parse::<i64>().map_err(|_| StoreError::InvalidType)?
+            }
+            None => 0,
+            _ => return Err(StoreError::InvalidType),
+        };
+
+        let next = current.checked_add(1).ok_or(StoreError::InvalidType)?;
+
+        self.set(key, Value::Int(next))?;
+        Ok(next)
+    }
+
+    fn incrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        let current = match self.get(key)? {
+            Some(Value::Int(v)) => v,
+            Some(Value::Str(s)) => {
+                let s = s.as_str()?;
+                s.parse::<i64>().map_err(|_| StoreError::InvalidType)?
+            }
+            None => 0,
+            _ => return Err(StoreError::InvalidType),
+        };
+
+        let next = current.checked_add(delta).ok_or(StoreError::InvalidType)?;
+
+        self.set(key, Value::Int(next))?;
+        Ok(next)
+    }
+
+    fn decr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        let current = match self.get(key)? {
+            Some(Value::Int(v)) => v,
+            Some(Value::Str(s)) => {
+                let s = s.as_str()?;
+                s.parse::<i64>().map_err(|_| StoreError::InvalidType)?
+            }
+            None => 0,
+            _ => return Err(StoreError::InvalidType),
+        };
+
+        let next = current.checked_sub(1).ok_or(StoreError::InvalidType)?;
+
+        self.set(key, Value::Int(next))?;
+        Ok(next)
+    }
+
+    fn decrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        let current = match self.get(key)? {
+            Some(Value::Int(v)) => v,
+            Some(Value::Str(s)) => {
+                let s = s.as_str()?;
+                s.parse::<i64>().map_err(|_| StoreError::InvalidType)?
+            }
+            None => 0,
+            _ => return Err(StoreError::InvalidType),
+        };
+
+        let next = current.checked_sub(delta).ok_or(StoreError::InvalidType)?;
+
+        self.set(key, Value::Int(next))?;
+        Ok(next)
+    }
+
     fn mset(
         &self,
         entries: Vec<(&Sds, Value)>,
@@ -105,10 +169,6 @@ impl Storage for InMemoryStore {
         Ok(())
     }
 
-    /// Массово получает значения по указанным ключам.
-    ///
-    /// # Возвращает:
-    /// - вектор `Option<Value>`, соответствующий порядку переданных ключей
     #[inline]
     fn mget(
         &self,
@@ -123,11 +183,6 @@ impl Storage for InMemoryStore {
         Ok(result)
     }
 
-    /// Переименовывает существующий ключ.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())`, если ключ успешно переименован
-    /// - ошибку `KeyNotFound`, если исходный ключ не существует
     fn rename(
         &self,
         from: &Sds,
@@ -141,12 +196,6 @@ impl Storage for InMemoryStore {
         }
     }
 
-    /// Переименовывает ключ, если целевой ещё не существует.
-    ///
-    /// # Возвращает:
-    /// - `Ok(true)`, если переименование выполнено успешно
-    /// - `Ok(false)`, если целевой ключ уже существует
-    /// - ошибку `KeyNotFound`, если исходный ключ отсутствует
     fn renamenx(
         &self,
         from: &Sds,
@@ -163,20 +212,11 @@ impl Storage for InMemoryStore {
         }
     }
 
-    /// Очищает всё содержимое хранилища.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` после успешной очистки
     fn flushdb(&self) -> StoreResult<()> {
         self.data.clear();
         Ok(())
     }
 
-    /// Добавляет участника с координатами в гео-набор по ключу.
-    ///
-    /// # Возвращает:
-    /// - `Ok(true)`, если участник добавлен впервые
-    /// - `Ok(false)`, если участник уже существовал
     fn geo_add(
         &self,
         key: &Sds,
@@ -191,11 +231,6 @@ impl Storage for InMemoryStore {
         Ok(!existed)
     }
 
-    /// Вычисляет расстояние между двумя участниками в гео-наборе.
-    ///
-    /// # Возвращает:
-    /// - `Ok(Some(dist))`, если оба участника найдены
-    /// - `Ok(None)`, если один из участников отсутствует
     fn geo_dist(
         &self,
         key: &Sds,
@@ -217,11 +252,6 @@ impl Storage for InMemoryStore {
         Ok(converted)
     }
 
-    /// Возвращает координаты участника из гео-набора.
-    ///
-    /// # Возвращает:
-    /// - `Ok(Some(GeoPoint))`, если участник найден
-    /// - `Ok(None)`, если участник отсутствует
     fn geo_pos(
         &self,
         key: &Sds,
@@ -235,11 +265,6 @@ impl Storage for InMemoryStore {
         Ok(set.get(member_str))
     }
 
-    /// Возвращает всех участников гео-набора, находящихся в радиусе от заданной
-    /// точки.
-    ///
-    /// # Возвращает:
-    /// - список кортежей `(member, distance, GeoPoint)`
     fn geo_radius(
         &self,
         key: &Sds,
@@ -276,10 +301,6 @@ impl Storage for InMemoryStore {
         Ok(out)
     }
 
-    /// Возвращает участников, находящихся в радиусе от указанного участника.
-    ///
-    /// # Возвращает:
-    /// - список кортежей `(member, distance, GeoPoint)` от исходного участника
     fn geo_radius_by_member(
         &self,
         key: &Sds,
@@ -299,10 +320,6 @@ impl Storage for InMemoryStore {
         self.geo_radius(key, center.lon, center.lat, radius, unit)
     }
 
-    /// Добавляет элементы в множество.
-    ///
-    /// # Возвращает:
-    /// - количество реально добавленных элементов
     fn sadd(
         &self,
         key: &Sds,
@@ -336,10 +353,6 @@ impl Storage for InMemoryStore {
         Ok(added)
     }
 
-    /// Возвращает все элементы множества.
-    ///
-    /// # Возвращает:
-    /// - вектор элементов множества
     fn smembers(
         &self,
         key: &Sds,
@@ -353,10 +366,6 @@ impl Storage for InMemoryStore {
         }
     }
 
-    /// Возвращает размер множества.
-    ///
-    /// # Возвращает:
-    /// - количество элементов множества
     fn scard(
         &self,
         key: &Sds,
@@ -370,11 +379,6 @@ impl Storage for InMemoryStore {
         }
     }
 
-    /// Проверяет, является ли элемент членом множества.
-    ///
-    /// # Возвращает:
-    /// - `true`, если элемент присутствует
-    /// - `false`, если отсутствует
     fn sismember(
         &self,
         key: &Sds,
@@ -389,10 +393,6 @@ impl Storage for InMemoryStore {
         }
     }
 
-    /// Удаляет элементы из множества.
-    ///
-    /// # Возвращает:
-    /// - количество реально удалённых элементов
     fn srem(
         &self,
         key: &Sds,
@@ -429,10 +429,6 @@ impl Storage for InMemoryStore {
         Ok(removed)
     }
 
-    /// Возвращает случайные элементы множества.
-    ///
-    /// # Возвращает:
-    /// - вектор выбранных элементов (может быть пустым)
     fn srandmember(
         &self,
         key: &Sds,
@@ -462,10 +458,6 @@ impl Storage for InMemoryStore {
         }
     }
 
-    /// Извлекает и удаляет элементы множества случайным образом.
-    ///
-    /// # Возвращает:
-    /// - вектор удалённых элементов
     fn spop(
         &self,
         key: &Sds,
@@ -505,18 +497,10 @@ impl Storage for InMemoryStore {
         Ok(out)
     }
 
-    /// Возвращает количество ключей в базе.
-    ///
-    /// # Возвращает:
-    /// - количество ключей
     fn dbsize(&self) -> StoreResult<usize> {
         Ok(self.data.len())
     }
 
-    /// Сохранение не поддерживается для in-memory хранилища.
-    ///
-    /// # Возвращает:
-    /// - ошибку `UnsupportedOperation`
     fn save(&self) -> StoreResult<()> {
         // In-memory store не поддерживает персистентность
         Err(StoreError::UnsupportedOperation(

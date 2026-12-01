@@ -6,10 +6,6 @@ pub struct PubSubManager {
     broker: Broker,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl PubSubManager {
     /// Создаёт новый PubSubManager.
     pub fn new() -> Self {
@@ -146,10 +142,6 @@ impl PubSubManager {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для PubSubManager
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for PubSubManager {
     fn default() -> Self {
         Self::new()
@@ -157,7 +149,7 @@ impl Default for PubSubManager {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -170,7 +162,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверяет, что публикация в канал доставляется подписчику.
     #[tokio::test]
     async fn test_publish_and_subscribe() {
         let manager = PubSubManager::new();
@@ -191,7 +182,6 @@ mod tests {
         assert_eq!(msg.channel.as_ref(), "news");
     }
 
-    /// Тест проверяет публикацию строки.
     #[tokio::test]
     async fn test_publish_string() {
         let manager = PubSubManager::new();
@@ -211,7 +201,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет публикацию JSON.
     #[tokio::test]
     async fn test_publish_json() {
         let manager = PubSubManager::new();
@@ -237,7 +226,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что несколько подписчиков получают сообщение.
     #[tokio::test]
     async fn test_multiple_subscribers() {
         let manager = PubSubManager::new();
@@ -264,7 +252,6 @@ mod tests {
         assert_eq!(msg1.payload, msg2.payload);
     }
 
-    /// Тест проверяет отписку от канала.
     #[tokio::test]
     async fn test_unsubscribe() {
         let manager = PubSubManager::new();
@@ -293,7 +280,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет работу с активными каналами.
     #[tokio::test]
     async fn test_active_channels() {
         let manager = PubSubManager::new();
@@ -309,7 +295,6 @@ mod tests {
         assert!(active.contains(&"channel2".to_string()));
     }
 
-    /// Тест проверяет получение статистики по каналу.
     #[tokio::test]
     async fn test_channel_stats() {
         let manager = PubSubManager::new();
@@ -328,7 +313,6 @@ mod tests {
         assert!(updated_stats.messages_sent > 0);
     }
 
-    /// Тест проверяет глобальные метрики.
     #[test]
     fn test_global_metrics() {
         let manager = PubSubManager::new();
@@ -345,7 +329,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет обратную совместимость устаревших методов.
     #[tokio::test]
     async fn test_deprecated_methods() {
         let manager = PubSubManager::new();
@@ -371,7 +354,6 @@ mod tests {
         manager.unsubscribe_all("deprecated");
     }
 
-    /// Тест проверяет реализацию Default.
     #[test]
     fn test_default_impl() {
         let default_manager = PubSubManager::default();
