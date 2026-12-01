@@ -1153,8 +1153,8 @@ mod tests {
         assert_eq!(lp.len(), 5);
         lp.truncate(2);
         assert_eq!(lp.len(), 2);
-        assert_eq!(lp.get(0), Some(&[b'0'][..]));
-        assert_eq!(lp.get(1), Some(&[b'1'][..]));
+        assert_eq!(lp.get(0), Some(&b"0"[..]));
+        assert_eq!(lp.get(1), Some(&b"1"[..]));
         assert_eq!(lp.get(2), None);
     }
 

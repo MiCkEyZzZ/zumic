@@ -1152,7 +1152,7 @@ mod tests {
 
         // Перезаписываем вызовы
         let mut clog = AofLog::open(&path, SyncPolicy::Always, CorruptionPolicy::Log)?;
-        clog.rewrite(&path, live_map.clone().into_iter())?;
+        clog.rewrite(&path, live_map.clone())?;
 
         // После перезаписи журнал должен содержать только фактический SET для каждого
         // ключа

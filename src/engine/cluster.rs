@@ -310,7 +310,7 @@ impl Storage for InClusterStore {
             let shard = self.shard_by_id(*shard_id)?;
             let shard_keys: Vec<&Sds> = list.iter().map(|(_, k)| *k).collect();
             let shard_results = shard.mget(&shard_keys)?;
-            for ((idx, _), res) in list.iter().zip(shard_results.into_iter()) {
+            for ((idx, _), res) in list.iter().zip(shard_results) {
                 results[*idx] = res;
             }
         }

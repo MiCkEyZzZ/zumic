@@ -1320,8 +1320,8 @@ mod tests {
                 HllEncoding::Dense(dense) => {
                     assert_eq!(dense.data[0], 1);
                     assert_eq!(dense.data[1], 2);
-                    for i in 2..DENSE_SIZE {
-                        assert_eq!(dense.data[i], 0);
+                    for byte in dense.data.iter().take(DENSE_SIZE).skip(2) {
+                        assert_eq!(*byte, 0);
                     }
                 }
                 _ => panic!("Expected HLL with Dense encoding"),

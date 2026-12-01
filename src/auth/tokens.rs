@@ -166,7 +166,7 @@ impl TokenManager {
 
         let now = Self::current_timestamp();
         if claims.exp < now {
-            return Err(AuthError::InvalidToken {
+            Err(AuthError::InvalidToken {
                 reason: "asd".to_string(),
             })?;
         }
