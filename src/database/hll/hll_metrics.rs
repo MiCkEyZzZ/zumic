@@ -74,7 +74,7 @@ impl HllMetrics {
         // не допуская underflow при значении 0.
         self.inner
             .sparse_count
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 Some(v.saturating_sub(1))
             })
             .ok();
@@ -128,7 +128,7 @@ impl HllMetrics {
     ) {
         self.inner
             .total_memory_bytes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 if delta >= 0 {
                     Some(v.saturating_add(delta as usize))
                 } else {
