@@ -369,7 +369,7 @@
   - `ShardedSkipList::first`/`last` теперь заранее захватывают read-lock'и всех шардов, а `clear` сбрасывает кэшированную длину до очистки шардов.
   - В `SkipList::last_node` и `ReverseIter` убраны преобразования `*const`/`*mut`, заменены на `NonNull`/`*const`; исправлены замечания clippy `ref_as_ptr`, `ptr_cast_constness` и `explicit_iter_loop`.
   - Read-only API помечены `#[must_use]`.
-  - Добавлен детерминированный randomized-тест, сравнивающий insert/remove/search с `BTreeMap`.
+  - Добавлен детерминированный randomized-тест `test_random_ops_against_btreemap`, сравнивающий insert/remove/search с `BTreeMap`.
 
 - Обновлён Makefile
 
