@@ -1,11 +1,7 @@
-//! SkipList - потокобезопасная реализация для Zumic.
+//! Skip list data structures.
 //!
-//! # Модули
-//!
-//! - `skiplist_base`: базовая однопоточная реализация.
-//! - `concurrent`: потокобезопасная обёртка с `Arc<RwLock>`
-//! - `sharded`: сегментированная поставка для высокого параллелизма.
-//! - `безопасность`: валидация и статистика
+//! Re-exports the core ordered skip list, validation helpers, and optional
+//! concurrent and sharded variants.
 
 pub mod safety;
 pub mod skiplist_base;
@@ -15,8 +11,6 @@ pub mod concurrent;
 #[cfg(feature = "concurrent")]
 pub mod sharded;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 #[cfg(feature = "concurrent")]
 pub use concurrent::*;
 pub use safety::*;

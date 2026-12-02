@@ -1,3 +1,8 @@
+//! Core skip list implementation.
+//!
+//! Provides the ordered [`SkipList`] with node links, insertion, search,
+//! removal, and serde support used by the other skip list variants.
+
 use std::{
     fmt::Debug,
     marker::PhantomData,
@@ -9,16 +14,19 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::ValidationError;
 use crate::validate;
 
-/// Максимальный уровень пропускного списка.
+/// Maximum number of forward-link levels supported by a node.
 const MAX_LEVEL: usize = 16;
 
-/// Вероятностный коэффициент для определения уровня нового узла.
+/// Probability threshold used when generating a node's level.
 const P: u32 = 0x4000;
+
+/// Bit mask used to select the random level promotion value.
 const MASK: u32 = 0xFFFF;
 
+/// A link to a node in the skip list.
 type Link<K, V> = Option<NonNull<Node<K, V>>>;
 
-/// Узел пропускного списка.
+/// A node stored in a [`SkipList`].
 // Сейчас Node огромный
 // на 64-бита Option<NonNull<T>> = 8 байта ≈ forward = 16 * 8 = 128 байт
 // key/value/backward ≈ 32–48 байта Node ≈ 160–200 байта
@@ -31,41 +39,54 @@ pub struct Node<K, V> {
     backward: Link<K, V>,
 }
 
-/// SkipList — структура с головным узлом, текущим уровнем и количеством
-/// элементов.
+/// An ordered skip list mapping unique keys to values.
 #[derive(Debug)]
 pub struct SkipList<K, V> {
+    /// Pointer to the sentinel head node
     head: NonNull<Node<K, V>>,
+
+    /// Highest currently active forward-link level
     level: usize,
+
+    /// Number of key-value entries in the list, excluding the head node.
     length: usize,
 }
 
-/// Итератор по узлам списка в прямом порядке.
+/// An iterator over a [`SkipList`] in ascending key order.
 pub struct SkipListIter<'a, K, V> {
+    /// Pointer to the next node to yield
     current: Link<K, V>,
+
+    /// Associates the iterator with the lifetime of the borrowed nodes.
     _marker: PhantomData<&'a Node<K, V>>,
 }
 
-/// Итератор по узлам списка в обратном порядке.
+/// An iterator over a [`SkipList`] in descending key order.
 pub struct ReverseIter<'a, K, V> {
+    /// Pointer to the next node to yield
     current: Link<K, V>,
+
+    /// Pointer to the sentinel head node, used to detect the end of traversal
     head: *const Node<K, V>,
+
+    /// Associates the iterator with the lifetime of the borrowed nodes
     _marker: PhantomData<&'a Node<K, V>>,
 }
 
-/// Итератор по диапазону в SkipList.
+/// An iterator over a half-open key range in a [`SkipList`].
 pub struct RangeIter<'a, K, V> {
+    /// Pointer to the next candidate node
     current: Link<K, V>,
+
+    /// Exclusive upper bound of the range
     end: Option<&'a K>,
+
+    /// Associates the iterator with the lifetime of the borrowed nodes
     _marker: PhantomData<&'a Node<K, V>>,
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
 
 impl<K, V> Node<K, V> {
-    /// Создаёт новый узел с заданным уровнем.
+    /// Allocates a new node with the specified key and value.
     fn new(
         key: K,
         value: V,
@@ -80,13 +101,13 @@ impl<K, V> Node<K, V> {
         })
     }
 
-    /// Возвращает ссылку на ключ.
-    pub fn key(&self) -> &K {
+    /// Returns a shared reference to the node's key.
+    pub const fn key(&self) -> &K {
         &self.key
     }
 
-    /// Возвращает ссылку на значение.
-    pub fn value(&self) -> &V {
+    /// Returns a shared reference to the node's value.
+    pub const fn value(&self) -> &V {
         &self.value
     }
 }
@@ -96,19 +117,21 @@ where
     K: Ord + Clone + Default + Debug,
     V: Clone + Debug + Default,
 {
-    /// Создаёт новый пустой SkipList.
+    /// Creates an empty skip list.
+    #[must_use]
     pub fn new() -> Self {
         let head = Box::new(Node::head());
 
         Self {
+            #[allow(unknown_lints, clippy::nonnull_unchecked_on_box_ptr)]
             head: unsafe { NonNull::new_unchecked(Box::into_raw(head)) },
             level: 1,
             length: 0,
         }
     }
 
-    /// Генерирует случайный уровень для нового узла.
-    #[inline(always)]
+    /// Generates a random level for a newly inserted node.
+    #[inline]
     fn random_level() -> usize {
         let mut lvl = 1;
 
@@ -119,8 +142,8 @@ where
         lvl
     }
 
-    /// Поиск предшествующих узлов для каждого уровня.
-    #[inline(always)]
+    /// Finds the predecessor node for each active level.
+    #[inline]
     unsafe fn find_update(
         &self,
         key: &K,
@@ -143,7 +166,7 @@ where
     }
 
     #[allow(clippy::needless_range_loop)]
-    /// Вставляет ключ и значение в пропускной список.
+    /// Inserts a key-value pair into the list.
     pub fn insert(
         &mut self,
         key: K,
@@ -171,6 +194,7 @@ where
             }
 
             let new_node = Node::new(key, value);
+            #[allow(unknown_lints, clippy::nonnull_unchecked_on_box_ptr)]
             let new_ptr = NonNull::new_unchecked(Box::into_raw(new_node));
 
             for i in 0..lvl {
@@ -188,8 +212,7 @@ where
         }
     }
 
-    /// Ищет узел с заданным ключом и возвращает ссылку на значение, если
-    /// найден.
+    /// Returns a shared reference to the value associated with `key`.
     pub fn search(
         &self,
         key: &K,
@@ -217,8 +240,7 @@ where
         None
     }
 
-    /// Ищет ключ и возвращает изменяемую ссылку на его значение, если он
-    /// найден.
+    /// Returns a mutable reference to the value associated with `key`.
     pub fn search_mut(
         &mut self,
         key: &K,
@@ -235,7 +257,7 @@ where
         None
     }
 
-    /// Удаляет узел с заданным ключом.
+    /// Removes the entry associated with `key`.
     #[allow(clippy::needless_range_loop)]
     pub fn remove(
         &mut self,
@@ -277,13 +299,15 @@ where
         None
     }
 
-    /// Возвращает текущее число элементов в списке.
-    pub fn len(&self) -> usize {
+    /// Returns the number of entries in the list.
+    #[must_use]
+    pub const fn len(&self) -> usize {
         self.length
     }
 
-    /// Возвращает итератор по (&K, &V) в порядке возрастания ключа.
-    pub fn iter(&self) -> SkipListIter<'_, K, V> {
+    /// Returns an iterator over the entries in ascending key order.
+    #[must_use]
+    pub const fn iter(&self) -> SkipListIter<'_, K, V> {
         unsafe {
             SkipListIter {
                 current: self.head.as_ref().forward[0],
@@ -292,7 +316,8 @@ where
         }
     }
 
-    /// Возвращает итератор по элементам в обратном порядке.
+    /// Returns an iterator over the entries in descending key order.
+    #[must_use]
     pub fn iter_rev(&self) -> ReverseIter<'_, K, V> {
         ReverseIter {
             current: self.last_node(),
@@ -301,8 +326,7 @@ where
         }
     }
 
-    /// Возвращает итератор по диапазону: от ключа `start` до ключа `end` (не
-    /// включая end).
+    /// Returns an iterator over the half-open key range `[start, end)`.
     pub fn range<'a>(
         &'a self,
         start: &K,
@@ -332,7 +356,7 @@ where
         }
     }
 
-    /// Проверяет, содержится ли ключ в списке.
+    /// Returns `true` if the list contains the specified key.
     pub fn contains(
         &self,
         key: &K,
@@ -340,12 +364,13 @@ where
         self.search(key).is_some()
     }
 
-    /// Проверяет на пустоту.
-    pub fn is_empty(&self) -> bool {
+    /// Returns `true` if the list contains no entries.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
         self.length == 0
     }
 
-    /// Удаляет все элементы из списка
+    /// Removes all entries from the list.
     pub fn clear(&mut self) {
         unsafe {
             let mut current = self.head.as_ref().forward[0];
@@ -357,7 +382,7 @@ where
 
             let head = self.head.as_mut();
 
-            for slot in head.forward.iter_mut() {
+            for slot in &mut head.forward {
                 *slot = None;
             }
 
@@ -368,7 +393,8 @@ where
         }
     }
 
-    /// Возвращает первый элемент (минимальный ключ) списка.
+    /// Returns the first entry in the list.
+    #[must_use]
     pub fn first(&self) -> Option<(&K, &V)> {
         unsafe {
             (*self.head.as_ptr()).forward[0].map(|node| {
@@ -378,7 +404,8 @@ where
         }
     }
 
-    /// Возвращает последний элемент (максимальный ключ) списка.
+    /// Returns the last entry in the list.
+    #[must_use]
     pub fn last(&self) -> Option<(&K, &V)> {
         unsafe {
             let mut current = self.head.as_ptr();
@@ -398,26 +425,35 @@ where
         }
     }
 
-    /// Возвращает указатель на последний элемент (хвост) списка (исключая
-    /// голову).
+    /// Returns a non-null pointer to the last data node.
+    #[must_use]
     pub fn last_node(&self) -> Option<NonNull<Node<K, V>>> {
         unsafe {
-            let mut current = self.head.as_ref() as *const Node<K, V> as *mut Node<K, V>;
+            let mut current = self.head;
 
             for i in (0..self.level).rev() {
-                while let Some(next) = (*current).forward[i] {
-                    current = next.as_ptr();
+                while let Some(next) = current.as_ref().forward[i] {
+                    current = next;
                 }
             }
 
-            if std::ptr::eq(current, self.head.as_ref()) {
+            if current == self.head {
                 None
             } else {
-                NonNull::new(current)
+                Some(current)
             }
         }
     }
 
+    /// Validates the ordering and entry count of the list.
+    ///
+    /// # Errors
+    ///
+    /// - [`ValidationError`] if:
+    ///   - A key is not strictly greater than the preceding key.
+    ///   - The number of nodes reachable through level zero differs from the
+    ///     stored entry count.
+    ///   - A node's forward-link array exceeds [`MAX_LEVEL`]
     pub fn validate_invariants(&self) -> Result<(), ValidationError> {
         unsafe {
             let mut count = 0;
@@ -465,11 +501,8 @@ where
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для SkipList
-////////////////////////////////////////////////////////////////////////////////
-
 impl<K: Default, V: Default> Node<K, V> {
+    /// Creates the sentinel head node used by a skip list.
     fn head() -> Self {
         Self {
             key: K::default(),
@@ -485,6 +518,7 @@ where
     K: Ord + Clone + Default + Debug,
     V: Clone + Debug + Default,
 {
+    /// Creates an empty skip list.
     fn default() -> Self {
         Self::new()
     }
@@ -495,17 +529,23 @@ where
     K: Ord + Clone + Default + Debug,
     V: Clone + Debug + Default,
 {
+    /// The key-value reference pair yielded by the iterator.
     type Item = (&'a K, &'a V);
+
+    /// The iterator type used for borrowed skip lists.
     type IntoIter = SkipListIter<'a, K, V>;
 
+    /// Creates an iterator over the list in ascending key order.
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
 impl<'a, K, V> Iterator for SkipListIter<'a, K, V> {
+    /// A reference to a key-value pair in the list.
     type Item = (&'a K, &'a V);
 
+    /// Advances the iterator and returns the next entry.
     fn next(&mut self) -> Option<Self::Item> {
         unsafe {
             let node_ptr = self.current?;
@@ -519,13 +559,15 @@ impl<'a, K, V> Iterator for SkipListIter<'a, K, V> {
 }
 
 impl<'a, K, V> Iterator for ReverseIter<'a, K, V> {
+    /// A reference to a key-value pair in the list.
     type Item = (&'a K, &'a V);
 
+    /// Advances the iterator and returns the preceding entry.
     fn next(&mut self) -> Option<Self::Item> {
         unsafe {
             let node_ptr = self.current?;
 
-            if std::ptr::eq(node_ptr.as_ptr(), self.head as *mut Node<K, V>) {
+            if std::ptr::eq(node_ptr.as_ptr(), self.head) {
                 return None;
             }
 
@@ -543,7 +585,10 @@ where
     K: Ord + Clone,
     V: Clone,
 {
+    /// A reference to a key-value pair within the requested range.
     type Item = (&'a K, &'a V);
+
+    /// Advances the iterator and returns the next entry in the range.
     fn next(&mut self) -> Option<Self::Item> {
         unsafe {
             if let Some(node_ptr) = self.current {
@@ -567,6 +612,7 @@ where
     K: Serialize + Ord + Clone + Default + Debug,
     V: Serialize + Clone + Default + Debug,
 {
+    /// Serializes the list as an ordered sequence of key-value pairs.
     fn serialize<S>(
         &self,
         serializer: S,
@@ -584,6 +630,7 @@ where
     K: Deserialize<'de> + Ord + Clone + Default + Debug,
     V: Deserialize<'de> + Clone + Default + Debug,
 {
+    /// Deserializes a sequence of key-value pairs into a skip list.
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
@@ -598,15 +645,18 @@ where
 }
 
 impl<K, V> Drop for SkipList<K, V> {
+    /// Deallocates all data nodes and the sentinel head node.
     fn drop(&mut self) {
-        // Безопасно обходим, начиная с первого элемента.
+        // SAFETY: The list owns the head and all nodes reachable from its
+        // level-zero forward chain. The next pointer is read before the
+        // current node is deallocated.
         unsafe {
             let mut current = (*self.head.as_ptr()).forward[0];
 
             while let Some(node) = current {
-                // Переходим к следующему узлу до освобождения текущего
+                // Advance before freeing the current allocation.
                 current = node.as_ref().forward[0];
-                // Восстанавливать владение над узлом и освобождаем его память
+
                 drop(Box::from_raw(node.as_ptr()));
             }
 
@@ -620,6 +670,7 @@ where
     K: PartialEq + Ord + Clone + Default + Debug,
     V: PartialEq + Clone + Debug + Default,
 {
+    /// Compares two lists by their ordered key-value entries.
     fn eq(
         &self,
         other: &Self,
@@ -658,20 +709,28 @@ where
     K: Ord + Clone + Default + Debug,
     V: Clone + Debug + Default,
 {
+    /// Creates an independent copy of the list.
     fn clone(&self) -> Self {
         let mut new = SkipList::new();
-        for (k, v) in self.iter() {
+
+        for (k, v) in self {
             new.insert(k.clone(), v.clone());
         }
+
         new
     }
 }
 
+// SAFETY: The list exclusively owns its nodes. Moving the list between
+// threads is safe when its key and value types are Send.
 unsafe impl<K: Send, V: Send> Send for SkipList<K, V> {}
+
+// SAFETY: Shared access to the list exposes only shared references to keys
+// and values. Mutation requires exclusive access through `&mut self`.
 unsafe impl<K: Sync, V: Sync> Sync for SkipList<K, V> {}
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -708,7 +767,6 @@ mod tests {
         sl.insert(30, 300);
 
         assert_eq!(sl.len(), 3);
-
         assert_eq!(sl.search(&10), Some(&100));
         assert_eq!(sl.search(&20), Some(&200));
         assert_eq!(sl.search(&30), Some(&300));
@@ -732,7 +790,6 @@ mod tests {
 
         assert_eq!(sl.remove(&2), Some(20));
         assert_eq!(sl.len(), 2);
-
         assert_eq!(sl.search(&2), None);
         assert!(sl.contains(&1));
         assert!(sl.contains(&3));
@@ -757,7 +814,6 @@ mod tests {
     #[test]
     fn test_iter_order() {
         let sl = make_list(&[(3, 30), (1, 10), (2, 20)]);
-
         let collected: Vec<_> = sl.iter().map(|(k, _)| *k).collect();
 
         assert_eq!(collected, vec![1, 2, 3]);
@@ -766,7 +822,6 @@ mod tests {
     #[test]
     fn test_reverse_iter_order() {
         let sl = make_list(&[(1, 10), (2, 20), (3, 30)]);
-
         let collected: Vec<_> = sl.iter_rev().map(|(k, _)| *k).collect();
 
         assert_eq!(collected, vec![3, 2, 1]);
@@ -775,7 +830,6 @@ mod tests {
     #[test]
     fn test_range() {
         let sl = make_list(&[(1, 10), (2, 20), (3, 30), (4, 40), (5, 50)]);
-
         let collected: Vec<_> = sl.range(&2, &5).map(|(k, _)| *k).collect();
 
         assert_eq!(collected, vec![2, 3, 4]);
@@ -839,5 +893,33 @@ mod tests {
         let map_keys: Vec<_> = map.keys().copied().collect();
 
         assert_eq!(sl_keys, map_keys);
+    }
+
+    #[test]
+    fn test_random_ops_against_btreemap() {
+        let mut sl = SkipList::new();
+        let mut map = BTreeMap::new();
+        let mut rng = fastrand::Rng::with_seed(0x5A17_2026);
+
+        for _ in 0..10_000 {
+            let k = rng.i32(0..200);
+
+            match rng.u8(..3) {
+                0 => {
+                    let v = rng.i32(..);
+                    sl.insert(k, v);
+                    map.insert(k, v);
+                }
+                1 => assert_eq!(sl.remove(&k), map.remove(&k)),
+                _ => assert_eq!(sl.search(&k), map.get(&k)),
+            }
+
+            if rng.u8(..64) == 0 {
+                sl.validate_invariants().unwrap();
+            }
+        }
+
+        sl.validate_invariants().unwrap();
+        assert_eq!(sl.len(), map.len());
     }
 }
