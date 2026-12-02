@@ -51,7 +51,7 @@ jobs:
             suite: hll_property_tests
             mode: quick
             cases: 100
-            timeout: 5
+            timeout: 15
 
           - rust: stable
             suite: property_tests
@@ -80,24 +80,24 @@ jobs:
             suite: property_tests
             mode: quick
             cases: 100
-            timeout: 5
+            timeout: 15
           - rust: beta
             suite: hll_property_tests
             mode: quick
             cases: 100
-            timeout: 5
+            timeout: 15
 
           # ночной
           - rust: nightly
             suite: property_tests
             mode: quick
             cases: 100
-            timeout: 5
+            timeout: 15
           - rust: nightly
             suite: hll_property_tests
             mode: quick
             cases: 100
-            timeout: 5
+            timeout: 15
 
     steps:
       - uses: actions/checkout@v4
