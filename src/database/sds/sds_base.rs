@@ -8,9 +8,8 @@ use std::{
     str::from_utf8,
 };
 
-use zumic_error::SdsError;
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use zumic_error::SdsError;
 
 #[derive(Debug, Clone)]
 enum Repr {

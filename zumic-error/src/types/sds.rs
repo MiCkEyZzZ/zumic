@@ -1,5 +1,4 @@
-use std::any::Any;
-use std::str::Utf8Error;
+use std::{any::Any, str::Utf8Error};
 
 use crate::{ErrorExt, StatusCode};
 
@@ -131,10 +130,7 @@ mod tests {
 
     #[test]
     fn test_index_out_of_bounds() {
-        let err = SdsError::IndexOutOfBounds {
-            len: 5,
-            index: 10,
-        };
+        let err = SdsError::IndexOutOfBounds { len: 5, index: 10 };
         assert_eq!(err.status_code(), StatusCode::IndexOutOfBounds);
         assert!(err.to_string().contains("index 10"));
         assert!(err.to_string().contains("length 5"));
