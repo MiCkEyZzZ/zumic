@@ -1,10 +1,3 @@
-//! Модуль для сериализации значений `Value` в бинарный формат.
-//!
-//! Все типы значений кодируются с префиксным тегом, за которым следует длина и
-//! содержимое (если применимо).
-//!
-//! Используется BigEndian-формат для чисел.
-
 use std::io::Write;
 
 use byteorder::{BigEndian, WriteBytesExt};
@@ -348,6 +341,10 @@ fn write_length<W: Write>(
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -359,7 +356,6 @@ mod tests {
         Sds,
     };
 
-    /// Тест проверяет сериализацию и десериализацию целого числа.
     #[test]
     fn test_write_read_int() {
         let original = Value::Int(-123456);
@@ -372,7 +368,6 @@ mod tests {
         assert_eq!(decoded, original);
     }
 
-    /// Тест проверяет сериализацию и десериализацию числа с плавающей точкой.
     #[test]
     fn test_write_read_float() {
         let original = Value::Float(std::f64::consts::PI);
@@ -389,7 +384,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет сериализацию и десериализацию булевого значения.
     #[test]
     fn test_write_read_bool() {
         let original = Value::Bool(true);
@@ -403,7 +397,6 @@ mod tests {
         assert_eq!(decoded, original);
     }
 
-    /// Тест проверяет сериализацию и десериализацию null-значения.
     #[test]
     fn test_write_read_null() {
         let original = Value::Null;
@@ -417,7 +410,6 @@ mod tests {
         assert_eq!(decoded, original);
     }
 
-    /// Тест проверяет сериализацию и десериализацию строки.
     #[test]
     fn test_write_read_str() {
         let original = Value::Str(Sds::from_str("hello"));
@@ -430,8 +422,6 @@ mod tests {
         assert_eq!(decoded, original);
     }
 
-    /// Тест проверяет поведение `should_compress` при различных размерах
-    /// входных данных.
     #[test]
     fn test_should_compress_threshold() {
         assert!(!should_compress(0));
@@ -441,7 +431,6 @@ mod tests {
         assert!(should_compress(1000));
     }
 
-    /// Тест проверяет, что маленькие данные можно сжать и успешно распаковать.
     #[test]
     fn test_compress_decompress_roundtrip_small() {
         let data = b"short data";
@@ -451,8 +440,6 @@ mod tests {
         assert_eq!(&decompressed, data);
     }
 
-    /// Тест проверяет, что большие данные корректно сжимаются и
-    /// распаковываются.
     #[test]
     fn test_compress_decompress_roundtrip_large() {
         // generate > MIN_COMPRESSION_SIZE bytes
@@ -465,8 +452,6 @@ mod tests {
         assert_eq!(decompressed, data);
     }
 
-    /// Тест проверяет обработку ошибки при попытке распаковать случайные
-    /// данные.
     #[test]
     fn test_decompress_invalid_data() {
         // random bytes should error
@@ -476,8 +461,6 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::Other);
     }
 
-    /// Тест проверяет корректность записи и чтения потока данных (stream
-    /// roundtrip).
     #[test]
     fn test_stream_roundtrip() {
         let items = vec![
@@ -492,7 +475,6 @@ mod tests {
         assert_eq!(got, items);
     }
 
-    /// Тест проверяет сериализацию и десериализацию пустого потока.
     #[test]
     fn test_stream_empty() {
         let mut buf = Vec::new();
@@ -502,8 +484,6 @@ mod tests {
         assert!(reader.next().is_none());
     }
 
-    /// Тест проверяет, что при повреждении CRC в конце read_dump падает с
-    /// ошибкой.
     #[test]
     fn doc_test_dump_crc_mismatch() {
         let items = vec![(Sds::from_str("key"), Value::Bool(false))];
@@ -524,7 +504,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет запись и чтение пустого дампа.
     #[test]
     fn doc_test_dump_empty() {
         let mut buf = Vec::new();
@@ -533,7 +512,6 @@ mod tests {
         assert!(got.is_empty());
     }
 
-    /// Тест проверяет ошибку при чтении дампа с некорректной магией.
     #[test]
     fn doc_test_dump_bad_magic() {
         let mut buf = Vec::new();
@@ -545,7 +523,6 @@ mod tests {
         assert!(read_dump(&mut &buf[..]).is_err());
     }
 
-    /// Проверяет сериализацию и десериализацию массива через TAG_ARRAY.
     #[test]
     fn test_write_read_array() {
         let original = Value::Array(vec![Value::Int(42), Value::Str(Sds::from_str("foo"))]);
@@ -558,7 +535,6 @@ mod tests {
         assert_eq!(decoded, original);
     }
 
-    /// Проверяет сериализацию и десериализацию битмапы через TAG_BITMAP.
     #[test]
     fn test_write_read_bitmap() {
         let mut bm = Bitmap::new();
@@ -577,7 +553,6 @@ mod tests {
         }
     }
 
-    /// Проверяет, что потоковая сериализация останавливается на TAG_EOF.
     #[test]
     fn test_write_stream_eof() {
         let mut buf = Vec::new();

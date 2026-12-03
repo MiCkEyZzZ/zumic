@@ -125,10 +125,6 @@ pub enum LogLevel {
     Error,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl StatusCode {
     /// Числовое представление кода статуса.
     pub const fn code(self) -> u32 {
@@ -260,10 +256,6 @@ impl StatusCode {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для StatusCode
-////////////////////////////////////////////////////////////////////////////////
-
 impl From<StatusCode> for u32 {
     fn from(c: StatusCode) -> Self {
         c.code()
@@ -289,14 +281,13 @@ impl fmt::Display for StatusCode {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет, что retryable-коды помечаются корректно.
     #[test]
     fn test_retryable() {
         assert!(StatusCode::Timeout.is_retryable());
@@ -305,7 +296,6 @@ mod tests {
         assert!(!StatusCode::NotFound.is_retryable());
     }
 
-    /// Тест проверяет разделение клиентских и серверных ошибок.
     #[test]
     fn test_client_vs_server() {
         assert!(StatusCode::InvalidArgs.is_client_error());
@@ -314,7 +304,6 @@ mod tests {
         assert!(StatusCode::StorageUnavailable.is_server_error());
     }
 
-    /// Тест проверяет соответствие кодов HTTP-статусам.
     #[test]
     fn test_http_mapping() {
         assert_eq!(StatusCode::NotFound.http_status(), 404);
@@ -325,8 +314,6 @@ mod tests {
         assert_eq!(StatusCode::Internal.http_status(), 500);
     }
 
-    /// Тест проверяет конвертацию через `TryFrom<u32>` и вспомогательную
-    /// `from_u32`.
     #[test]
     fn test_from_try_from_u32() {
         let n = StatusCode::NotFound.code();
@@ -334,8 +321,6 @@ mod tests {
         assert!(StatusCode::from_u32(99999).is_none());
     }
 
-    /// Тест проверяет получение числового представления и конвертацию
-    /// `From<StatusCode> for u32`.
     #[test]
     fn test_code_and_into() {
         let c = StatusCode::NotFound;
@@ -346,14 +331,12 @@ mod tests {
         assert!(!StatusCode::is_success(StatusCode::NotFound.code()));
     }
 
-    /// Тест проверяет определение протокольных/парсинг-ошибок (диапазон 8xxx).
     #[test]
     fn test_is_protocol_error() {
         assert!(StatusCode::InvalidCommand.is_protocol_error());
         assert!(!StatusCode::NotFound.is_protocol_error());
     }
 
-    /// Тест проверяет, что критические ошибки помечаются корректно.
     #[test]
     fn test_is_critical() {
         assert!(StatusCode::Internal.is_critical());
@@ -361,7 +344,6 @@ mod tests {
         assert!(!StatusCode::NotFound.is_critical());
     }
 
-    /// Тест проверяет отображаемый уровень логирования для разных кодов.
     #[test]
     fn test_log_level_mappings() {
         assert_eq!(StatusCode::Success.log_level(), LogLevel::Trace);
@@ -369,8 +351,6 @@ mod tests {
         assert_eq!(StatusCode::Internal.log_level(), LogLevel::Error);
     }
 
-    /// Тест проверяет формат `Display` — строка должна содержать имя варианта и
-    /// числовой код.
     #[test]
     fn test_display_contains_name_and_code() {
         let s = format!("{}", StatusCode::NotFound);
@@ -384,8 +364,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что диапазоны серверных/клиентских ошибок определены
-    /// верно.
     #[test]
     fn test_is_server_error_range() {
         // Unknown (1000) — считается серверной ошибкой (1xxx)
@@ -394,8 +372,6 @@ mod tests {
         assert!(!StatusCode::NotFound.is_server_error());
     }
 
-    /// Тест проверяет поведение http_status для варианта без явного маппинга
-    /// (фоллбек -> 500).
     #[test]
     fn test_http_default_fallback() {
         // Unexpected (1002) нет в явных ветках -> попадает в `_ => 500`

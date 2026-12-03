@@ -159,6 +159,10 @@ fn compress_old_logs(log_dir: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, SystemTime};
@@ -171,8 +175,6 @@ mod tests {
     use super::*;
     use crate::logging::config::FileConfig;
 
-    /// Тест проверят, что layer_with_config создаёт директорию, возвращает Ok
-    /// и что layer можно зарегистрировать и отправить сообщение (smoke).
     #[test]
     fn test_layer_with_config_creates_dir_and_returns_guard() {
         // tmp dir
@@ -215,7 +217,6 @@ mod tests {
         );
     }
 
-    /// Тест проверят, что свежие .log файлы не сжимаются.
     #[test]
     fn test_compress_old_logs_skips_recent_files() {
         let dir = tempdir().unwrap();
@@ -239,7 +240,6 @@ mod tests {
         );
     }
 
-    /// Тест проверят, что старые .log файлы пытаются сжаться (ожидаем .gz).
     #[test]
     fn test_compress_old_logs_compresses_old_files() {
         let dir = tempdir().unwrap();
@@ -263,9 +263,6 @@ mod tests {
         );
     }
 
-    /// Тест проверят, что start_rotation_tasks не падает когда есть tokio
-    /// runtime. Мы просто проверяем, что функция вернёт Ok (фоновые таски
-    /// будут спавнены).
     #[tokio::test(flavor = "current_thread")]
     async fn test_start_rotation_tasks_runs_when_runtime_exists() {
         let dir = tempdir().unwrap();

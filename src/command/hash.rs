@@ -493,7 +493,7 @@ impl CommandExecute for HIncrByFloatCommand {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -522,8 +522,6 @@ mod tests {
         .unwrap();
     }
 
-    /// Тестирует установку поля в хэш с помощью HSet и получение его с помощью
-    /// HGet
     #[test]
     fn test_hset_and_hget() {
         let mut store = create_store();
@@ -552,7 +550,6 @@ mod tests {
         );
     }
 
-    /// Проверяет, что HGet возвращает Null при запросе несуществующего поля
     #[test]
     fn test_hget_nonexistent_field() {
         let mut store = create_store();
@@ -577,8 +574,6 @@ mod tests {
         }
     }
 
-    /// Проверяет, что HDel удаляет поле, и что оно действительно исчезает из
-    /// хеша
     #[test]
     fn test_hdel_command() {
         let mut store = create_store();
@@ -613,8 +608,6 @@ mod tests {
         }
     }
 
-    /// Проверяет, что HGetAll возвращает все поля и значения хеша в виде списка
-    /// строк "поле: значение"
     #[test]
     fn test_hgetall_command() {
         let mut store = create_store();

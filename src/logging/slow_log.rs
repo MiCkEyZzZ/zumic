@@ -357,6 +357,10 @@ pub fn set_command_threshold(
     config.command_thresholds.insert(command.into(), threshold);
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::{thread, time::Duration};
@@ -377,8 +381,6 @@ mod tests {
         counters.clear();
     }
 
-    /// Тест проверят, что механизм детекции `slow queries` работает корректно:
-    /// быстрые запросы не учитываются, а медленные увеличивают счётчики метрик.
     #[test]
     fn test_slow_query_detection() {
         reset_globals();
@@ -404,8 +406,6 @@ mod tests {
         assert!(stats.total_slow_queries > 0);
     }
 
-    /// Тест проверят, что можно задать per-command threshold и он сохраняется в
-    /// конфигурации.
     #[test]
     fn test_per_command_threshold() {
         reset_globals();
@@ -419,8 +419,6 @@ mod tests {
         );
     }
 
-    /// Тест проверят, что SlowQueryEntry корректно сериализуется в JSON
-    /// и содержит поля команды и длительности (duration).
     #[test]
     fn test_slow_query_entry() {
         reset_globals();
@@ -436,8 +434,6 @@ mod tests {
         assert!(json.contains("150"));
     }
 
-    /// Тест проверят, что ручная запись метрик (`record_slow_query`) корректно
-    /// увеличивает total и per-command счётчики.
     #[test]
     fn test_metrics_recording_and_command_counter() {
         reset_globals();
@@ -452,8 +448,6 @@ mod tests {
         assert_eq!(stats.command_counts.get("CMDY").copied().unwrap_or(0), 1);
     }
 
-    /// Тест проверят, что SlowQueryEntry::with_error сериализует ошибку
-    /// и что args корректно усекаются согласно max_args_len.
     #[test]
     fn test_slow_query_entry_error_and_truncation() {
         reset_globals();
@@ -476,8 +470,6 @@ mod tests {
         assert!(json.contains("..."));
     }
 
-    /// Тест проверят, что срабатывание with_field() не вызывает панику и
-    /// корректно логирует дополнительные поля (на уровне span).
     #[test]
     fn test_with_field_does_not_panic() {
         reset_globals();

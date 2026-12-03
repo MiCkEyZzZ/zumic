@@ -9,59 +9,57 @@ use crate::{
 /// Сериализует ответ команды в формат ZspFrame.
 pub fn serialize_response<'a>(response: Response) -> ZspFrame<'a> {
     match response {
-        Response::Ok => ZspFrame::InlineString("OK".into()),
+        Response::Ok => ZspFrame::SimpleString("OK".into()),
         Response::Value(value) => value_to_frame(value),
         Response::Error(msg) => ZspFrame::FrameError(msg),
         Response::NotFound => ZspFrame::Null,
         Response::Integer(n) => ZspFrame::Integer(n),
         Response::Float(f) => ZspFrame::Float(f),
         Response::Bool(b) => ZspFrame::Bool(b),
-        Response::String(s) => ZspFrame::InlineString(s.into()),
+        Response::String(s) => ZspFrame::SimpleString(s.into()),
 
         // PubSub ответы
         Response::Message { channel, message } => serialize_pubsub_message(channel, message),
         Response::Subscribed { channel, count } => ZspFrame::Array(vec![
-            ZspFrame::InlineString("subscribe".into()),
-            ZspFrame::BinaryString(Some(channel.into_bytes())),
+            ZspFrame::SimpleString("subscribe".into()),
+            ZspFrame::BulkString(Some(channel.into_bytes())),
             ZspFrame::Integer(count),
         ]),
         Response::Unsubscribed { channel, count } => ZspFrame::Array(vec![
-            ZspFrame::InlineString("unsubscribe".into()),
-            ZspFrame::BinaryString(Some(channel.into_bytes())),
+            ZspFrame::SimpleString("unsubscribe".into()),
+            ZspFrame::BulkString(Some(channel.into_bytes())),
             ZspFrame::Integer(count),
         ]),
     }
 }
-
-// Вспомогательные ф-ии
 
 fn serialize_pubsub_message<'a>(
     channel: String,
     message: PubSubMessage,
 ) -> ZspFrame<'a> {
     let mut components = vec![
-        ZspFrame::InlineString("message".into()),
-        ZspFrame::BinaryString(Some(channel.into_bytes())),
+        ZspFrame::SimpleString("message".into()),
+        ZspFrame::BulkString(Some(channel.into_bytes())),
     ];
 
     match message {
         PubSubMessage::Bytes(data) => {
-            components.push(ZspFrame::InlineString("BYTES".into()));
-            components.push(ZspFrame::BinaryString(Some(data)));
+            components.push(ZspFrame::SimpleString("BYTES".into()));
+            components.push(ZspFrame::BulkString(Some(data)));
         }
         PubSubMessage::String(s) => {
-            components.push(ZspFrame::InlineString("STRING".into()));
-            components.push(ZspFrame::BinaryString(Some(s.into_bytes())));
+            components.push(ZspFrame::SimpleString("STRING".into()));
+            components.push(ZspFrame::BulkString(Some(s.into_bytes())));
         }
         PubSubMessage::Json(json) => {
             let json_str = serde_json::to_string(&json).unwrap_or_default();
-            components.push(ZspFrame::InlineString("JSON".into()));
-            components.push(ZspFrame::BinaryString(Some(json_str.into_bytes())));
+            components.push(ZspFrame::SimpleString("JSON".into()));
+            components.push(ZspFrame::BulkString(Some(json_str.into_bytes())));
         }
         PubSubMessage::Serialized { data, content_type } => {
-            components.push(ZspFrame::InlineString("SERIALIZED".into()));
-            components.push(ZspFrame::BinaryString(Some(content_type.into_bytes())));
-            components.push(ZspFrame::BinaryString(Some(data)));
+            components.push(ZspFrame::SimpleString("SERIALIZED".into()));
+            components.push(ZspFrame::BulkString(Some(content_type.into_bytes())));
+            components.push(ZspFrame::BulkString(Some(data)));
         }
     }
 
@@ -71,7 +69,7 @@ fn serialize_pubsub_message<'a>(
 /// Преобразует тип Value в ZspFrame.
 fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
     match value {
-        Value::Str(s) => ZspFrame::BinaryString(Some(s.to_vec())),
+        Value::Str(s) => ZspFrame::BulkString(Some(s.to_vec())),
         Value::Int(i) => ZspFrame::Integer(i),
         Value::Float(f) => ZspFrame::Float(f),
         Value::Bool(b) => ZspFrame::Bool(b),
@@ -80,7 +78,7 @@ fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
         Value::List(list) => {
             let frames = list
                 .iter()
-                .map(|item| ZspFrame::BinaryString(Some(item.to_vec())))
+                .map(|item| ZspFrame::BulkString(Some(item.to_vec())))
                 .collect();
             ZspFrame::Array(frames)
         }
@@ -98,12 +96,12 @@ fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
                     let key = Cow::from(
                         String::from_utf8(k.to_vec()).unwrap_or_else(|_| "<invalid utf8>".into()),
                     );
-                    let val = ZspFrame::BinaryString(Some(v.to_vec()));
+                    let val = ZspFrame::BulkString(Some(v.to_vec()));
                     (key, val)
                 })
                 .collect();
 
-            ZspFrame::Dictionary(dict)
+            ZspFrame::Map(dict)
         }
 
         // ZSP РАСШИРЕНИЕ: ZSet
@@ -127,22 +125,26 @@ fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
                     let bytes = item.to_vec();
                     match String::from_utf8(bytes.clone()) {
                         Ok(s) if !s.contains('\r') && !s.contains('\n') => {
-                            ZspFrame::InlineString(Cow::Owned(s))
+                            ZspFrame::SimpleString(Cow::Owned(s))
                         }
-                        _ => ZspFrame::BinaryString(Some(bytes)),
+                        _ => ZspFrame::BulkString(Some(bytes)),
                     }
                 })
                 .collect();
             ZspFrame::Set(frames)
         }
 
-        Value::Bitmap(bmp) => ZspFrame::BinaryString(Some(bmp.as_bytes().to_vec())),
+        Value::Bitmap(bmp) => ZspFrame::BulkString(Some(bmp.as_bytes().to_vec())),
 
-        Value::HyperLogLog(_) => ZspFrame::InlineString("HLL(NotImplemented)".into()),
+        Value::HyperLogLog(_) => ZspFrame::SimpleString("HLL(NotImplemented)".into()),
 
-        Value::SStream(_) => ZspFrame::InlineString("SStream(NotImplemented)".into()),
+        Value::SStream(_) => ZspFrame::SimpleString("SStream(NotImplemented)".into()),
     }
 }
+
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
@@ -151,16 +153,12 @@ mod tests {
     use super::*;
     use crate::{Dict, Hll, QuickList, Sds, SkipList, SmartHash};
 
-    /// Тест проверяет сериализацию `Response::Ok` в
-    /// `ZspFrame::InlineString("OK")`
     #[test]
     fn test_serialize_ok() {
         let frame = serialize_response(Response::Ok);
-        assert_eq!(frame, ZspFrame::InlineString("OK".into()));
+        assert_eq!(frame, ZspFrame::SimpleString("OK".into()));
     }
 
-    /// Тест проверяет сериализацию `Response::Error("fail")` в
-    /// `ZspFrame::FrameError("fail")`
     #[test]
     fn test_serialize_error() {
         let frame = serialize_response(Response::Error("fail".into()));
@@ -173,17 +171,13 @@ mod tests {
         assert_eq!(frame, ZspFrame::Null);
     }
 
-    /// Тест проверяет сериализацию `Value::Str` в
-    /// `ZspFrame::BinaryString`
     #[test]
     fn test_serialize_str() {
         let value = Value::Str(Sds::from_str("hello"));
         let frame = serialize_response(Response::Value(value));
-        assert_eq!(frame, ZspFrame::BinaryString(Some(b"hello".to_vec())));
+        assert_eq!(frame, ZspFrame::BulkString(Some(b"hello".to_vec())));
     }
 
-    /// Тест проверяет сериализацию `Value::Int` в
-    /// `ZspFrame::Integer`
     #[test]
     fn test_serialize_int() {
         let value = Value::Int(123);
@@ -191,8 +185,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::Integer(123));
     }
 
-    /// Тест проверяет сериализацию `Value::Float` в
-    /// `ZspFrame::Float`
     #[test]
     fn test_serialize_float() {
         let value = Value::Float(2.14);
@@ -207,8 +199,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::Bool(true));
     }
 
-    /// Тест проверяет сериализацию `Value::List` (QuickList) в
-    /// `ZspFrame::Array`
     #[test]
     fn test_serialize_list() {
         let mut list = QuickList::new(4);
@@ -220,8 +210,8 @@ mod tests {
         assert_eq!(
             frame,
             ZspFrame::Array(vec![
-                ZspFrame::BinaryString(Some(b"a".to_vec())),
-                ZspFrame::BinaryString(Some(b"b".to_vec())),
+                ZspFrame::BulkString(Some(b"a".to_vec())),
+                ZspFrame::BulkString(Some(b"b".to_vec())),
             ])
         );
     }
@@ -251,13 +241,13 @@ mod tests {
         let frame = serialize_response(Response::Value(value));
 
         match frame {
-            ZspFrame::Dictionary(dict) => {
+            ZspFrame::Map(dict) => {
                 assert_eq!(
                     dict.get("k1"),
-                    Some(&ZspFrame::BinaryString(Some(b"v1".to_vec())))
+                    Some(&ZspFrame::BulkString(Some(b"v1".to_vec())))
                 );
             }
-            _ => panic!("Expected Dictionary frame"),
+            _ => panic!("Expected Map frame"),
         }
     }
 
@@ -289,7 +279,7 @@ mod tests {
         let value = Value::HyperLogLog(Box::new(hll));
         let frame = serialize_response(Response::Value(value));
 
-        assert_eq!(frame, ZspFrame::InlineString("HLL(NotImplemented)".into()));
+        assert_eq!(frame, ZspFrame::SimpleString("HLL(NotImplemented)".into()));
     }
 
     #[test]
@@ -298,7 +288,7 @@ mod tests {
         let frame = serialize_response(Response::Value(value));
         assert_eq!(
             frame,
-            ZspFrame::InlineString("SStream(NotImplemented)".into())
+            ZspFrame::SimpleString("SStream(NotImplemented)".into())
         );
     }
 
@@ -313,7 +303,7 @@ mod tests {
         match frame {
             ZspFrame::Array(items) => {
                 assert_eq!(items.len(), 3);
-                assert_eq!(items[0], ZspFrame::InlineString("subscribe".into()));
+                assert_eq!(items[0], ZspFrame::SimpleString("subscribe".into()));
                 assert_eq!(items[2], ZspFrame::Integer(1));
             }
             _ => panic!("Expected Array"),
@@ -330,8 +320,8 @@ mod tests {
 
         match frame {
             ZspFrame::Array(items) => {
-                assert_eq!(items[0], ZspFrame::InlineString("message".into()));
-                assert_eq!(items[2], ZspFrame::InlineString("STRING".into()));
+                assert_eq!(items[0], ZspFrame::SimpleString("message".into()));
+                assert_eq!(items[2], ZspFrame::SimpleString("STRING".into()));
             }
             _ => panic!("Expected Array"),
         }

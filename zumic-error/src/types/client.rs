@@ -150,7 +150,7 @@ impl From<io::Error> for ClientError {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -159,8 +159,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверяет статус код, Display и client_message для
-    /// ConnectionFailed.
     #[test]
     fn test_connection_failed() {
         let err = ClientError::ConnectionFailed {
@@ -172,8 +170,6 @@ mod tests {
         assert!(err.client_message().contains("localhost:6379"));
     }
 
-    /// Тест проверяет, что AuthenticationFailed возвращает корректный статус и
-    /// не раскрывает детали в client_message.
     #[test]
     fn test_authentication_failed() {
         let err = ClientError::AuthenticationFailed {
@@ -184,8 +180,6 @@ mod tests {
         assert!(!err.client_message().contains("invalid password"));
     }
 
-    /// Тест проверяет конвертацию io::Error -> ClientError и корректность меток
-    /// metrics_tags (io_kind).
     #[test]
     fn test_io_error_conversion() {
         let io_err = io::Error::new(ErrorKind::BrokenPipe, "broken pipe");
@@ -198,7 +192,6 @@ mod tests {
             .any(|(k, v)| k == &"io_kind" && v.contains("BrokenPipe")));
     }
 
-    /// Тест проверяет Display и статус для ClientError::Protocol.
     #[test]
     fn test_protocol_error() {
         let err = ClientError::Protocol {
@@ -208,7 +201,6 @@ mod tests {
         assert!(err.to_string().contains("malformed header"));
     }
 
-    /// Тест проверяет статус код для таймаутов чтения и записи.
     #[test]
     fn test_timeout_errors() {
         let read_err = ClientError::ReadTimeout;
@@ -218,7 +210,6 @@ mod tests {
         assert_eq!(write_err.status_code(), StatusCode::Timeout);
     }
 
-    /// Тест проверяет, что metrics_tags содержит адрес для ConnectionFailed.
     #[test]
     fn test_connection_failed_metrics_contains_address() {
         let err = ClientError::ConnectionFailed {
@@ -231,7 +222,6 @@ mod tests {
             .any(|(k, v)| *k == "address" && v == "127.0.0.1:6379"));
     }
 
-    /// Тест проверяет metrics_tags и client_message для UnknownCommand.
     #[test]
     fn test_unknown_command_metrics_and_client_message() {
         let err = ClientError::UnknownCommand {
@@ -242,8 +232,6 @@ mod tests {
         assert!(tags.iter().any(|(k, v)| *k == "command" && v == "FOO"));
     }
 
-    /// Тест проверяет Display и From<io::Error> для ClientError::Io (включая
-    /// текст).
     #[test]
     fn test_io_display_and_from_mapping() {
         let io_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
@@ -255,7 +243,6 @@ mod tests {
         assert_eq!(client_err.status_code(), StatusCode::Io);
     }
 
-    /// Тест проверяет as_any() и возможность downcast_ref для ClientError.
     #[test]
     fn test_as_any_downcast_client_error() {
         let err = ClientError::ServerError {
@@ -271,8 +258,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет client_message и статус для EncodingError и
-    /// DecodingError.
     #[test]
     fn test_encoding_and_decoding_client_messages() {
         let enc = ClientError::EncodingError {
@@ -287,8 +272,6 @@ mod tests {
         assert_eq!(dec.status_code(), StatusCode::DeserializationFailed);
     }
 
-    /// Тест проверяет client_message для IncompleteData и время ожидания
-    /// (timeouts).
     #[test]
     fn test_incomplete_and_timeout_client_messages() {
         let inc = ClientError::IncompleteData;

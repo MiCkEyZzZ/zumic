@@ -703,6 +703,10 @@ impl<R: Read> Read for Crc32Read<R> {
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -710,7 +714,6 @@ mod tests {
     use super::*;
     use crate::engine::write_stream;
 
-    /// Тест проверяет, что CollectHandler собирает все записи из дампа в Vec.
     #[test]
     fn test_collect_handler() {
         let items = vec![
@@ -728,8 +731,6 @@ mod tests {
         assert_eq!(handler.items(), &items);
     }
 
-    /// Тест проверяет, что FilterHandler фильтрует записи по предикату и
-    /// возвращает только подходящие ключи.
     #[test]
     fn test_filter_handler() {
         let items = vec![
@@ -750,8 +751,6 @@ mod tests {
         assert!(handler.items()[1].0.starts_with(b"user:"));
     }
 
-    /// Тест проверяет, что CountHandler корректно считает общее число записей и
-    /// вычисляет среднюю длину ключа.
     #[test]
     fn test_count_handler() {
         let items = vec![
@@ -771,8 +770,6 @@ mod tests {
         assert_eq!(handler.avg_key_length(), 2.0);
     }
 
-    /// Тест проверяет, что CallbackHandler вызывает переданную функцию для
-    /// каждой записи.
     #[test]
     fn test_callback_handler() {
         let items = vec![(Sds::from_str("key"), Value::Int(42))];
@@ -794,8 +791,6 @@ mod tests {
         assert_eq!(collected[0].0, Sds::from_str("key"));
     }
 
-    /// Тест проверяет, что parser обновляет статистику: количество записей,
-    /// число ошибок и количество прочитанных байт.
     #[test]
     fn test_parse_stats() {
         let items = vec![
@@ -816,8 +811,6 @@ mod tests {
         assert!(stats.bytes_read > 0);
     }
 
-    /// Тест проверяет те же поля статистики парсера (дублирующий/повторный тест
-    /// для контроля стабильности).
     #[test]
     fn test_parser_stats() {
         let items = vec![
@@ -838,8 +831,6 @@ mod tests {
         assert!(stats.bytes_read > 0);
     }
 
-    /// Тест проверяет, что парсер корректно обрабатывает пустой дамп и не
-    /// возвращает записей.
     #[test]
     fn test_empty_dump() {
         let mut buf = Vec::new();

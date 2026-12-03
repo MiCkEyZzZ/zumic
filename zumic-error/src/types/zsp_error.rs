@@ -449,7 +449,7 @@ impl From<io::Error> for ZspEncodeError {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -458,7 +458,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверяет Display для ZspEncodeError::InvalidData.
     #[test]
     fn test_display_encode_invalid_data() {
         let err = ZspEncodeError::InvalidData {
@@ -467,7 +466,6 @@ mod tests {
         assert_eq!(format!("{}", err), "Invalid data for encoding: bad payload");
     }
 
-    /// Тест проверяет Display для ZspEncodeError::SizeLimit.
     #[test]
     fn test_display_encode_size_limit() {
         let err = ZspEncodeError::SizeLimit {
@@ -478,8 +476,6 @@ mod tests {
         assert_eq!(format!("{}", err), "Size limit exceeded for blob: 10 > 5");
     }
 
-    /// Тест проверяет конвертацию ZspSerializationError -> ZspEncodeError,
-    /// Display и метки metrics_tags.
     #[test]
     fn test_serialization_error_conversion_and_metrics() {
         let inner = ZspSerializationError::JsonError {
@@ -499,8 +495,6 @@ mod tests {
             .any(|(k, v)| *k == "serialization_kind" && v == "json"));
     }
 
-    /// Тест проверяет From<io::Error> для ZspEncodeError и что Error::source
-    /// возвращает оригинальную ошибку.
     #[test]
     fn test_from_from_io_error_and_source() {
         let io_err = io::Error::new(io::ErrorKind::Other, "disk failure");
@@ -513,7 +507,6 @@ mod tests {
         assert_eq!(src.to_string(), "disk failure");
     }
 
-    /// Тест проверяет Display и статус код для ZspDecodeError::Corruption.
     #[test]
     fn test_decode_corruption_display_and_status() {
         let d = ZspDecodeError::Corruption {
@@ -528,8 +521,6 @@ mod tests {
         assert_eq!(d.status_code(), StatusCode::CorruptedData);
     }
 
-    /// Тест проверяет metrics_tags для ZspDecodeError::SizeLimit (проверка
-    /// data_type).
     #[test]
     fn test_decode_size_limit_metrics() {
         let d = ZspDecodeError::SizeLimit {
@@ -543,8 +534,6 @@ mod tests {
             .any(|(k, v)| *k == "data_type" && v == "payload"));
     }
 
-    /// Тест проверяет client_message, status_code и metrics_tags для
-    /// ZspParserError::MSetWrongArgCount.
     #[test]
     fn test_parser_mset_wrong_argcount_metrics_and_client_message() {
         let p = ZspParserError::MSetWrongArgCount;
@@ -558,7 +547,6 @@ mod tests {
         assert!(tags.iter().any(|(k, v)| *k == "command" && v == "MSET"));
     }
 
-    /// Тест проверяет as_any() и возможность downcast_ref для ZspEncodeError.
     #[test]
     fn test_as_any_downcast_encode() {
         let err = ZspEncodeError::InvalidState {
@@ -568,7 +556,6 @@ mod tests {
         assert!(any_ref.downcast_ref::<ZspEncodeError>().is_some());
     }
 
-    /// Тест проверяет as_any() и возможность downcast_ref для ZspDecodeError.
     #[test]
     fn test_as_any_downcast_decode() {
         let err = ZspDecodeError::InvalidInteger {
@@ -578,7 +565,6 @@ mod tests {
         assert!(any_ref.downcast_ref::<ZspDecodeError>().is_some());
     }
 
-    /// Тест проверяет as_any() и возможность downcast_ref для ZspParserError.
     #[test]
     fn test_as_any_downcast_parser() {
         let err = ZspParserError::UnknownCommand {
@@ -588,8 +574,6 @@ mod tests {
         assert!(any_ref.downcast_ref::<ZspParserError>().is_some());
     }
 
-    /// Тест проверяет From<ZspSerializationError> -> ZspEncodeError, Display и
-    /// serialization_kind в metrics_tags.
     #[test]
     fn test_from_zsp_serialization_error_conversion() {
         let inner = ZspSerializationError::ConversionError {

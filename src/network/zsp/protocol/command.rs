@@ -17,6 +17,20 @@ pub enum Command {
     Del {
         key: String,
     },
+    Incr {
+        key: String,
+    },
+    IncrBy {
+        key: String,
+        value: i64,
+    },
+    Decr {
+        key: String,
+    },
+    DecrBy {
+        key: String,
+        value: i64,
+    },
     MSet {
         entries: Vec<(String, Value)>,
     },
@@ -73,6 +87,10 @@ impl Command {
             Command::Set { .. } => "set",
             Command::Get { .. } => "get",
             Command::Del { .. } => "del",
+            Command::Incr { .. } => "incr",
+            Command::IncrBy { .. } => "incrby",
+            Command::Decr { .. } => "decr",
+            Command::DecrBy { .. } => "decrby",
             Command::MSet { .. } => "mset",
             Command::MGet { .. } => "mget",
             Command::SetNx { .. } => "setnx",

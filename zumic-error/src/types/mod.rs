@@ -10,8 +10,6 @@ pub mod storage;
 pub mod zdb_error;
 pub mod zsp_error;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use auth::*;
 pub use client::*;
 pub use cluster::*;
@@ -105,7 +103,7 @@ impl From<std::string::FromUtf8Error> for crate::StackError {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -128,8 +126,6 @@ mod tests {
         assert_eq!(stack.status_code(), StatusCode::NotFound);
     }
 
-    /// Тест проверяет базовое поведение GenericError: статус код и вывод в
-    /// строку.
     #[test]
     fn test_generic_error_basic() {
         let err = GenericError::new(StatusCode::InvalidArgs, "test message");
@@ -137,8 +133,6 @@ mod tests {
         assert_eq!(err.to_string(), "test message");
     }
 
-    /// Тест проверяет, что GenericError реализует std::error::Error
-    /// (компиляционно).
     #[test]
     fn test_generic_error_impls_error() {
         let err = GenericError::new(StatusCode::InvalidArgs, "ok");
@@ -146,8 +140,6 @@ mod tests {
         // Если собирается — значит impl std::error::Error присутствует.
     }
 
-    /// Тест проверяет, что as_any() позволяет сделать downcast_ref к
-    /// GenericError.
     #[test]
     fn test_generic_error_as_any_downcast() {
         let err = GenericError::new(StatusCode::NotFound, "not found");
@@ -159,8 +151,6 @@ mod tests {
         assert_eq!(down.to_string(), "not found");
     }
 
-    /// Тест проверяет маппинг std::io::ErrorKind -> StatusCode в
-    /// From<std::io::Error> for StackError.
     #[test]
     fn test_io_error_kind_mapping() {
         let cases = vec![
@@ -197,8 +187,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет конвертацию std::str::Utf8Error -> StackError и
-    /// корректность кода/сообщения.
     #[test]
     fn test_from_utf8_error_conversion() {
         // формируем байты в рантайме, чтобы не вызывать lint о "invalid literal"
@@ -209,8 +197,6 @@ mod tests {
         assert!(stack.to_string().contains("UTF-8 decoding failed"));
     }
 
-    /// Тест проверяет конвертацию std::string::FromUtf8Error -> StackError и
-    /// корректность кода/сообщения.
     #[test]
     fn test_from_fromutf8error_conversion() {
         let err = String::from_utf8(vec![0xff]).unwrap_err();

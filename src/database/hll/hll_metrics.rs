@@ -34,10 +34,6 @@ pub struct HllMetricsSnapshot {
     pub total_memory_bytes: usize,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl HllMetrics {
     pub fn new() -> Self {
         Self {
@@ -78,7 +74,7 @@ impl HllMetrics {
         // не допуская underflow при значении 0.
         self.inner
             .sparse_count
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 Some(v.saturating_sub(1))
             })
             .ok();
@@ -132,7 +128,7 @@ impl HllMetrics {
     ) {
         self.inner
             .total_memory_bytes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 if delta >= 0 {
                     Some(v.saturating_add(delta as usize))
                 } else {
@@ -206,10 +202,6 @@ impl HllMetricsSnapshot {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для HllMetrics
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for HllMetrics {
     fn default() -> Self {
         Self::new()
@@ -217,7 +209,7 @@ impl Default for HllMetrics {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]

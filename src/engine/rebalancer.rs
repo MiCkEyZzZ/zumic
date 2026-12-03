@@ -57,10 +57,6 @@ pub struct RebalanceEvent {
     pub load_after: HashMap<ShardId, f64>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl AdvancedRebalancer {
     /// Создает новый `AdvancedRebalancer` с указанным SlotManager и
     /// конфигурацией.
@@ -275,10 +271,6 @@ impl AdvancedRebalancer {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для RebalancerConfig
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for RebalancerConfig {
     fn default() -> Self {
         Self {
@@ -290,10 +282,6 @@ impl Default for RebalancerConfig {
         }
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Внутренние методы и функции
-////////////////////////////////////////////////////////////////////////////////
 
 /// Вычисляет дисперсию нагрузки по всем шардом.
 /// Используется для оценки эффективности ребаланса.
@@ -309,7 +297,7 @@ fn calculate_load_variance(load_distribution: &HashMap<ShardId, f64>) -> f64 {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -322,8 +310,6 @@ mod tests {
         Arc::new(SlotManager::new(shard_count))
     }
 
-    /// Тест проверяет на отсутствие необходимости ребаланса при нулевой
-    /// нагрузке
     #[test]
     fn test_rebalance_no_load() {
         let slot_manager = setup_slot_manager(4);
@@ -337,8 +323,6 @@ mod tests {
             .is_empty());
     }
 
-    /// Тест проверяет на корректное планирование и выполнение миграций при
-    /// перегрузке одного шарда
     #[test]
     fn test_rebalance_with_overloaded_shard() {
         let slot_manager = setup_slot_manager(4);
@@ -378,8 +362,6 @@ mod tests {
         assert!(!load_after.is_empty());
     }
 
-    /// Тест проверяет на выполнение миграции горячего ключа на наименее
-    /// загруженный шард
     #[test]
     fn test_hot_key_trigger_rebalance() {
         let slot_manager = setup_slot_manager(4);
@@ -411,7 +393,6 @@ mod tests {
         assert_eq!(event.migrations_planned, event.migrations_completed);
     }
 
-    /// Тест проверяет на блокировку повторного ребаланса в течение cooldown
     #[test]
     fn test_cooldown_prevents_rebalance() {
         let slot_manager = setup_slot_manager(4);
@@ -434,7 +415,6 @@ mod tests {
         assert_eq!(rebalancer.evaluate_rebalancing_need(), None);
     }
 
-    /// Тест проверяет на выполнение ребаланса по триггеру LoadImbalance
     #[test]
     fn test_load_imbalance_trigger() {
         let slot_manager = setup_slot_manager(4);
@@ -464,7 +444,6 @@ mod tests {
         assert_eq!(event.migrations_planned, event.migrations_completed);
     }
 
-    /// Тест проверяет на корректную обработку пустого распределения нагрузки
     #[test]
     fn test_empty_load_distribution_returns_none() {
         let slot_manager = setup_slot_manager(4);
@@ -473,7 +452,6 @@ mod tests {
         assert_eq!(rebalancer.evaluate_rebalancing_need(), None);
     }
 
-    /// Тест проверяет на соблюдение ограничения batch size при миграциях
     #[test]
     fn test_migration_batch_limit() {
         let slot_manager = setup_slot_manager(4);
@@ -497,7 +475,6 @@ mod tests {
         assert!(event.migrations_planned <= 5);
     }
 
-    /// Тест проверяет на отсутствие миграций при равномерной нагрузке
     #[test]
     fn test_uniform_load_no_migration() {
         let slot_manager = setup_slot_manager(4);
@@ -523,8 +500,6 @@ mod tests {
         assert_eq!(event.migrations_planned, 0);
     }
 
-    /// Тест проверяет на отсутствие миграции горячего ключа, если он уже на
-    /// наименее загруженном шарде
     #[test]
     fn test_hot_key_already_on_least_loaded_shard() {
         let slot_manager = setup_slot_manager(4);
@@ -554,8 +529,6 @@ mod tests {
         assert_eq!(event.migrations_planned, 0);
     }
 
-    /// Тест проверяет на отсутствие миграций при триггерах добавления или
-    /// удаления шарда
     #[test]
     fn test_shard_addition_removal_triggers_no_migration() {
         let slot_manager = setup_slot_manager(4);

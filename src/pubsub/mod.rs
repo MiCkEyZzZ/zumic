@@ -22,8 +22,6 @@ pub mod message;
 pub mod subscriber;
 pub mod zsp_integration;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use broker::*;
 pub(crate) use intern::intern_channel;
 pub use message::*;

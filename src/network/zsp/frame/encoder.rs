@@ -1,13 +1,5 @@
-//! Энкодер ZSP (Zumic Serialization Protocol).
-//!
-//! Этот модуль предоставляет функциональность для кодирования
-//! различных типов данных в формат ZSP (Zumic Serialization
-//! Protocol), включая строки, числа, массивы, бинарные строки,
-//! словари и ZSet. Также реализована валидация строк и глубины
-//! вложенности массивов для предотвращения ошибок сериализации.
-
 use super::{
-    decoder::{MAX_ARRAY_DEPTH, MAX_BINARY_LENGTH},
+    decoder::{MAX_ARRAY_DEPTH, MAX_BULK_LENGTH},
     zsp_types::ZspFrame,
 };
 use crate::ZspEncodeError;
@@ -35,7 +27,7 @@ impl ZspEncoder {
 
         match frame {
             // ZSP: Simple String - +OK\r\n
-            ZspFrame::InlineString(s) => {
+            ZspFrame::SimpleString(s) => {
                 Self::validate_simple_string(s)?;
                 Ok(format!("+{s}\r\n").into_bytes())
             }
@@ -67,14 +59,11 @@ impl ZspEncoder {
                     Ok(b"#f\r\n".to_vec())
                 }
             }
-            // ZSP: Binary String - $5\r\nhello\r\n
-            ZspFrame::BinaryString(Some(b)) => {
-                if b.len() > MAX_BINARY_LENGTH {
-                    let err_msg = format!(
-                        "Binary string too long ({} > {})",
-                        b.len(),
-                        MAX_BINARY_LENGTH
-                    );
+            // ZSP: Bulk String - $5\r\nhello\r\n
+            ZspFrame::BulkString(Some(b)) => {
+                if b.len() > MAX_BULK_LENGTH {
+                    let err_msg =
+                        format!("Bulk string too long ({} > {})", b.len(), MAX_BULK_LENGTH);
                     return Err(ZspEncodeError::InvalidData(err_msg));
                 }
 
@@ -83,8 +72,8 @@ impl ZspEncoder {
                 out.extend(b"\r\n");
                 Ok(out)
             }
-            // ZSP: Null Binary String - $-1\r\n или ZSP Null: _\r\n
-            ZspFrame::BinaryString(None) => Ok(b"$-1\r\n".to_vec()),
+            // ZSP: Null Bulk String - $-1\r\n или ZSP Null: _\r\n
+            ZspFrame::BulkString(None) => Ok(b"$-1\r\n".to_vec()),
             // ZSP: Array - *2\r\n+hello\r\n:123\r\n
             ZspFrame::Array(ref elements) if elements.is_empty() => Ok(b"*0\r\n".to_vec()),
             ZspFrame::Array(ref elements) => {
@@ -96,7 +85,7 @@ impl ZspEncoder {
             }
             // ZSP: Map (Dictionary) - %2\r\n+key1\r\n+val1\r\n+key2\r\n+val2\r\n
             // ИСПРАВЛЕНО: пустой словарь %0\r\n, ключи как BulkString
-            ZspFrame::Dictionary(ref items) => {
+            ZspFrame::Map(ref items) => {
                 if items.is_empty() {
                     // Если словарь пустой, возвращаем пустой Map это %0\r\n
                     return Ok(b"%0\r\n".to_vec());
@@ -177,6 +166,10 @@ impl Default for ZspEncoder {
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -188,7 +181,7 @@ mod tests {
 
     #[test]
     fn test_simple_string() {
-        let frame = ZspFrame::InlineString("OK".into());
+        let frame = ZspFrame::SimpleString("OK".into());
         let encoded = ZspEncoder::encode(&frame).unwrap();
         assert_eq!(encoded, b"+OK\r\n");
     }
@@ -235,14 +228,14 @@ mod tests {
 
     #[test]
     fn test_binary_string() {
-        let frame = ZspFrame::BinaryString(Some(b"hello".to_vec()));
+        let frame = ZspFrame::BulkString(Some(b"hello".to_vec()));
         let encoded = ZspEncoder::encode(&frame).unwrap();
         assert_eq!(encoded, b"$5\r\nhello\r\n");
     }
 
     #[test]
     fn test_null_binary_string() {
-        let frame = ZspFrame::BinaryString(None);
+        let frame = ZspFrame::BulkString(None);
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"$-1\r\n");
     }
 
@@ -261,7 +254,7 @@ mod tests {
     #[test]
     fn test_array() {
         let frame = ZspFrame::Array(vec![
-            ZspFrame::InlineString("test".into()),
+            ZspFrame::SimpleString("test".into()),
             ZspFrame::Integer(42),
         ]);
         let encoded = ZspEncoder::encode(&frame).unwrap();
@@ -280,7 +273,7 @@ mod tests {
 
     #[test]
     fn test_empty_map() {
-        let frame = ZspFrame::Dictionary(HashMap::new());
+        let frame = ZspFrame::Map(HashMap::new());
         let encoded = ZspEncoder::encode(&frame).unwrap();
         assert_eq!(encoded, b"%0\r\n");
     }
@@ -288,8 +281,8 @@ mod tests {
     #[test]
     fn test_map_with_binary_string_keys() {
         let mut items = HashMap::new();
-        items.insert("key1".into(), ZspFrame::InlineString("value1".into()));
-        let frame = ZspFrame::Dictionary(items);
+        items.insert("key1".into(), ZspFrame::SimpleString("value1".into()));
+        let frame = ZspFrame::Map(items);
 
         let encoded = ZspEncoder::encode(&frame).unwrap();
         // Ключи теперь BinaryString
@@ -305,8 +298,8 @@ mod tests {
     #[test]
     fn test_set() {
         let mut members = HashSet::new();
-        members.insert(ZspFrame::InlineString("member1".into()));
-        members.insert(ZspFrame::InlineString("member2".into()));
+        members.insert(ZspFrame::SimpleString("member1".into()));
+        members.insert(ZspFrame::SimpleString("member2".into()));
         let frame = ZspFrame::Set(members);
 
         let encoded = ZspEncoder::encode(&frame).unwrap();
@@ -317,9 +310,9 @@ mod tests {
     #[test]
     fn test_push() {
         let frame = ZspFrame::Push(vec![
-            ZspFrame::InlineString("message".into()),
-            ZspFrame::InlineString("channel".into()),
-            ZspFrame::BinaryString(Some(b"payload".to_vec())),
+            ZspFrame::SimpleString("message".into()),
+            ZspFrame::SimpleString("channel".into()),
+            ZspFrame::BulkString(Some(b"payload".to_vec())),
         ]);
 
         let encoded = ZspEncoder::encode(&frame).unwrap();
@@ -347,7 +340,7 @@ mod tests {
 
     #[test]
     fn test_invalid_simple_string() {
-        let frame = ZspFrame::InlineString("bad\r\nstring".into());
+        let frame = ZspFrame::SimpleString("bad\r\nstring".into());
         let result = ZspEncoder::encode(&frame);
         assert!(result.is_err());
     }

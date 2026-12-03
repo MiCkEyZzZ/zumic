@@ -67,10 +67,6 @@ pub struct RecoveryMetrics {
     pub recovery_duration_ns: u64,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl RecoveryManager {
     /// Создаёт новый менеджер восстановления.
     pub fn new(
@@ -336,10 +332,6 @@ impl RecoveryStats {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для RecoveryManager
-////////////////////////////////////////////////////////////////////////////////
-
 impl Drop for RecoveryManager {
     fn drop(&mut self) {
         let _ = self.shutdown();
@@ -347,7 +339,7 @@ impl Drop for RecoveryManager {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -371,8 +363,6 @@ mod tests {
         Arc::new(ShardedIndex::new(cfg))
     }
 
-    /// Тест проверяет, что при восстановлении из пустого AOF файл не приводит к
-    /// ошибкам и не загружает ключи
     #[test]
     fn test_recover_from_aof_only_empty_file() {
         let dir = tempdir().unwrap();
@@ -388,8 +378,6 @@ mod tests {
         assert_eq!(stats.operations_replayed, 0);
     }
 
-    /// Тест проверяет, что восстановление из AOF с операциями корректно
-    /// воспроизводит set и del
     #[test]
     fn test_recover_from_aof_only_with_ops() {
         let dir = tempdir().unwrap();
@@ -414,8 +402,6 @@ mod tests {
         assert!(stats.keys_deleted >= 1);
     }
 
-    /// Тест проверяет, что метрики восстановления корректно обновляются после
-    /// replay AOF
     #[test]
     fn test_recovery_metrics_updates() {
         let dir = tempdir().unwrap();
@@ -440,8 +426,6 @@ mod tests {
         assert!(metrics.recovery_duration_ns > 0);
     }
 
-    /// Тест проверяет, что вызов trigger_compaction без инициализации
-    /// RecoveryManager возвращает ошибку
     #[test]
     fn test_trigger_compaction_without_init() {
         let dir = tempdir().unwrap();
@@ -452,8 +436,6 @@ mod tests {
         assert!(matches!(res, Err(StoreError::InvalidOperation(_))));
     }
 
-    /// Тест проверяет, что вызов create_snapshot без инициализации
-    /// RecoveryManager возвращает ошибку
     #[test]
     fn test_create_snapshot_without_init() {
         let dir = tempdir().unwrap();
@@ -464,8 +446,6 @@ mod tests {
         assert!(matches!(res, Err(StoreError::InvalidOperation(_))));
     }
 
-    /// Тест проверяет, что метод recovery_rate_keys_per_sec правильно
-    /// рассчитывает скорость восстановления
     #[test]
     fn test_recovery_rate_keys_per_sec() {
         let stats = RecoveryStats {

@@ -1,15 +1,3 @@
-//! Декодер ZSP (Zumic Serialization Protocol).
-//!
-//! Эта структура отвечает за процесс декодирования фреймов
-//! протокола ZSP из потока данных. Она отслеживает текущее
-//! состояние декодирования и может восстанавливать его для
-//! продолжения декодирования фреймов.
-//!
-//! Протокол ZSP использует разные типы фреймов, такие как
-//! строки, ошибки, целые числа, бинарные строки, массивы и
-//! словари. Каждый тип фрейма имеет свои особенности в
-//! декодировании, которые обрабатываются в отдельных методах.
-
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -28,11 +16,11 @@ use crate::ZspDecodeError;
 /// это значение, произойдет ошибка декодирования.
 pub const MAX_LINE_LENGTH: usize = 1024 * 1024;
 
-/// Максимальный размер BinaryString (512 МБ).
+/// Максимальный размер BulkString (512 МБ).
 /// Эта константа ограничивает размер бинарных строк в
 /// протоколе ZSP. Если длина бинарной строки превышает
 /// это значение, декодирование завершится ошибкой.
-pub const MAX_BINARY_LENGTH: usize = 512 * 1024 * 1024;
+pub const MAX_BULK_LENGTH: usize = 512 * 1024 * 1024;
 
 /// Максимальная вложенность массивов (32 уровня).
 /// Эта константа ограничивает глубину вложенности массивов
@@ -208,7 +196,7 @@ impl<'a> ZspDecoder<'a> {
             b':' => self.parse_integer(slice),
             b',' => self.parse_float(slice),
             b'#' => self.parse_bool(slice),
-            b'$' => self.parse_binary_string(slice),
+            b'$' => self.parse_bulk_string(slice),
             b'_' => self.parse_null(slice),
             b'*' => self.parse_array(slice, 0),
             b'%' => self.parse_dictionary(slice),
@@ -226,7 +214,7 @@ impl<'a> ZspDecoder<'a> {
         slice: &mut &'a [u8],
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         let line = self.read_line(slice)?;
-        Ok(Some(ZspFrame::InlineString(Cow::Borrowed(line))))
+        Ok(Some(ZspFrame::SimpleString(Cow::Borrowed(line))))
     }
 
     fn parse_error(
@@ -302,21 +290,21 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Null))
     }
 
-    fn parse_binary_string(
+    fn parse_bulk_string(
         &mut self,
         slice: &mut &'a [u8],
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         let len = self
             .read_line(slice)?
             .parse::<isize>()
-            .map_err(|_| ZspDecodeError::InvalidData("Invalid binary".to_string()))?;
+            .map_err(|_| ZspDecodeError::InvalidData("Invalid bulk".to_string()))?;
 
         match len {
-            -1 => Ok(Some(ZspFrame::BinaryString(None))),
+            -1 => Ok(Some(ZspFrame::BulkString(None))),
             len if len >= 0 => {
                 let len = len as usize;
-                if len > MAX_BINARY_LENGTH {
-                    let err_msg = format!("Binary string too long ({len} > {MAX_BINARY_LENGTH})");
+                if len > MAX_BULK_LENGTH {
+                    let err_msg = format!("Bulk string too long ({len} > {MAX_BULK_LENGTH})");
                     return Err(ZspDecodeError::InvalidData(err_msg));
                 }
 
@@ -327,7 +315,7 @@ impl<'a> ZspDecoder<'a> {
 
                 if data.len() == len {
                     self.expect_crlf(slice)?;
-                    Ok(Some(ZspFrame::BinaryString(Some(data))))
+                    Ok(Some(ZspFrame::BulkString(Some(data))))
                 } else {
                     self.state = ZspDecodeState::PartialBinaryString { len, data };
                     Ok(None)
@@ -358,7 +346,7 @@ impl<'a> ZspDecoder<'a> {
 
         if data.len() == len {
             self.expect_crlf(slice)?;
-            Ok(Some(ZspFrame::BinaryString(Some(std::mem::take(data)))))
+            Ok(Some(ZspFrame::BulkString(Some(std::mem::take(data)))))
         } else {
             Ok(None)
         }
@@ -438,10 +426,10 @@ impl<'a> ZspDecoder<'a> {
         let len_str = self.read_line(slice)?;
         let len = len_str
             .parse::<isize>()
-            .map_err(|_| ZspDecodeError::InvalidData("Invalid dictionary length".to_string()))?;
+            .map_err(|_| ZspDecodeError::InvalidData("Invalid map length".to_string()))?;
 
         match len {
-            0 => Ok(Some(ZspFrame::Dictionary(HashMap::new()))),
+            0 => Ok(Some(ZspFrame::Map(HashMap::new()))),
             len if len > 0 => {
                 let len = len as usize;
                 let mut items = HashMap::with_capacity(len);
@@ -467,7 +455,7 @@ impl<'a> ZspDecoder<'a> {
                 }
             }
             _ => Err(ZspDecodeError::InvalidData(
-                "Negative dictionary length".to_string(),
+                "Negative map length".to_string(),
             )),
         }
     }
@@ -485,11 +473,12 @@ impl<'a> ZspDecoder<'a> {
                 match self.decode(slice)? {
                     Some(frame) => {
                         let key = match frame {
-                            ZspFrame::BinaryString(Some(bytes)) => String::from_utf8(bytes)
-                                .map_err(|_| {
+                            ZspFrame::BulkString(Some(bytes)) => {
+                                String::from_utf8(bytes).map_err(|_| {
                                     ZspDecodeError::InvalidData("Key not UTF-8".to_string())
-                                })?,
-                            ZspFrame::InlineString(s) => s.into_owned(),
+                                })?
+                            }
+                            ZspFrame::SimpleString(s) => s.into_owned(),
                             _ => {
                                 return Err(ZspDecodeError::InvalidData(
                                     "Expected string key".to_string(),
@@ -512,7 +501,7 @@ impl<'a> ZspDecoder<'a> {
                 }
             }
         }
-        Ok(Some(ZspFrame::Dictionary(std::mem::take(items))))
+        Ok(Some(ZspFrame::Map(std::mem::take(items))))
     }
 
     /// ZSP: Set - ~3\r\n+member1\r\n+member2\r\n+member3\r\n
@@ -679,13 +668,14 @@ impl<'a> ZspDecoder<'a> {
                 match self.decode(slice)? {
                     Some(frame) => {
                         let member = match frame {
-                            ZspFrame::InlineString(cow) => cow.into_owned(),
-                            ZspFrame::BinaryString(Some(bytes)) => String::from_utf8(bytes)
-                                .map_err(|_| {
+                            ZspFrame::SimpleString(cow) => cow.into_owned(),
+                            ZspFrame::BulkString(Some(bytes)) => {
+                                String::from_utf8(bytes).map_err(|_| {
                                     ZspDecodeError::InvalidData(
                                         "Invalid UTF-8 in zset member".to_string(),
                                     )
-                                })?,
+                                })?
+                            }
                             _ => {
                                 return Err(ZspDecodeError::InvalidData(
                                     "Expected string for zset member".to_string(),
@@ -751,6 +741,10 @@ impl Default for ZspDecoder<'_> {
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::f64::consts::PI;
@@ -758,30 +752,24 @@ mod tests {
     use super::*;
     use crate::network::zsp::frame::encoder::ZspEncoder;
 
-    /// Тест проверяет декодирование простой inline-строки с
-    /// префиксом '+'.
     #[test]
     fn test_simple_string() {
         let mut decoder = ZspDecoder::new();
         let data = b"+OK\r\n".to_vec();
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
-        assert_eq!(frame, ZspFrame::InlineString("OK".into()));
+        assert_eq!(frame, ZspFrame::SimpleString("OK".into()));
     }
 
-    /// Тест проверяет декодирование бинарной строки, начинающей
-    /// ся с '$'.
     #[test]
     fn test_binary_string() {
         let mut decoder = ZspDecoder::new();
         let data = b"$5\r\nhello\r\n".to_vec();
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
-        assert_eq!(frame, ZspFrame::BinaryString(Some(b"hello".to_vec())));
+        assert_eq!(frame, ZspFrame::BulkString(Some(b"hello".to_vec())));
     }
 
-    /// Тест проверяет декодирование бинарной строки в два этапа
-    /// (partial).
     #[test]
     fn test_partial_binary_string() {
         let mut decoder = ZspDecoder::new();
@@ -796,20 +784,18 @@ mod tests {
         let data2 = b"lo\r\n".to_vec();
         let mut slice = data2.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
-        assert_eq!(frame, ZspFrame::BinaryString(Some(b"hello".to_vec())));
+        assert_eq!(frame, ZspFrame::BulkString(Some(b"hello".to_vec())));
     }
 
-    /// Тест проверяет декодирование пустого словаря.
     #[test]
     fn test_empty_dictionary() {
         let mut decoder = ZspDecoder::new();
         let data = b"%0\r\n".to_vec();
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
-        assert_eq!(frame, ZspFrame::Dictionary(HashMap::new()));
+        assert_eq!(frame, ZspFrame::Map(HashMap::new()));
     }
 
-    /// Тест проверяет декодирование словаря с одним элементом.
     #[test]
     fn test_single_item_dictionary() {
         let mut decoder = ZspDecoder::new();
@@ -820,14 +806,12 @@ mod tests {
         let mut expected_dict = HashMap::new();
         expected_dict.insert(
             "key".into(),
-            ZspFrame::InlineString("value".to_string().into()),
+            ZspFrame::SimpleString("value".to_string().into()),
         );
 
-        assert_eq!(frame, ZspFrame::Dictionary(expected_dict));
+        assert_eq!(frame, ZspFrame::Map(expected_dict));
     }
 
-    /// Тест проверяет декодирование словаря с несколькими
-    /// элементами.
     #[test]
     fn test_multiple_items_dictionary() {
         use std::collections::HashMap;
@@ -835,13 +819,13 @@ mod tests {
         let mut items = HashMap::new();
         items.insert(
             "key1".into(),
-            ZspFrame::InlineString("value1".to_string().into()),
+            ZspFrame::SimpleString("value1".to_string().into()),
         );
         items.insert(
             "key2".into(),
-            ZspFrame::InlineString("value2".to_string().into()),
+            ZspFrame::SimpleString("value2".to_string().into()),
         );
-        let original = ZspFrame::Dictionary(items);
+        let original = ZspFrame::Map(items);
         let encoded = ZspEncoder::encode(&original).unwrap();
 
         // Вместо прямого сравнения байтов, декодируем их обратно:
@@ -852,8 +836,6 @@ mod tests {
         assert_eq!(original, decoded);
     }
 
-    /// Тест проверяет, что возникает ошибка при неверном ключе
-    /// словаря.
     #[test]
     fn test_invalid_dictionary_key() {
         let mut decoder = ZspDecoder::new();
@@ -863,8 +845,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// Тест проверяет поведение декодера при неполных данных
-    /// словаря.
     #[test]
     fn test_incomplete_dictionary() {
         let mut decoder = ZspDecoder::new();
@@ -874,8 +854,6 @@ mod tests {
         assert!(matches!(result, Ok(None))); // Ожидаем Ok(None)
     }
 
-    /// Тест проверяет декодирование положительного числа с
-    /// плавающей точкой.
     #[test]
     fn test_parse_float_valid_positive() {
         let mut decoder = ZspDecoder::new();
@@ -884,8 +862,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::Float(PI));
     }
 
-    /// Тест проверяет декодирование корректного отрицательного
-    /// числа с плавающей точкой.
     #[test]
     fn test_parse_float_valid_negative() {
         let mut decoder = ZspDecoder::new();
@@ -894,8 +870,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::Float(-0.5));
     }
 
-    /// Тест проверяет, что при некорректном значении возникает
-    /// ошибка.
     #[test]
     fn test_parse_float_integer_style() {
         let mut decoder = ZspDecoder::new();
@@ -903,8 +877,6 @@ mod tests {
         assert!(decoder.decode(&mut slice).is_err());
     }
 
-    /// Тест проверяет декодирование Null-ZSet с длиной -1 как
-    /// пустой вектор.
     #[test]
     fn test_parse_zset_null() {
         let mut decoder = ZspDecoder::new();
@@ -913,7 +885,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::ZSet(Vec::new()));
     }
 
-    /// Тест проверяет декодирование пустого ZSet с длиной 0.
     #[test]
     fn test_parse_zset_empty() {
         let mut decoder = ZspDecoder::new();
@@ -922,7 +893,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::ZSet(Vec::new()));
     }
 
-    /// Тест проверяет декодирование ZSet с одним элементом.
     #[test]
     fn test_parse_zset_single() {
         let mut decoder = ZspDecoder::new();
@@ -932,7 +902,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::ZSet(vec![("foo".to_string(), 2.5)]));
     }
 
-    /// Тест проверяет декодирование ZSet с несколькими элементами.
     #[test]
     fn test_parse_zset_multiple() {
         let mut decoder = ZspDecoder::new();
@@ -945,8 +914,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что при некорректной длине ZSet возникает
-    /// ошибка.
     #[test]
     fn test_parse_zset_invalid_length() {
         let mut decoder = ZspDecoder::new();
@@ -954,7 +921,6 @@ mod tests {
         assert!(decoder.decode(&mut slice).is_err());
     }
 
-    /// Тест проверяет ошибку при неверном типе member в ZSet.
     #[test]
     fn test_parse_zset_invalid_member_type() {
         let mut decoder = ZspDecoder::new();
@@ -962,7 +928,6 @@ mod tests {
         assert!(decoder.decode(&mut slice).is_err());
     }
 
-    /// Тест проверяет ошибку при неверном типе score в ZSet.
     #[test]
     fn test_parse_zset_invalid_score_type() {
         let mut decoder = ZspDecoder::new();
@@ -970,8 +935,6 @@ mod tests {
         assert!(decoder.decode(&mut slice).is_err());
     }
 
-    /// Тест проверяет частичное декодирование ZSet с последующим
-    /// полным.
     #[test]
     fn test_parse_zset_partial() {
         let mut decoder = ZspDecoder::new();
@@ -988,10 +951,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет корректный разбор (декодирование) булевого
-    /// значения `true` из байтового потока.
-    /// Проверяет, что строка "#t\r\n" декодируется в
-    /// `ZspFrame::Bool(true)`.
     #[test]
     fn test_parse_bool_true() {
         let mut dec = ZspDecoder::new();
@@ -1000,10 +959,6 @@ mod tests {
         assert_eq!(frame, ZspFrame::Bool(true));
     }
 
-    /// Тест проверяет корректный разбор (декодирование) булевого
-    /// значения `false` из байтового потока.
-    /// Проверяет, что строка "#f\r\n" декодируется в
-    /// `ZspFrame::Bool(false)`.
     #[test]
     fn test_parse_bool_false() {
         let mut dec = ZspDecoder::new();
@@ -1027,7 +982,7 @@ mod tests {
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
 
-        if let ZspFrame::Dictionary(dict) = frame {
+        if let ZspFrame::Map(dict) = frame {
             assert_eq!(dict.len(), 1);
             assert!(dict.contains_key("key1"));
         } else {

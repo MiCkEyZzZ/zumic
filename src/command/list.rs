@@ -241,7 +241,7 @@ impl CommandExecute for LRemCommand {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -254,8 +254,6 @@ mod tests {
         StorageEngine::Memory(InMemoryStore::new())
     }
 
-    /// Тест, что LPushCommand правильно добавляет элемент в начало списка,
-    /// обновляет длину списка, а LPopCommand удаляет правильный элемент.
     #[test]
     fn test_lpush_and_llen_and_lpop() {
         let mut store = create_store();
@@ -286,8 +284,6 @@ mod tests {
         );
     }
 
-    /// Тест, что RPushCommand правильно добавляет элементы в конец списка,
-    /// а RPopCommand правильно удаляет последний элемент.
     #[test]
     fn test_rpush_and_rpop() {
         let mut store = create_store();
@@ -314,8 +310,6 @@ mod tests {
         );
     }
 
-    /// Тест, что LRangeCommand корректно извлекает элементы при использовании
-    /// как положительных, так и отрицательных индексов.
     #[test]
     fn test_lrange_positive_and_negative() {
         let mut store = create_store();
@@ -356,9 +350,6 @@ mod tests {
         assert_eq!(list2, vec![Sds::from_str("y")]);
     }
 
-    /// Тест, что LLenCommand возвращает 0 и LPopCommand возвращает Null, когда
-    /// список не существует, и что возникает ошибка типа, если ключ существует,
-    /// но его тип не список.
     #[test]
     fn test_len_and_pop_nonexistent_and_type_error() {
         let mut store = create_store();

@@ -89,7 +89,7 @@ impl CommandExecute for SetFloatCommand {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -97,9 +97,6 @@ mod tests {
     use super::*;
     use crate::InMemoryStore;
 
-    /// Проверяет, что `IncrByFloatCommand` корректно увеличивает значение
-    /// float. Исходное значение ключа — 10.0. После увеличения на 5.5
-    /// ожидаем 15.5.
     #[test]
     fn test_incr_by_float() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
@@ -115,8 +112,6 @@ mod tests {
         assert_eq!(result.unwrap(), Value::Float(15.5));
     }
 
-    /// Проверяет, что `DecrByFloatCommand` корректно уменьшает значение float.
-    /// Исходное значение ключа — 10.0. После уменьшения на 3.5 ожидаем 6.5.
     #[test]
     fn test_decr_by_float() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
@@ -132,9 +127,6 @@ mod tests {
         assert_eq!(result.unwrap(), Value::Float(6.5));
     }
 
-    /// Проверяет, что `SetFloatCommand` устанавливает значение типа float в
-    /// хранилище. Устанавливаем значение 20.5 под ключом "key1", затем
-    /// проверяем результат.
     #[test]
     fn test_set_float() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());

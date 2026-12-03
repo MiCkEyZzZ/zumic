@@ -117,7 +117,7 @@ impl ErrorExt for BoxedError {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -173,7 +173,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет, что по умолчанию статус ошибки — `Internal`.
     #[test]
     fn test_default_status_code_is_internal() {
         let e = DefaultError("oops");
@@ -184,8 +183,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что для внутренних ошибок `client_message` возвращает
-    /// safe-строку.
     #[test]
     fn test_client_message_internal() {
         let e = DefaultError("sensitive");
@@ -196,8 +193,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что для не-internal кодов `client_message` возвращает
-    /// `Display`.
     #[test]
     fn test_client_message_non_internal() {
         let e = NotFoundError("nope");
@@ -208,8 +203,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что `as_any` позволяет выполнить downcast к конкретному
-    /// типу.
     #[test]
     fn test_as_any_downcast() {
         let e = NotFoundError("x");
@@ -222,7 +215,6 @@ mod tests {
         assert_eq!(down.unwrap().0, "x");
     }
 
-    /// Тест проверяет, что `log_message` соответствует `Debug`-формату.
     #[test]
     fn test_log_message_matches_debug() {
         let e = NotFoundError("dbg");
@@ -234,8 +226,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что `metrics_tags` содержит `error_type` и
-    /// `status_code`.
     #[test]
     fn test_metrics_tags_contains_expected_pairs() {
         let e = NotFoundError("t");
@@ -270,8 +260,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет, что `type_name` возвращает короткое имя типа (без
-    /// модулей).
     #[test]
     fn test_type_name_returns_short_struct_name() {
         let e = NotFoundError("n");

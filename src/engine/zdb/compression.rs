@@ -1,8 +1,3 @@
-//! Модуль для сжатия и распаковки блоков данных в ZDB с помощью ZSTD.
-//!
-//! Содержит утилиты для решения, когда применять сжатие, а также функции для
-//! компрессии и декомпрессии.
-
 use std::io;
 
 use zstd::stream::{decode_all, encode_all};
@@ -60,13 +55,14 @@ pub fn decompress_block(data: &[u8]) -> io::Result<Vec<u8>> {
     decode_all(data)
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет пограничные условия функции `should_compress`:
-    /// - возврат `false` для размеров ниже порога;
-    /// - возврат `true` для размеров на пороге и выше.
     #[test]
     fn test_should_compress_threshold() {
         // Ниже порога
@@ -77,8 +73,6 @@ mod tests {
         assert!(should_compress(MIN_COMPRESSION_SIZE + 1));
     }
 
-    /// Тест проверяет, что сжатие и последующая декомпрессия маленького
-    /// блока возвращают исходные данные.
     #[test]
     fn test_compress_decompress_roundtrip_small() {
         let data = b"short data";
@@ -89,8 +83,6 @@ mod tests {
         assert_eq!(&decompressed, data);
     }
 
-    /// Тест проверяет корректность сжатия и декомпрессии для блока данных,
-    /// размер которого превосходит порог `MIN_COMPRESSION_SIZE`.
     #[test]
     fn test_compress_decompress_roundtrip_large() {
         // создаём буфер > MIN_COMPRESSION_SIZE
@@ -105,8 +97,6 @@ mod tests {
         assert_eq!(decompressed, data);
     }
 
-    /// Тест проверяет, что при передаче некорректных данных в
-    /// `decompress_block` возвращается ошибка с типом `ErrorKind::Other`.
     #[test]
     fn test_decompress_invalid_data() {
         // Некорректные данные приводят к ошибке

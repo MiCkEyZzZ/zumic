@@ -3,7 +3,7 @@ name: Check Dependencies
 on:
   pull_request:
     branches:
-      - master
+      - main
   schedule:
     - cron: "0 3 * * 0" # опционально: еженедельно в воскресенье 03:00 UTC
   workflow_dispatch: {}

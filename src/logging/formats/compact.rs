@@ -26,6 +26,10 @@ where
     Box::new(layer)
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -64,8 +68,6 @@ mod tests {
         move || BufferWriter(buf.clone())
     }
 
-    /// Тест проверят, что build_compact_layer не паникует и что сообщение
-    /// попадает в writer.
     #[test]
     fn test_build_compact_layer_smoke_and_output() {
         let buf = Arc::new(Mutex::new(Vec::new()));
@@ -88,8 +90,6 @@ mod tests {
         );
     }
 
-    /// Тест проверят, что включение ANSI не ломает создание слоя и логирование
-    /// (smoke).
     #[test]
     fn test_build_compact_layer_with_ansi_smoke() {
         let buf = Arc::new(Mutex::new(Vec::new()));

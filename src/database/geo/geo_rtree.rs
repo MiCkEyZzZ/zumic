@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, collections::BinaryHeap, f64};
+use std::{cmp::Ordering, collections::BinaryHeap};
 
 use crate::{database::haversine_distance, GeoEntry, GeoPoint};
 
@@ -60,10 +60,6 @@ struct ResultItem {
     entry: GeoEntry,
     dist: f64,
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
 
 impl BoundingBox {
     /// Создаёт bounding box из одной точки.
@@ -543,7 +539,7 @@ impl RTree {
     ) -> usize {
         let entry_bbox = BoundingBox::from_point(entry.point);
         let mut best_idx = 0;
-        let mut min_enlargement = f64::INFINITY;
+        let mut min_enlargement: f64 = f64::INFINITY;
 
         for (i, child) in children.iter().enumerate() {
             let mut expanded = *child.bbox();
@@ -901,10 +897,6 @@ impl RTree {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для RTree, PqItem, ResultItem
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for RTree {
     fn default() -> Self {
         Self::new()
@@ -977,7 +969,7 @@ impl Ord for ResultItem {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -996,8 +988,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет корректность базовых операций BoundingBox: вычисление
-    /// площади и расширение границ bbox.
     #[test]
     fn test_bbox_operations() {
         let mut bbox = BoundingBox::from_point(GeoPoint { lon: 0.0, lat: 0.0 });
@@ -1009,8 +999,6 @@ mod tests {
         assert_eq!(bbox.area(), 4.0);
     }
 
-    /// Тест проверяет корректность вставки элементов в R-tree и работу range
-    /// query с использованием bounding box.
     #[test]
     fn test_insert_and_range_query() {
         let mut tree = RTree::new();
@@ -1022,8 +1010,6 @@ mod tests {
         assert_eq!(results.len(), 2);
     }
 
-    /// Тест проверяет корректность bulk loading R-tree и адекватную глубину
-    /// дерева после построения.
     #[test]
     fn test_bulk_load() {
         let entries = vec![
@@ -1039,8 +1025,6 @@ mod tests {
         assert!(stats.depth <= 3);
     }
 
-    /// Тест проверяет поиск k ближайших соседей (k-NN) и корректный порядок
-    /// результатов по расстоянию.
     #[test]
     fn test_knn() {
         let mut tree = RTree::new();
@@ -1055,8 +1039,6 @@ mod tests {
         assert_eq!(results[1].0.member, "B");
     }
 
-    /// Тест проверяет корректность работы R-tree на большом количестве данных и
-    /// ограниченную глубину дерева.
     #[test]
     fn test_large_dataset() {
         let mut tree = RTree::new();

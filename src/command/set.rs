@@ -246,7 +246,7 @@ impl CommandExecute for SDiffCommand {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -259,9 +259,6 @@ mod tests {
         StorageEngine::Memory(InMemoryStore::new())
     }
 
-    /// Тест, который проверяет, что SAddCommand добавляет новый элемент в
-    /// множество. Первоначальная вставка должна вернуть 1 (элемент
-    /// добавлен), а вторая вставка того же элемента должна вернуть 0.
     #[test]
     fn test_sadd_command() {
         let mut store = create_store();
@@ -280,8 +277,6 @@ mod tests {
         assert_eq!(result, Value::Int(0));
     }
 
-    /// Тест, который проверяет, что SCardCommand возвращает правильную
-    /// кардинальность множества.
     #[test]
     fn test_scard_command() {
         let mut store = create_store();
@@ -305,8 +300,6 @@ mod tests {
         assert_eq!(result, Value::Int(2));
     }
 
-    /// Тест, который проверяет, что SCardCommand возвращает ноль, если ключ не
-    /// существует.
     #[test]
     fn test_scard_nonexistent_key() {
         let mut store = create_store();
@@ -318,9 +311,6 @@ mod tests {
         assert_eq!(result, Value::Int(0));
     }
 
-    /// Тест, который проверяет, что SRemCommand успешно удаляет существующий
-    /// элемент из множества. Он должен вернуть 1 при удалении элемента и 0
-    /// при попытке удалить тот же элемент снова.
     #[test]
     fn test_srem_command() {
         let mut store = create_store();
@@ -346,9 +336,6 @@ mod tests {
         assert_eq!(result, Value::Int(0));
     }
 
-    /// Тест, который проверяет, что SIsMemberCommand корректно определяет
-    /// наличие значения в множестве.
-    /// Он должен вернуть 1, если элемент существует, и 0, если не существует.
     #[test]
     fn test_sismember_command() {
         let mut store = create_store();
@@ -374,9 +361,6 @@ mod tests {
         assert_eq!(result, Value::Int(0));
     }
 
-    /// Тест, который проверяет, что SMembersCommand возвращает все элементы
-    /// множества. Он должен вернуть QuickList, содержащий все элементы как
-    /// ArcBytes.
     #[test]
     fn test_smembers_command() {
         let mut store = create_store();
@@ -406,8 +390,6 @@ mod tests {
         }
     }
 
-    /// Тест, который проверяет, что SMembersCommand возвращает Null, если ключ
-    /// не существует.
     #[test]
     fn test_smembers_nonexistent_key() {
         let mut store = create_store();

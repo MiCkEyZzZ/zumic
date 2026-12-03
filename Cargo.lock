@@ -4418,6 +4418,7 @@ dependencies = [
  "globset",
  "num_enum",
  "serde",
+ "serde_json",
  "serde_repr",
  "strum",
  "strum_macros",

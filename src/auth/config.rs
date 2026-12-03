@@ -19,10 +19,6 @@ pub struct UserConfig {
     pub permissions: Vec<String>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl ServerConfig {
     pub fn load<P: AsRef<Path>>(path: P) -> Result<Self, ConfigError> {
         let content = fs::read_to_string(path)?;
@@ -91,16 +87,13 @@ impl ServerConfig {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет, что директива `requirepass` корректно
-    /// парсится и сохраняется в поле `requirepass`, а список
-    /// пользователей остаётся пустым.
     #[test]
     fn test_parse_requirepass() {
         let content = "requirepass kinzaza";
@@ -109,9 +102,6 @@ mod tests {
         assert!(config.users.is_empty());
     }
 
-    /// Тест проверяет корректность парсинга одного пользователя
-    /// с параметрами: включён (`on`), без пароля (`nopass`), с
-    /// доступом ко всем ключам (`~*`) и всеми правами (`+@all`).
     #[test]
     fn test_parse_single_user() {
         let content = "user default on nopass ~* +@all";
@@ -127,10 +117,6 @@ mod tests {
         assert!(user.permissions.contains(&"+@all".to_string()));
     }
 
-    /// Тест проверяет парсинг конфигурации с несколькими
-    /// пользователями.
-    /// Удостоверяется, что `requirepass` установлен и оба
-    /// пользователя корректно разобраны.
     #[test]
     fn test_parse_multiple_users() {
         let content = "\
@@ -151,9 +137,6 @@ mod tests {
         assert!(anton.permissions.contains(&"+set".to_string()));
     }
 
-    /// Тест проверяет поведение при попытке парсинга пользователя
-    /// в некорректном формате: ожидание ошибки из-за недостаточного
-    /// количества параметров.
     #[test]
     fn test_parse_invalid_user_format() {
         // Должно вернуть ошибку, так как формат пользователя неверный (меньше 3-х
@@ -163,8 +146,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// Тест проверяет, что при наличии неизвестной директивы в
-    /// строке пользователя возникает ошибка парсинга.
     #[test]
     fn test_unknown_directive() {
         // Если встретилась неизвестная директива, должен возникнуть ParseError

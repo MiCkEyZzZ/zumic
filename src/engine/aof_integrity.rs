@@ -64,10 +64,6 @@ pub struct RepairResult {
     pub messages: Vec<String>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl Crc32 {
     /// IEEE 802.3 полином для CRC32.
     const POLYNOMIAL: u32 = 0xEDB88320;
@@ -354,10 +350,6 @@ impl AofValidator {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для Crc32, AofValidator
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for Crc32 {
     fn default() -> Self {
         Self::new()
@@ -371,15 +363,13 @@ impl Default for AofValidator {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет, что CRC32 возвращает известные значения для стандартных
-    /// тестовых векторов
     #[test]
     fn test_crc32_known_values() {
         let crc = Crc32::new();
@@ -391,8 +381,6 @@ mod tests {
         assert_eq!(crc.checksum(b"message digest"), 0x20159d7f);
     }
 
-    /// Тест проверяет, что метод verify корректно подтверждает правильный
-    /// checksum и отвергает неверный
     #[test]
     fn test_crc32_verify() {
         let crc = Crc32::new();
@@ -403,7 +391,6 @@ mod tests {
         assert!(!crc.verify(data, expected + 2))
     }
 
-    /// Тест проверяет, что валидная SET запись проходит проверку валидности
     #[test]
     fn test_validator_valid_set_record() {
         let mut validator = AofValidator::new();
@@ -432,7 +419,6 @@ mod tests {
         assert_eq!(validator.stats().records_valid, 1);
     }
 
-    /// Тест проверяет, что валидная DEL запись проходит проверку валидности
     #[test]
     fn test_validator_valid_del_record() {
         let mut validator = AofValidator::new();
@@ -453,7 +439,6 @@ mod tests {
         assert_eq!(validator.stats().records_valid, 1);
     }
 
-    /// Тест проверяет, что запись с неверным checksum помечается как Corrupted
     #[test]
     fn test_validator_corrupted_checksum() {
         let mut validator = AofValidator::new();
@@ -479,7 +464,6 @@ mod tests {
         assert_eq!(validator.stats().records_corrupted, 1);
     }
 
-    /// Тест проверяет, что усечённая запись помечается как Truncated
     #[test]
     fn test_validator_truncated_record() {
         let mut validator = AofValidator::new();
@@ -492,8 +476,6 @@ mod tests {
         assert_eq!(validator.stats().records_truncated, 1);
     }
 
-    /// Тест проверяет, что запись с неизвестной операцией помечается как
-    /// UnknownOperation
     #[test]
     fn test_validator_unknown_operation() {
         let mut validator = AofValidator::new();
@@ -509,8 +491,6 @@ mod tests {
         assert_eq!(validator.stats().records_unknown_op, 1);
     }
 
-    /// Тест проверяет, что статистика целостности корректно обновляется при
-    /// разных результатах валидации
     #[test]
     fn test_integrity_stats() {
         let mut stats = IntegrityStats::default();
@@ -534,8 +514,6 @@ mod tests {
         assert!(stats.has_critical_issues());
     }
 
-    /// Тест проверяет, что критические проблемы с целостностью обнаруживаются
-    /// корректно
     #[test]
     fn test_critical_issues_detection() {
         let mut stats = IntegrityStats::default();

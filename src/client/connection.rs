@@ -13,31 +13,16 @@ use crate::{
     Sds, Value,
 };
 
-/// Клиентское соединение с сервером Zumic
-///
-/// Управляет TCP соединением и обменом ZSP фреймами.
-/// Использует существующие `ZspEncoder` и `ZspDecoder`.
 pub struct ClientConnection {
-    /// Адрес сервера
     addr: SocketAddr,
-    /// Читающая часть соединения с буферизацией
     reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
-    /// Пишущая часть соединения с буферизацией
     writer: BufWriter<tokio::net::tcp::OwnedWriteHalf>,
-    /// Декодер ZSP фреймов
     decoder: ZspDecoder<'static>,
-    /// Таймаут чтения
     read_timeout: Duration,
-    /// Таймаут записи
     write_timeout: Duration,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl ClientConnection {
-    /// Создаёт новое соединение с сервером.
     pub async fn connect(
         addr: SocketAddr,
         connect_timeout: Duration,
@@ -46,7 +31,7 @@ impl ClientConnection {
     ) -> ClientResult<Self> {
         debug!("Connecting to {addr}");
 
-        // Подключаемся с таймаутом
+        // Attempt to connect with a timeout
         let stream = timeout(connect_timeout, TcpStream::connect(addr))
             .await
             .map_err(|_| ClientError::ConnectionTimeout)?
@@ -56,7 +41,7 @@ impl ClientConnection {
             })?;
         debug!("Connection established with {addr}");
 
-        // Разделяем stream на read/write половины
+        // Split the stream into read/write halves
         let (read_half, write_half) = stream.into_split();
         let reader = BufReader::new(read_half);
         let writer = BufWriter::new(write_half);
@@ -71,7 +56,6 @@ impl ClientConnection {
         })
     }
 
-    /// Отправляет команду сервера.
     pub async fn send_command(
         &mut self,
         command: &ZspCommand,
@@ -103,7 +87,6 @@ impl ClientConnection {
         Ok(())
     }
 
-    /// Получает ответ от сервера
     pub async fn receive_response(&mut self) -> ClientResult<Response> {
         trace!("Waiting for server response");
 
@@ -165,7 +148,6 @@ impl ClientConnection {
         }
     }
 
-    /// Отправляет команду и ожиддает ответ.
     pub async fn execute_command(
         &mut self,
         command: &ZspCommand,
@@ -178,12 +160,10 @@ impl ClientConnection {
             .context("Failed to receive response")
     }
 
-    /// Возвращает адрес сервера
     pub fn server_addr(&self) -> SocketAddr {
         self.addr
     }
 
-    /// Закрывает соединение
     pub async fn close(mut self) -> ClientResult<()> {
         debug!("Closing connection to {}", self.addr);
         self.writer
@@ -195,44 +175,57 @@ impl ClientConnection {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Внутренние методы и функции
-////////////////////////////////////////////////////////////////////////////////
-
-/// Преобразует ZspCommand в ZspFrame для отправки.
 fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
     use std::borrow::Cow;
 
     match command {
-        ZspCommand::Ping => Ok(ZspFrame::Array(vec![ZspFrame::InlineString(
+        ZspCommand::Ping => Ok(ZspFrame::Array(vec![ZspFrame::SimpleString(
             Cow::Borrowed("PING"),
         )])),
         ZspCommand::Echo(msg) => Ok(ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("ECHO")),
-            ZspFrame::InlineString(Cow::Owned(msg.clone())),
+            ZspFrame::SimpleString(Cow::Borrowed("ECHO")),
+            ZspFrame::SimpleString(Cow::Owned(msg.clone())),
         ])),
         ZspCommand::Get { key } => Ok(ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("GET")),
-            ZspFrame::InlineString(Cow::Owned(key.clone())),
+            ZspFrame::SimpleString(Cow::Borrowed("GET")),
+            ZspFrame::SimpleString(Cow::Owned(key.clone())),
         ])),
         ZspCommand::Set { key, value } => {
             let value_frame = value_to_frame(value)?;
             Ok(ZspFrame::Array(vec![
-                ZspFrame::InlineString(Cow::Borrowed("SET")),
-                ZspFrame::InlineString(Cow::Owned(key.clone())),
+                ZspFrame::SimpleString(Cow::Borrowed("SET")),
+                ZspFrame::SimpleString(Cow::Owned(key.clone())),
                 value_frame,
             ]))
         }
         ZspCommand::Del { key } => Ok(ZspFrame::Array(vec![
-            ZspFrame::InlineString(Cow::Borrowed("DEL")),
-            ZspFrame::InlineString(Cow::Owned(key.clone())),
+            ZspFrame::SimpleString(Cow::Borrowed("DEL")),
+            ZspFrame::SimpleString(Cow::Owned(key.clone())),
+        ])),
+        ZspCommand::Incr { key } => Ok(ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("INCR")),
+            ZspFrame::SimpleString(Cow::Owned(key.clone())),
+        ])),
+        ZspCommand::IncrBy { key, value } => Ok(ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("INCRBY")),
+            ZspFrame::SimpleString(Cow::Owned(key.clone())),
+            ZspFrame::SimpleString(Cow::Owned(value.to_string())),
+        ])),
+        ZspCommand::Decr { key } => Ok(ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("DECR")),
+            ZspFrame::SimpleString(Cow::Owned(key.clone())),
+        ])),
+        ZspCommand::DecrBy { key, value } => Ok(ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("DECRBY")),
+            ZspFrame::SimpleString(Cow::Owned(key.clone())),
+            ZspFrame::SimpleString(Cow::Owned(value.to_string())),
         ])),
         ZspCommand::Auth { user, pass } => {
-            let mut frames = vec![ZspFrame::InlineString(Cow::Borrowed("AUTH"))];
+            let mut frames = vec![ZspFrame::SimpleString(Cow::Borrowed("AUTH"))];
             if let Some(u) = user {
-                frames.push(ZspFrame::InlineString(Cow::Owned(u.clone())));
+                frames.push(ZspFrame::SimpleString(Cow::Owned(u.clone())));
             }
-            frames.push(ZspFrame::InlineString(Cow::Owned(pass.clone())));
+            frames.push(ZspFrame::SimpleString(Cow::Owned(pass.clone())));
             Ok(ZspFrame::Array(frames))
         }
         _ => Err(ClientError::UnknownCommand {
@@ -242,10 +235,9 @@ fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
     }
 }
 
-/// Преобразует Value в ZspFrame.
 fn value_to_frame(value: &Value) -> ClientResult<ZspFrame<'static>> {
     match value {
-        Value::Str(s) => Ok(ZspFrame::BinaryString(Some(s.to_vec()))),
+        Value::Str(s) => Ok(ZspFrame::BulkString(Some(s.to_vec()))),
         Value::Int(i) => Ok(ZspFrame::Integer(*i)),
         Value::Float(f) => Ok(ZspFrame::Float(*f)),
         Value::Bool(b) => Ok(ZspFrame::Bool(*b)),
@@ -257,10 +249,9 @@ fn value_to_frame(value: &Value) -> ClientResult<ZspFrame<'static>> {
     }
 }
 
-/// Преобразет ZspFrame в Response.
 fn frame_to_response(frame: ZspFrame) -> ClientResult<Response> {
     match frame {
-        ZspFrame::InlineString(s) => {
+        ZspFrame::SimpleString(s) => {
             if s == "OK" || s == "PONG" {
                 Ok(Response::Ok)
             } else {
@@ -272,11 +263,11 @@ fn frame_to_response(frame: ZspFrame) -> ClientResult<Response> {
         ZspFrame::Float(f) => Ok(Response::Float(f)),
         ZspFrame::Bool(b) => Ok(Response::Bool(b)),
         ZspFrame::Null => Ok(Response::NotFound),
-        ZspFrame::BinaryString(Some(bytes)) => {
+        ZspFrame::BulkString(Some(bytes)) => {
             let sds = Sds::from_vec(bytes);
             Ok(Response::Value(Value::Str(sds)))
         }
-        ZspFrame::BinaryString(None) => Ok(Response::NotFound),
+        ZspFrame::BulkString(None) => Ok(Response::NotFound),
         _ => Err(ClientError::UnexpectedResponse.into()),
     }
 }

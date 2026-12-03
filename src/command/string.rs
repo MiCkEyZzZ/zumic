@@ -256,7 +256,7 @@ impl CommandExecute for GetRangeCommand {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -269,9 +269,6 @@ mod tests {
         StorageEngine::Memory(InMemoryStore::new())
     }
 
-    /// Тестирование команды `SetCommand` и `GetCommand`.
-    /// Проверяется, что после установки значения с помощью `SetCommand`
-    /// оно может быть корректно получено с помощью `GetCommand`.
     #[test]
     fn test_set_and_get() {
         let mut store = create_store();
@@ -294,8 +291,6 @@ mod tests {
         assert_eq!(result.unwrap(), Value::Str(Sds::from_str("test_value")));
     }
 
-    /// Тестирование `GetCommand` для несуществующего ключа.
-    /// Проверяет, что команда возвращает `Null` для отсутствующих ключей.
     #[test]
     fn test_get_non_existent_key() {
         let mut store = create_store();
@@ -310,8 +305,6 @@ mod tests {
         assert_eq!(result.unwrap(), Value::Null);
     }
 
-    /// Тестирование `SetNxCommand` для отсутствующего ключа.
-    /// Проверяет, что ключ устанавливается и возвращается 1.
     #[test]
     fn test_setnx_key_not_exists() {
         let mut store = create_store();
@@ -334,8 +327,6 @@ mod tests {
         assert_eq!(get_result.unwrap(), Value::Str(Sds::from_str("new_value")));
     }
 
-    /// Тестирование `SetNxCommand` для существующего ключа.
-    /// Проверяет, что команда возвращает 0 и не перезаписывает значение.
     #[test]
     fn test_setnx_key_exists() {
         let mut store = create_store();
@@ -365,8 +356,6 @@ mod tests {
         assert_eq!(get_result.unwrap(), Value::Str(Sds::from_str("value")));
     }
 
-    /// Тестирование `MSetCommand` для установки нескольких ключей.
-    /// Проверяет, что команда корректно устанавливает значения для всех ключей.
     #[test]
     fn test_mset() {
         let mut store = create_store();
@@ -398,9 +387,6 @@ mod tests {
         assert_eq!(get_result2.unwrap(), Value::Str(Sds::from_str("value2")));
     }
 
-    /// Тестирование `MGetCommand`.
-    /// Проверяет, что после установки значений через `MSetCommand`,
-    /// `MGetCommand` корректно возвращает список значений в том же порядке.
     #[test]
     fn test_mget() {
         let mut store = create_store();
@@ -433,8 +419,6 @@ mod tests {
         assert_eq!(values, vec!["value1".to_string(), "value2".to_string()]);
     }
 
-    /// Тестирует, что команда `StrLenCommand` правильно возвращает длину
-    /// существующей строки.
     #[test]
     fn test_str_len_command_existing_key() {
         let mut store = create_store();
@@ -450,8 +434,6 @@ mod tests {
         assert_eq!(result, Value::Int(5));
     }
 
-    /// Тестирует, что команда `StrLenCommand` возвращает 0 для несуществующего
-    /// ключа.
     #[test]
     fn test_str_len_command_non_existing_key() {
         let mut store = create_store();
@@ -463,8 +445,6 @@ mod tests {
         assert_eq!(result, Value::Int(0));
     }
 
-    /// Тестирует, что команда `AppendCommand` правильно добавляет данные к
-    /// существующему строковому ключу.
     #[test]
     fn test_append_command_existing_key() {
         let mut store = create_store();
@@ -482,8 +462,6 @@ mod tests {
         assert_eq!(result, Value::Int(11));
     }
 
-    /// Тестирует, что команда `AppendCommand` корректно создаёт новый ключ при
-    /// добавлении данных к несуществующему ключу.
     #[test]
     fn test_append_command_non_existing_key() {
         let mut store = create_store();
@@ -497,8 +475,6 @@ mod tests {
         assert_eq!(result, Value::Int(5));
     }
 
-    /// Тестирует, что команда `AppendCommand` возвращает ошибку при попытке
-    /// добавления данных к ключу неверного типа.
     #[test]
     fn test_append_command_invalid_type() {
         let mut store = create_store();
@@ -512,8 +488,6 @@ mod tests {
         assert!(matches!(result, Err(StoreError::InvalidType)));
     }
 
-    /// Тестирует, что команда `AppendCommand` корректно обрабатывает добавление
-    /// пустой строки, результатом чего будет длина 0.
     #[test]
     fn test_append_empty_string() {
         let mut store = create_store();
@@ -524,8 +498,6 @@ mod tests {
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(0));
     }
 
-    /// Тестирует, что команда `GetRangeCommand` корректно возвращает подстроку
-    /// из сохранённого значения.
     #[test]
     fn test_get_range_command_existing_key() {
         let mut store = create_store();
@@ -547,8 +519,6 @@ mod tests {
         assert_eq!(result, Value::Str(Sds::from_str("hello")));
     }
 
-    /// Тестирует, что команда `GetRangeCommand` возвращает `Null`, если ключ не
-    /// существует.
     #[test]
     fn test_get_range_command_non_existing_key() {
         let mut store = create_store();
@@ -563,8 +533,6 @@ mod tests {
         assert_eq!(result, Value::Null);
     }
 
-    /// Тестирует, что команда `GetRangeCommand` возвращает ошибку, если
-    /// значение ключа имеет неверный тип.
     #[test]
     fn test_get_range_command_invalid_type() {
         let mut store = create_store();

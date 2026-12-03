@@ -419,6 +419,10 @@ fn default_max_args() -> usize {
     256
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use std::{env, fs, path::PathBuf};
@@ -433,7 +437,6 @@ mod tests {
         p
     }
 
-    /// Тест проверят, что уровень по умолчанию — "info"
     #[test]
     fn test_default_level_is_info() {
         let cfg = LoggingConfig::default();
@@ -441,8 +444,6 @@ mod tests {
         assert_eq!(cfg.level, "info");
     }
 
-    /// Тест проверят, что `LoggingConfig::default()` содержит корректные
-    /// значения по умолчанию.
     #[test]
     fn test_defaults() {
         let cfg = LoggingConfig::default();
@@ -455,8 +456,6 @@ mod tests {
         assert!(cfg.file_enabled);
     }
 
-    /// Тест проверят, что validate() возвращает Err для некорректных уровней и
-    /// значений.
     #[test]
     fn test_validate_errors() {
         // Invalid level
@@ -502,15 +501,12 @@ mod tests {
         );
     }
 
-    /// Тест проверят, что validate() успешен для корректной конфигурации.
     #[test]
     fn test_validate_success() {
         let cfg = LoggingConfig::default();
         assert!(cfg.validate().is_ok());
     }
 
-    /// Тест проверят, что apply_env_overrides() корректно подхватывает env-vars
-    /// и что изменение RUST_LOG заполняет module_levels, если оно было пустым.
     #[test]
     fn test_apply_env_overrides() {
         // Сохраним старые значения, чтобы вернуть
@@ -556,8 +552,6 @@ mod tests {
         }
     }
 
-    /// Тест проверят, что console_format() и file_format() возвращают override,
-    /// если `console.format`/`file.format` определены.
     #[test]
     fn test_console_and_file_format_override() {
         let cfg = LoggingConfig {
@@ -577,8 +571,6 @@ mod tests {
         assert_eq!(cfg.file_format(), LogFormat::Compact);
     }
 
-    /// Тест проверят, что file_rotation() возвращает file.rotation если он
-    /// задан, иначе — глобальную rotation.
     #[test]
     fn test_file_rotation_priority() {
         let cfg = LoggingConfig {
@@ -602,8 +594,6 @@ mod tests {
         assert_eq!(cfg.file_rotation(), RotationPolicy::Daily);
     }
 
-    /// Тест проверят, что build_filter_directive() собирает корректную
-    /// директиву.
     #[test]
     fn test_build_filter_directive() {
         let cfg = LoggingConfig {
@@ -621,8 +611,6 @@ mod tests {
         assert!(directive.contains("zumic::network=trace"));
     }
 
-    /// Тест проверят, что ensure_log_dir() создаёт директорию и log_file_path()
-    /// корректно формирует путь.
     #[test]
     fn test_ensure_log_dir_and_log_path() {
         let tmp = unique_tmp_dir("logs");

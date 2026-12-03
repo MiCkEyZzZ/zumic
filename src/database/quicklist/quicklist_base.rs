@@ -1,7 +1,3 @@
-//! QuickList — это сегментированная структура списка, оптимизированная для
-//! операций добавления/удаления элементов с обеих сторон и адаптивного
-//! управления памятью.
-
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -40,10 +36,6 @@ pub struct FragmentationInfo {
     pub wasted_space_percent: f64,
     pub average_fill_rate: f64,
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
 
 impl<T> QuickList<T> {
     /// Создаёт новый пустой `QuickList` с заданным размером сегмента.
@@ -542,10 +534,6 @@ impl<T> QuickList<T> {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для QuickList
-////////////////////////////////////////////////////////////////////////////////
-
 impl<T> IntoIterator for QuickList<T> {
     type Item = T;
     type IntoIter = std::vec::IntoIter<T>;
@@ -597,16 +585,13 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for QuickList<T> {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тестирует методы `push_front` и `pop_front`.
-    /// Проверяет, что при добавлении элементов в начало и последующем их
-    /// извлечении порядок и количество элементов сохраняются корректно.
     #[test]
     fn test_push_front_and_pop_front() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -621,9 +606,6 @@ mod tests {
         assert_eq!(list.len(), 0);
     }
 
-    /// Тестирует методы `push_back` и `pop_back`.
-    /// Проверяет, что при добавлении элементов в конец и последующем их
-    /// удалении порядок и количество элементов остаются правильными.
     #[test]
     fn test_push_back_and_pop_back() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -638,9 +620,6 @@ mod tests {
         assert_eq!(list.len(), 0);
     }
 
-    /// Тестирует методы `get` и `get_mut`.
-    /// Проверяет, что можно получить доступ к элементу по индексу
-    /// и изменить его значение.
     #[test]
     fn test_get_and_get_mut() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -658,9 +637,6 @@ mod tests {
         assert_eq!(list.get(1), Some(&25));
     }
 
-    /// Тест проверяет корректность массива `segment_starts`
-    /// после создания нескольких сегментов и обеспечивает
-    /// правильный random access ко всем элементам.
     #[test]
     fn test_segment_starts_correctness() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -679,9 +655,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет корректность массива `segment_starts`
-    /// после создания нескольких сегментов и обеспечивает
-    /// правильный random access ко всем элементам.
     #[test]
     fn test_incremental_index_updates() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -696,8 +669,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет работу кэша последнего accessed сегмента
-    /// при последовательном доступе (sequential access).
     #[test]
     fn test_cache_efficiency() {
         let mut list: QuickList<i32> = QuickList::new(5);
@@ -716,8 +687,6 @@ mod tests {
         assert!(list.last_accessed.is_some());
     }
 
-    /// Тестирует метод `clear`.
-    /// Проверяет, что после очистки список становится пустым.
     #[test]
     fn test_clear() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -734,9 +703,6 @@ mod tests {
         assert!(list.validate().is_ok());
     }
 
-    /// Тестирует метод `validate`.
-    /// Проверяет, что список проходит проверку целостности
-    /// и выдает ошибку при нарушении ограничений сегмента.
     #[test]
     fn test_validate() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -747,9 +713,6 @@ mod tests {
         assert!(list.validate().is_ok());
     }
 
-    /// Тестирует метод `auto_optimize`.
-    /// Проверяет, что оптимизация выполняется, если сегментов слишком много
-    /// или они слабо заполнены.
     #[test]
     fn test_auto_optimize() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -767,9 +730,6 @@ mod tests {
         assert!(list.validate().is_ok());
     }
 
-    /// Тестирует метод `from_vecdeque`.
-    /// Проверяет, что список можно создать из `VecDeque`
-    /// и элементы вставлены корректно.
     #[test]
     fn test_from_vecdeque() {
         let items: VecDeque<i32> = VecDeque::from(vec![1, 2, 3, 4, 5]);
@@ -779,9 +739,6 @@ mod tests {
         assert!(list.validate().is_ok());
     }
 
-    /// Тестирует метод `into_vecdeque`.
-    /// Проверяет, что список корректно преобразуется в `VecDeque`
-    /// с правильным порядком элементов.
     #[test]
     fn test_into_vecdeque() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -793,9 +750,6 @@ mod tests {
         assert_eq!(vecdeque, VecDeque::from(vec![1, 2, 3, 4, 5]));
     }
 
-    /// Тестирует метод `shrink_to_fit`.
-    /// Проверяет, что ёмкость сегментов уменьшается до фактического размера
-    /// данных.
     #[test]
     fn test_shrink_to_fit() {
         let mut list: QuickList<i32> = QuickList::new(10);
@@ -810,9 +764,6 @@ mod tests {
         }
     }
 
-    /// Тестирует метод `memory_usage`.
-    /// Проверяет, что расчёт использования памяти выполняется корректно,
-    /// с учётом размера сегментов и элементов.
     #[test]
     fn test_memory_usage() {
         let mut list: QuickList<i32> = QuickList::new(3);
@@ -824,8 +775,6 @@ mod tests {
         assert!(memory_usage > 0);
     }
 
-    /// Тест проверяет корректность расчёта статистики
-    /// фрагментации и среднего заполнения сегментов.
     #[test]
     fn test_fragmentation_info() {
         let mut list: QuickList<i32> = QuickList::new(10);
@@ -841,8 +790,6 @@ mod tests {
         assert!(info.average_fill_rate <= 100.0);
     }
 
-    /// Тест проверяет корректность работы `QuickList`
-    /// на большом объёме данных и случайном доступе.
     #[test]
     fn test_large_list_performance() {
         let mut list: QuickList<i32> = QuickList::new(100);
@@ -861,8 +808,6 @@ mod tests {
         assert_eq!(list.get(9999), Some(&9999));
     }
 
-    /// Тест проверяет корректность структуры при смешанных
-    /// операциях push/pop с обеих сторон.
     #[test]
     fn test_mixed_operations() {
         let mut list: QuickList<i32> = QuickList::new(5);
@@ -880,8 +825,6 @@ mod tests {
         assert!(list.validate().is_ok());
     }
 
-    /// Тест проверяет корректность сериализации и десериализации
-    /// `QuickList`, включая восстановление индексов.
     #[test]
     fn test_serde_serialization() {
         let mut list: QuickList<i32> = QuickList::new(3);

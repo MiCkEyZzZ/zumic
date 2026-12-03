@@ -200,14 +200,13 @@ impl ErrorExt for StorageError {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет: статус и клиентское сообщение для варианта KeyNotFound.
     #[test]
     fn test_key_not_found() {
         let err = StorageError::KeyNotFound {
@@ -217,7 +216,6 @@ mod tests {
         assert_eq!(err.client_message(), "Key not found");
     }
 
-    /// Тест проверяет: статус и метки (metrics_tags) для варианта WrongType.
     #[test]
     fn test_wrong_type() {
         let err = StorageError::WrongType {
@@ -234,8 +232,6 @@ mod tests {
         assert!(tags.iter().any(|(k, v)| k == &"actual_type" && v == "hash"));
     }
 
-    /// Тест проверяет: статус DiskFull и критичность статуса (если
-    /// реализовано).
     #[test]
     fn test_disk_full() {
         let err = StorageError::DiskFull {
@@ -246,8 +242,6 @@ mod tests {
         assert!(err.status_code().is_critical());
     }
 
-    /// Тест проверяет: статус, клиентское сообщение и Display для KeyExists,
-    /// InvalidKey и InvalidValue.
     #[test]
     fn test_key_exists_and_invalids() {
         let exists = StorageError::KeyExists { key: "k".into() };
@@ -269,8 +263,6 @@ mod tests {
         assert_eq!(invalid_value.client_message(), "Invalid value");
     }
 
-    /// Тест проверяет: статус IndexOutOfBounds, клиентское сообщение и вывод
-    /// Display.
     #[test]
     fn test_index_out_of_bounds_and_display() {
         let idx = StorageError::IndexOutOfBounds { index: 10, size: 5 };
@@ -279,8 +271,6 @@ mod tests {
         assert!(idx.to_string().contains("out of bounds"));
     }
 
-    /// Тест проверяет: StorageUnavailable и DiskFull — статусы, клиентские
-    /// сообщения и Display для DiskFull.
     #[test]
     fn test_storage_unavailable_and_diskfull() {
         let su = StorageError::StorageUnavailable {
@@ -299,8 +289,6 @@ mod tests {
         assert!(df.to_string().contains("Disk full"));
     }
 
-    /// Тест проверяет: CorruptedData, SerializationFailed и
-    /// DeserializationFailed — статусы, сообщения и Display.
     #[test]
     fn test_corrupted_and_serialization_errors() {
         let corrupt = StorageError::CorruptedData {
@@ -326,8 +314,6 @@ mod tests {
         assert_eq!(deser.client_message(), "Internal server error");
     }
 
-    /// Тест проверяет: CompressionFailed и DecompressionFailed — статус и
-    /// клиентское сообщение.
     #[test]
     fn test_compression_errors() {
         let comp = StorageError::CompressionFailed {
@@ -343,8 +329,6 @@ mod tests {
         assert_eq!(decomp.client_message(), "Internal server error");
     }
 
-    /// Тест проверяет: WrongShard (статус, клиентское сообщение и метки
-    /// expected/actual) и LockError (статус и Display).
     #[test]
     fn test_wrong_shard_and_lock_error_tags() {
         let ws = StorageError::WrongShard {
@@ -367,8 +351,6 @@ mod tests {
         assert!(lock.to_string().contains("Lock error"));
     }
 
-    /// Тест проверяет: SizeLimit (статус, клиентское сообщение и метки
-    /// data_type) и NotImplemented (статус и сообщение).
     #[test]
     fn test_size_limit_and_not_implemented() {
         let sl = StorageError::SizeLimit {
@@ -388,8 +370,6 @@ mod tests {
         assert!(ni.client_message().contains("Operation not implemented"));
     }
 
-    /// Тест проверяет: as_any downcast для варианта KeyNotFound и корректность
-    /// Display для WrongType.
     #[test]
     fn test_as_any_downcast_and_display_all() {
         // pick a variant and ensure as_any allows downcast

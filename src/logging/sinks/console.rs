@@ -29,6 +29,10 @@ where
     Ok(layer)
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use tracing::info;
@@ -37,8 +41,6 @@ mod tests {
     use super::*;
     use crate::logging::config::ConsoleConfig;
 
-    /// Тест проверят, что базовый console layer (layer) можно зарегистрировать
-    /// в tracing::Registry и что вызов логирования не приводит к панике.
     #[test]
     fn test_layer_registers_and_logs_without_panic() {
         let layer = layer::<Registry>();
@@ -51,8 +53,6 @@ mod tests {
         });
     }
 
-    /// Тест проверят, что layer_with_config возвращает Ok и что полученный
-    /// layer можно зарегистрировать и использовать.
     #[test]
     fn test_layer_with_config_returns_layer_and_works() {
         // Настраиваем минимальную конфигурацию сразу через struct literal
@@ -82,8 +82,6 @@ mod tests {
         });
     }
 
-    /// Тест проверят, что layer_with_config не паникует при разных комбинациях
-    /// console.format / with_ansi (простейшая smoke-проверка).
     #[test]
     fn test_layer_with_config_various_flags() {
         let mut cfg = LoggingConfig::default();

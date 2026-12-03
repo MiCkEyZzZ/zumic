@@ -38,8 +38,6 @@ pub mod string;
 pub mod timeseries;
 pub mod zset;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use auth::*;
 pub use bitmap::*;
 pub use execute::*;

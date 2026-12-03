@@ -4,8 +4,6 @@ pub mod stack;
 pub mod status_code;
 pub mod types;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use ext::*;
 pub use macros::*;
 pub use stack::*;

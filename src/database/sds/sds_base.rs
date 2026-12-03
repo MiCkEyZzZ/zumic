@@ -1,3 +1,8 @@
+//! Core `Sds` storage implementation.
+//!
+//! Provides inline storage with heap fallback, construction, access, mutation,
+//! comparison, hashing, and serde support.
+
 use std::{
     borrow::Borrow,
     cmp::Ordering,
@@ -11,26 +16,24 @@ use std::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zumic_error::SdsError;
 
+/// Internal storage representation used by [`Sds`].
 #[derive(Debug, Clone)]
 enum Repr {
     Inline { len: u8, buf: [u8; Sds::INLINE_CAP] },
     Heap { buf: Vec<u8> },
 }
 
+/// Compact byte string with inline storage and heap-backed fallback.
 #[derive(Debug, Clone)]
 pub struct Sds(Repr);
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl Sds {
-    /// Максимальная длина строки для inline-хранения.
+    /// Maximum number of bytes that can be stored inline.
     pub const INLINE_CAP: usize = std::mem::size_of::<usize>() * 3 - 1;
 
-    /// Создаёт `Sds` из вектора байт, выбирая `inline` или `heap` в зависимости
-    /// от длины.
-    #[inline(always)]
+    /// Constructs an `Sds` from an owned byte vector.
+    #[must_use]
+    #[inline]
     pub fn from_vec(vec: Vec<u8>) -> Self {
         let len = vec.len();
 
@@ -48,7 +51,7 @@ impl Sds {
         }
     }
 
-    /// Создаёт `Sds` из байтов среза, копируя данные.
+    /// Constructs an `Sds` by copying bytes from the provided source.
     #[inline]
     pub fn from_bytes<B: AsRef<[u8]>>(bytes: B) -> Self {
         let slice = bytes.as_ref();
@@ -69,14 +72,17 @@ impl Sds {
         }
     }
 
-    /// Создаёт `Sds` из `&str`.
+    /// Constructs an `Sds` from a UTF-8 string slice.
     #[allow(clippy::should_implement_trait)]
     #[inline]
+    #[must_use]
     pub fn from_str(s: &str) -> Self {
         Self::from_bytes(s.as_bytes())
     }
 
+    /// Constructs an `Sds` from an owned `String`.
     #[inline]
+    #[must_use]
     pub fn from_string(s: String) -> Self {
         let vec = s.into_bytes();
 
@@ -87,26 +93,8 @@ impl Sds {
         }
     }
 
-    /// Создаёт пустую `Sds` с предвыделенной ёмкостью.
-    ///
-    /// * `cap <= INLINE_CAP` → пустая inline-строка, аллокации нет.
-    /// * `cap > INLINE_CAP`  → выделяет heap-буфер ёмкостью `cap`.
-    ///
-    /// Полезно для сценариев с известным максимальным размером строки,
-    /// когда нужно избежать повторных реаллокаций.
-    ///
-    /// # Примеры
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let mut s = Sds::with_capacity(128);
-    /// assert!(s.is_empty());
-    /// assert!(s.capacity() >= 128);
-    ///
-    /// s.append(b"hello");
-    /// assert_eq!(s.as_slice(), b"hello");
-    /// ```
+    /// Creates an empty value with capacity reserved for future bytes.
+    #[must_use]
     pub fn with_capacity(cap: usize) -> Self {
         if cap <= Self::INLINE_CAP {
             Self::default()
@@ -117,20 +105,8 @@ impl Sds {
         }
     }
 
-    /// Создаёт строку из `n` копий байта `byte`.
-    ///
-    /// * `n == 0` → пустая inline-строка.
-    /// * `n <= INLINE_CAP` → inline без аллокации.
-    /// * `n > INLINE_CAP`  → heap.
-    ///
-    /// # Примеры
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// assert_eq!(Sds::repeat(b'0', 5).as_slice(), b"00000");
-    /// assert!(Sds::repeat(b'x', 0).is_empty());
-    /// ```
+    /// Creates a byte string containing `n` copies of `byte`.
+    #[must_use]
     pub fn repeat(
         byte: u8,
         n: usize,
@@ -150,21 +126,9 @@ impl Sds {
         }
     }
 
-    /// Создаёт `Sds` из байтового среза, заменяя невалидные UTF-8
-    /// последовательности символом замены `U+FFFD` (`\u{FFFD}`).
-    ///
-    /// Аналог [`String::from_utf8_lossy`].
-    /// Результирующая строка гарантированно является валидным UTF-8.
-    ///
-    /// # Примеры
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_utf8_lossy(b"hello\xff");
-    /// assert!(s.as_str().is_ok());
-    /// assert!(s.as_str().unwrap().contains('\u{FFFD}'));
-    /// ```
+    /// Constructs a UTF-8-valid value from bytes, replacing malformed sequences
+    /// with the Unicode replacement character (`U+FFFD`).
+    #[must_use]
     pub fn from_utf8_lossy(bytes: &[u8]) -> Self {
         // `from_utf8_lossy` возвращает `Cow<str>`:
         // - `Borrowed` если весь ввод валидный UTF-8 (zero-copy путь)
@@ -174,32 +138,23 @@ impl Sds {
         Self::from_bytes(cow.as_bytes())
     }
 
-    /// Возвращает сырой указатель на начало буфера.
-    ///
-    /// Это low-level API для FFI и высокопроизводительных операций.
-    ///
-    /// Гарантии:
-    /// - указатель валиден пока существует данный `Sds`
-    /// - указатель становится недействительным после любых операций realloc
-    /// - указатель может использоваться только для чтения
-    #[inline(always)]
+    /// Returns a raw pointer to the first byte of the contents.
+    #[inline]
+    #[must_use]
     pub fn as_ptr(&self) -> *const u8 {
         self.as_slice().as_ptr()
     }
 
-    /// Возвращает изменяемый сырой указатель на начало буфера.
-    ///
-    /// Безопасно изменять только диапазон `[0, len())`.
-    /// Изменение capacity или выход за границы вызывает UB.
-    ///
-    /// Это low-level API.
-    #[inline(always)]
+    /// Returns a mutable raw pointer to the first byte of the contents.
+    #[inline]
+    #[must_use]
     pub fn as_mut_ptr(&mut self) -> *mut u8 {
         self.as_mut_slice().as_mut_ptr()
     }
 
-    /// Возвращает содержимое строки как срез байт.
-    #[inline(always)]
+    /// Returns a slice of the initialized contents, excluding unused capacity.
+    #[inline]
+    #[must_use]
     pub fn as_slice(&self) -> &[u8] {
         match &self.0 {
             Repr::Inline { len, buf } => &buf[..*len as usize],
@@ -207,14 +162,18 @@ impl Sds {
         }
     }
 
-    /// Псевдоним для [`as_slice`](Sds::as_slice).
+    /// Returns the contents as a byte slice; this is an alias for
+    /// [`Self::as_slice`].
     #[inline]
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.as_slice()
     }
 
-    /// Возвращает изменяемый срез текущего содержимого строки.
-    #[inline(always)]
+    /// Returns a mutable slice over the initialized bytes. This does not change
+    /// the length or expose spare capacity.
+    #[inline]
+    #[must_use]
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
         match &mut self.0 {
             Repr::Inline { len, buf } => &mut buf[..*len as usize],
@@ -222,37 +181,43 @@ impl Sds {
         }
     }
 
-    /// Возвращает текущую длину строки в байтах.
+    /// Returns the length of the contents in bytes.
     #[inline]
-    pub fn len(&self) -> usize {
+    #[must_use]
+    pub const fn len(&self) -> usize {
         match &self.0 {
             Repr::Inline { len, .. } => *len as usize,
             Repr::Heap { buf } => buf.len(),
         }
     }
 
-    /// Возвращает `true`, если строка пустая.
+    /// Returns `true` if the value contains no bytes.
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Возвращает текущую ёмкость буфера.
+    /// Returns the current capacity in bytes. Inline values report
+    /// [`Self::INLINE_CAP`]; heap values report the vector capacity.
     #[inline]
-    pub fn capacity(&self) -> usize {
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
         match &self.0 {
             Repr::Inline { .. } => Self::INLINE_CAP,
             Repr::Heap { buf, .. } => buf.capacity(),
         }
     }
 
-    /// Возвращает `true`, если строка хранится на стеке (inline).
+    /// Returns `true` when the value currently uses inline storage.
     #[inline]
-    pub fn is_inline(&self) -> bool {
+    #[must_use]
+    pub const fn is_inline(&self) -> bool {
         matches!(self.0, Repr::Inline { .. })
     }
 
-    /// Резервирует место для как минимум `additional` дополнительных байт.
+    /// Reserves capacity for at least `additional` bytes beyond the current
+    /// length.
     pub fn reserve(
         &mut self,
         additional: usize,
@@ -275,7 +240,8 @@ impl Sds {
         }
     }
 
-    /// Очищает содержимое строки, устанавливая длину в 0.
+    /// Removes all contents while retaining the storage representation and, for
+    /// heap-backed values, the allocation capacity.
     pub fn clear(&mut self) {
         match &mut self.0 {
             Repr::Inline { len, .. } => *len = 0,
@@ -283,8 +249,9 @@ impl Sds {
         }
     }
 
-    /// Добавляет один байт в конец строки.
-    #[inline(always)]
+    /// Appends one byte. The value is promoted to heap storage if inline
+    /// capacity is exhausted. UTF-8 validity is not enforced.
+    #[inline]
     pub fn push(
         &mut self,
         byte: u8,
@@ -309,8 +276,9 @@ impl Sds {
         }
     }
 
-    /// Добавляет байтовую строку в конец текущей строки.
-    #[inline(always)]
+    /// Appends the provided bytes. Inline storage is retained when the combined
+    /// length fits; otherwise the value is promoted to heap storage.
+    #[inline]
     pub fn append(
         &mut self,
         other: &[u8],
@@ -343,8 +311,10 @@ impl Sds {
 
     /// Fallible version of [`push`](Self::push) that enforces a maximum length.
     ///
-    /// Returns `Err(SdsError::ValueTooLarge)` if adding the byte would exceed
-    /// `max_len`.
+    /// # Errors
+    ///
+    /// - `Err(SdsError::ValueTooLarge)` if adding the byte would exceed
+    ///   `max_len`.
     pub fn try_push(
         &mut self,
         byte: u8,
@@ -366,8 +336,9 @@ impl Sds {
     /// Fallible version of [`append`](Self::append) that enforces a maximum
     /// length.
     ///
-    /// Returns `Err(SdsError::ValueTooLarge)` if appending would exceed
-    /// `max_len`.
+    /// # Errors
+    ///
+    /// - `Err(SdsError::ValueTooLarge)` if appending would exceed `max_len`.
     pub fn try_append(
         &mut self,
         other: &[u8],
@@ -389,8 +360,10 @@ impl Sds {
     /// Fallible version of [`reserve`](Self::reserve) that enforces a maximum
     /// length.
     ///
-    /// Returns `Err(SdsError::ValueTooLarge)` if the total capacity after
-    /// reserving would exceed `max_len`.
+    /// # Errors
+    ///
+    /// - `Err(SdsError::ValueTooLarge)` if the total capacity after reserving
+    ///   would exceed `max_len`.
     pub fn try_reserve(
         &mut self,
         additional: usize,
@@ -409,7 +382,10 @@ impl Sds {
         Ok(())
     }
 
-    /// Обрезает строку до `new_len` байт.
+    /// Truncates the value to at most `new_len` bytes. If the requested length
+    /// is not smaller, this is a no-op. The value may be downgraded to inline
+    /// storage after truncation. This byte operation may split a UTF-8
+    /// sequence.
     pub fn truncate(
         &mut self,
         new_len: usize,
@@ -430,7 +406,10 @@ impl Sds {
         self.inline_downgrade();
     }
 
-    /// Возвращает копию подстроки в диапазоне `[start, end)`.
+    /// Copies the bytes in the range `[start, end)` into a new `Sds`.
+    ///
+    /// # Panics
+    #[must_use]
     pub fn slice_range(
         &self,
         start: usize,
@@ -445,14 +424,17 @@ impl Sds {
         Self::from_bytes(&self.as_slice()[start..end])
     }
 
-    /// Преобразует байтовое представление строки в `&str`, если она валидна
-    /// как UTF-8.
+    /// Borrows the contents as text if they are valid UTF-8. No allocation
+    /// occurs.
+    ///
+    /// # Errors
     #[inline]
     pub fn as_str(&self) -> Result<&str, SdsError> {
         from_utf8(self.as_slice()).map_err(SdsError::from)
     }
 
-    /// Преобразует heap-строку обратно в inline, если длина позволяет.
+    /// Converts heap storage to inline storage when the current byte length
+    /// fits. The byte contents are preserved.
     fn inline_downgrade(&mut self) {
         if let Repr::Heap { buf } = &self.0 {
             if buf.len() <= Self::INLINE_CAP {
@@ -469,7 +451,10 @@ impl Sds {
         }
     }
 
-    /// Проверяет внутренние иварианты структуры.
+    /// Checks internal representation invariants in debug builds. In release
+    /// builds, this method is a no-op.
+    ///
+    /// # Panics
     #[cfg(debug_assertions)]
     pub fn debug_assert_invariants(&self) {
         match &self.0 {
@@ -507,10 +492,6 @@ impl Sds {
     pub fn debug_assert_invariants(&self) {}
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для Sds
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for Sds {
     fn default() -> Self {
         Sds(Repr::Inline {
@@ -537,10 +518,6 @@ impl DerefMut for Sds {
 }
 
 impl AsRef<[u8]> for Sds {
-    /// Позволяет передавать `&Sds` везде, где ожидается `&[u8]`.
-    ///
-    /// `AsRef<str>` намеренно не реализован: `Sds` может содержать невалидный
-    /// UTF-8. Используйте [`Sds::as_str()`] для явной проверки.
     #[inline]
     fn as_ref(&self) -> &[u8] {
         self.as_slice()
@@ -548,25 +525,6 @@ impl AsRef<[u8]> for Sds {
 }
 
 impl Borrow<[u8]> for Sds {
-    /// Позволяет использовать `Sds` как ключ в `HashMap<Sds, V>` и выполнять
-    /// поиск по `&[u8]` без создания нового `Sds`
-    ///
-    /// Контракт `Borrow` гарантирован: `Hash` и `Eq` для `Sds` и `[u8]`
-    /// дают одинаковый результат, потому что оба основаны на `as_slice()`.
-    ///
-    /// # Пример
-    ///
-    /// ```rust
-    /// use std::collections::HashMap;
-    ///
-    /// use zumic::Sds;
-    ///
-    /// let mut map: HashMap<Sds, u32> = HashMap::new();
-    /// map.insert("key".into(), 42);
-    ///
-    /// // Поиск по &[u8] — аллокаций нет:
-    /// assert_eq!(map.get(b"key".as_ref()), Some(&42));
-    /// ```
     #[inline]
     fn borrow(&self) -> &[u8] {
         self.as_slice()
@@ -634,7 +592,7 @@ impl TryFrom<Sds> for String {
             Repr::Inline { len, buf } => {
                 let slice = &buf[..len as usize];
                 std::str::from_utf8(slice)
-                    .map(|s| s.to_string())
+                    .map(str::to_owned)
                     .map_err(SdsError::from)
             }
         }
@@ -738,7 +696,7 @@ impl std::str::FromStr for Sds {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -954,6 +912,7 @@ mod tests {
         let s = Sds::from_vec(vec![0x80, 0x80, 0x80]);
 
         assert!(s.as_str().is_err());
+
         s.debug_assert_invariants();
     }
 
@@ -1584,7 +1543,7 @@ mod tests {
     }
 
     #[test]
-    fn extend_u8_iterator() {
+    fn test_extend_u8_iterator() {
         let mut s = Sds::from_str("abc");
 
         s.extend(b"def".iter().copied());
@@ -1595,7 +1554,7 @@ mod tests {
     }
 
     #[test]
-    fn extend_ref_u8_iterator() {
+    fn test_extend_ref_u8_iterator() {
         let mut s = Sds::from_str("hello");
 
         s.extend(b" world".iter()); // &u8

@@ -1,44 +1,43 @@
-# macOS системные файлы
+# macOS system files
 .DS_Store
 
-# Артефакты сборки Rust
+# Rust build artifacts
 target/
 dist
 tmp
 **/cargo-target
 
-# Вывод mdBook (генератор документации)
+# mdBook output (documentation generator)
 book/
 
-# Директории и файлы редакторов
+# Editor directories and files
 .idea/
 .vscode/
-.zed/
 .trunk
 *.iml
 out/
 .devcontainer/
 
-# Логи и профили
+# Logs and profiles
 /logs
 /Flamegraph
 
-# Файлы окружения и секреты
+# Environment files and secrets
 .env
 zumic.conf
 
-# Рабочее пространство VSCode
+# VSCode workspace
 *.code-workspace
 
-# Сборка WebAssembly
+# WebAssembly build artifacts
 *.wasm
 
-# Артефакты тестов
+# Test artifacts
 *.zdb
 *.aof
 *.rdb
 
-# Разное
+# Misc
 debug/
 results
 *.proptest-regressions

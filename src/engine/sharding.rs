@@ -88,10 +88,6 @@ pub struct GlobalShardStats {
     pub min_shard_keys: u64,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl ShardMetrics {
     pub fn new() -> Self {
         Self::default()
@@ -491,10 +487,6 @@ impl GlobalShardStats {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для ShardingConfig, ShardMetrics
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for ShardingConfig {
     fn default() -> Self {
         Self {
@@ -544,15 +536,13 @@ impl Clone for ShardMetrics {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет, что один и тот же ключ всегда попадает в один и тот же
-    /// шард
     #[test]
     fn test_sharding_consistency() {
         let config = ShardingConfig {
@@ -569,8 +559,6 @@ mod tests {
         assert_eq!(shard1, shard2);
     }
 
-    /// Тест проверяет равномерность распределения большого количества ключей по
-    /// шардам
     #[test]
     fn test_key_distribution() {
         let config = ShardingConfig {
@@ -593,8 +581,6 @@ mod tests {
         }
     }
 
-    /// Тест проверяет корректность метрик при выполнении операций чтения и
-    /// записи
     #[test]
     fn test_shard_metrics() {
         let config = ShardingConfig {
@@ -624,7 +610,6 @@ mod tests {
         assert!(metrics.avg_write_lock_wait_us > 0.0);
     }
 
-    /// Тест проверяет корректность групповых операций mset и mget
     #[test]
     fn test_key_grouping() {
         let config = ShardingConfig {
@@ -651,7 +636,6 @@ mod tests {
         assert_eq!(res[2].as_deref(), Some(b"v3".as_ref()));
     }
 
-    /// Тест проверяет агрегацию глобальной статистики по всем шардам
     #[test]
     fn test_global_stats() {
         let config = ShardingConfig {
@@ -687,8 +671,6 @@ mod tests {
         assert_eq!(stats.balance_ratio(), 2.0);
     }
 
-    /// Тест проверяет корректность удаления ключей и обработку повторного
-    /// удаления
     #[test]
     fn test_remove_key() {
         let config = ShardingConfig::default();
@@ -709,8 +691,6 @@ mod tests {
         assert!(!index.remove(b"foo"));
     }
 
-    /// Тест проверяет работу с пограничными случаями (пустой ключ, длинный
-    /// ключ, пустые mset/mget)
     #[test]
     fn test_edge_cases() {
         let config = ShardingConfig::default();
@@ -731,7 +711,6 @@ mod tests {
         assert_eq!(res.len(), 0);
     }
 
-    /// Тест проверяет учёт "медленных" операций в метриках
     #[test]
     fn test_slow_ops_tracking() {
         let mut config = ShardingConfig {
@@ -756,7 +735,6 @@ mod tests {
         );
     }
 
-    /// Тест проверяет корректность конкурентного доступа из нескольких потоков
     #[test]
     fn test_concurrent_access() {
         use std::{sync::Arc, thread};

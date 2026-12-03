@@ -16,8 +16,6 @@ pub mod password;
 pub mod session;
 pub mod tokens;
 
-// Publicly re-export all error types and functions from the submodules to
-// simplify access from external code.
 pub use acl::*;
 pub use config::*;
 pub use manager::*;

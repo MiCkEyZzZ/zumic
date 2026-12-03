@@ -31,10 +31,6 @@ pub struct AuthManager {
     failures: Arc<RwLock<HashMap<String, (u8, Instant)>>>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl AuthManager {
     /// Создаёт нового `AuthManager` без «pepper».
     pub fn new() -> Self {
@@ -225,10 +221,6 @@ impl AuthManager {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для AuthManager
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for AuthManager {
     fn default() -> Self {
         Self::new() // Используя существующий метод `new()` в качестве
@@ -247,7 +239,7 @@ impl Clone for AuthManager {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -256,8 +248,6 @@ mod tests {
 
     use super::*;
 
-    /// Тест проверяет создание пользователя и успешную/неуспешную
-    /// аутентификацию.
     #[tokio::test]
     async fn test_create_and_authenticate() {
         let manager = AuthManager::new();
@@ -277,8 +267,6 @@ mod tests {
         assert!(matches!(err, AuthError::UserNotFound));
     }
 
-    /// Тест проверяет доступ пользователя к командам по категориям
-    /// и индивидуальным разрешениям.
     #[tokio::test]
     async fn test_authorize_command() {
         let manager = AuthManager::new();
@@ -306,8 +294,6 @@ mod tests {
         assert!(matches!(err, AuthError::Acl(AclError::PermissionDenied)));
     }
 
-    /// Тест проверяет, что работает ограничение доступа к ключам
-    /// по шаблону.
     #[tokio::test]
     async fn test_authorize_key() {
         let manager = AuthManager::new();
@@ -326,8 +312,6 @@ mod tests {
         assert!(matches!(err, AuthError::Acl(AclError::PermissionDenied)));
     }
 
-    /// Тест проверяет, что при множестве неудачных попыток входа
-    /// срабатывает rate-limiting.
     #[tokio::test]
     async fn test_rate_limiting() {
         let manager = AuthManager::new();

@@ -46,10 +46,6 @@ pub struct TokenManager {
     hmac_key: Arc<RwLock<Hmac<Sha256>>>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl TokenConfig {
     pub fn with_secret(secret: impl Into<String>) -> Self {
         Self {
@@ -170,7 +166,7 @@ impl TokenManager {
 
         let now = Self::current_timestamp();
         if claims.exp < now {
-            return Err(AuthError::InvalidToken {
+            Err(AuthError::InvalidToken {
                 reason: "asd".to_string(),
             })?;
         }
@@ -272,10 +268,6 @@ impl TokenManager {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для TokenConfig
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for TokenConfig {
     fn default() -> Self {
         Self {
@@ -289,7 +281,7 @@ impl Default for TokenConfig {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]

@@ -23,6 +23,7 @@ const U64_CASES: &[(&str, u64)] = &[
     ("u64_max", u64::MAX),
 ];
 
+#[allow(clippy::approx_constant)]
 const F64_CASES: &[(&str, f64)] = &[
     ("zero", 0.0),
     ("one", 1.0),

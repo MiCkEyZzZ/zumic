@@ -54,13 +54,7 @@ pub struct InPersistentStore {
     aof_path: PathBuf,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl InPersistentStore {
-    /// Создаёт новое хранилище с журналом AOF и sharded индексом.
-    /// При инициализации восстанавливает состояние из AOF.
     pub fn new<P: AsRef<Path>>(
         path: P,
         config: PersistentStoreConfig,
@@ -90,41 +84,34 @@ impl InPersistentStore {
         Ok(store)
     }
 
-    /// Возвращает информацию о шардировании.
     pub fn sharding_info(&self) -> (usize, GlobalShardStats) {
         (self.index.num_shards(), self.index.global_stats())
     }
 
-    /// Возвращает метрики по всем шардам (для мониторинга).
     pub fn get_shard_metrics(&self) -> Vec<ShardMetricsSnapshot> {
         self.index.collect_metrics()
     }
 
-    /// Возвращает метрики компактирования
     pub fn get_compaction_metrics(&self) -> Option<CompactionMetrics> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         recovery_guard.compaction_manager().map(|cm| cm.metrics())
     }
 
-    /// Возвращение метрики восстановления
     pub fn get_recovery_metrics(&self) -> RecoveryMetrics {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         recovery_guard.recovery_metrics()
     }
 
-    /// Вручную запускает компактирование
     pub fn trigger_compaction(&self) -> StoreResult<()> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         recovery_guard.trigger_compaction()
     }
 
-    /// Создаёт снимки вручную
     pub fn create_snapshot(&self) -> StoreResult<SnapshotInfo> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         recovery_guard.create_snapshot()
     }
 
-    /// Получает информацию о последнем снимке
     pub fn get_latest_snapshot_info(&self) -> StoreResult<Option<SnapshotInfo>> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         if let Some(cm) = recovery_guard.compaction_manager() {
@@ -134,20 +121,17 @@ impl InPersistentStore {
         }
     }
 
-    /// Возвращает размер AOF файла
     pub fn get_aof_size(&self) -> u64 {
         std::fs::metadata(&self.aof_path)
             .map(|m| m.len())
             .unwrap_or(0)
     }
 
-    /// Возвращает метрики AOF
     pub fn get_aof_metrics(&self) -> AofMetrics {
         let aof_guard = self.aof.lock().unwrap();
         aof_guard.metrics()
     }
 
-    /// Graceful shutdown с сохранением состояния
     pub fn shutdown(&self) -> StoreResult<()> {
         // Финальный flush AOF
         {
@@ -173,7 +157,6 @@ impl InPersistentStore {
         Ok(())
     }
 
-    /// Инициализация компактирования и восстановления состояния
     #[allow(dead_code)]
     fn initialize_and_recover(&self) -> StoreResult<()> {
         // Инициализируем менеджер восстановления
@@ -200,8 +183,6 @@ impl InPersistentStore {
         Ok(())
     }
 
-    /// Восстанавливает состояние из AOF журнала.
-    /// Восстанавливает состояние из AOF журнала.
     fn replay_aof(&self) -> StoreResult<()> {
         let mut aof_guard = self.aof.lock().unwrap();
 
@@ -236,8 +217,6 @@ impl InPersistentStore {
         Ok(())
     }
 
-    /// Блокирует два шарда для записи (в порядке id) и выполняет замыкание,
-    /// передавая mutable reference на их HashMap'ы.
     fn with_two_shards_write<F, R>(
         &self,
         a: usize,
@@ -268,7 +247,6 @@ impl InPersistentStore {
 }
 
 impl Storage for InPersistentStore {
-    /// Устанавливает значение по ключу, логируя операцию в AOF.
     fn set(
         &self,
         key: &Sds,
@@ -300,7 +278,6 @@ impl Storage for InPersistentStore {
         Ok(())
     }
 
-    /// Получает значение по ключу, если оно существует.
     fn get(
         &self,
         key: &Sds,
@@ -314,7 +291,6 @@ impl Storage for InPersistentStore {
         })
     }
 
-    /// Удаляет ключ, если он есть, и логирует удаление в AOF.
     fn del(
         &self,
         key: &Sds,
@@ -342,8 +318,112 @@ impl Storage for InPersistentStore {
         Ok(existed)
     }
 
-    /// Устанавливает несколько пар ключ-значение сразу.
-    /// Оптимизирован для минимизации cross-shard locks.
+    fn incr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        self.incrby(key, 1)
+    }
+
+    fn incrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        let key_b = key.as_bytes();
+        let shard = self.index.get_shard(key_b);
+
+        let (next, val_bytes) = shard.write(|data| {
+            let current: i64 = match data.get(key_b) {
+                Some(raw) => match Value::from_bytes(raw)? {
+                    Value::Int(v) => v,
+                    Value::Str(s) => s
+                        .as_str()?
+                        .parse::<i64>()
+                        .map_err(|_| StoreError::InvalidType)?,
+                    _ => return Err(StoreError::InvalidType),
+                },
+                None => 0,
+            };
+
+            let next = current.checked_add(delta).ok_or(StoreError::InvalidType)?;
+
+            let val = Value::Int(next);
+            let bytes = val.to_bytes();
+
+            let was_new = !data.contains_key(key_b);
+            data.insert(key_b.to_vec(), bytes.clone());
+
+            if was_new {
+                if let Some(metrics) = shard.metrics.as_ref() {
+                    metrics.increment_key_count();
+                }
+            }
+
+            Ok((next, bytes))
+        })?;
+
+        {
+            let mut aof = self.aof.lock().unwrap();
+            aof.append_set(key_b, &val_bytes)?;
+        }
+
+        Ok(next)
+    }
+
+    fn decr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        self.decrby(key, 1)
+    }
+
+    fn decrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        let key_b = key.as_bytes();
+        let shard = self.index.get_shard(key_b);
+
+        let (next, val_bytes) = shard.write(|data| {
+            let current: i64 = match data.get(key_b) {
+                Some(raw) => match Value::from_bytes(raw)? {
+                    Value::Int(v) => v,
+                    Value::Str(s) => s
+                        .as_str()?
+                        .parse::<i64>()
+                        .map_err(|_| StoreError::InvalidType)?,
+                    _ => return Err(StoreError::InvalidType),
+                },
+                None => 0,
+            };
+
+            let next = current.checked_sub(delta).ok_or(StoreError::InvalidType)?;
+
+            let val = Value::Int(next);
+            let bytes = val.to_bytes();
+
+            let was_new = !data.contains_key(key_b);
+            data.insert(key_b.to_vec(), bytes.clone());
+
+            if was_new {
+                if let Some(metrics) = shard.metrics.as_ref() {
+                    metrics.increment_key_count();
+                }
+            }
+
+            Ok((next, bytes))
+        })?;
+
+        {
+            let mut aof = self.aof.lock().unwrap();
+            aof.append_set(key_b, &val_bytes)?;
+        }
+
+        Ok(next)
+    }
+
     fn mset(
         &self,
         entries: Vec<(&Sds, Value)>,
@@ -390,8 +470,6 @@ impl Storage for InPersistentStore {
         Ok(())
     }
 
-    /// Получает значения по списку ключей.
-    /// Оптимизирован для минимизации cross-shard locks.
     fn mget(
         &self,
         keys: &[&Sds],
@@ -430,8 +508,6 @@ impl Storage for InPersistentStore {
         Ok(result)
     }
 
-    /// Переименовывает ключ, если он существует.
-    /// Удаляет старый и добавляет новый, логируя оба действия.
     fn rename(
         &self,
         from: &Sds,
@@ -505,7 +581,6 @@ impl Storage for InPersistentStore {
         }
     }
 
-    /// Как `rename`, но не переименовывает, если целевой ключ уже существует.
     fn renamenx(
         &self,
         from: &Sds,
@@ -586,7 +661,6 @@ impl Storage for InPersistentStore {
     }
 
     /// Очищает всё in-memory содержимое всех шардов.
-    /// Очищает всё in-memory содержимое всех шардов.
     fn flushdb(&self) -> StoreResult<()> {
         for shard in self.index.all_shards().iter() {
             shard.write(|data| {
@@ -602,8 +676,6 @@ impl Storage for InPersistentStore {
         Ok(())
     }
 
-    /// Добавляет точку (member, lon, lat) в гео-множество по ключу.
-    /// Возвращает `true`, если member был добавлен впервые.
     fn geo_add(
         &self,
         key: &Sds,
@@ -679,8 +751,6 @@ impl Storage for InPersistentStore {
         Ok(result.1)
     }
 
-    /// Вычисляет расстояние между двумя членами множества в единицах `unit`.
-    /// Если один из членов не найден, возвращает `None`.
     fn geo_dist(
         &self,
         key: &Sds,
@@ -722,8 +792,6 @@ impl Storage for InPersistentStore {
         })
     }
 
-    /// Возвращает координаты `member` в GeoPoint, или `None`, если member не
-    /// найден.
     fn geo_pos(
         &self,
         key: &Sds,
@@ -756,8 +824,6 @@ impl Storage for InPersistentStore {
         })
     }
 
-    /// Находит всех членов в радиусе `radius` вокруг точки `(lon, lat)`.
-    /// Возвращает вектор `(member, distance, GeoPoint)` в единицах `unit`.
     fn geo_radius(
         &self,
         key: &Sds,
@@ -809,7 +875,6 @@ impl Storage for InPersistentStore {
         })
     }
 
-    /// Аналогично `geo_radius`, но центр задаётся существующим `member`.
     fn geo_radius_by_member(
         &self,
         key: &Sds,
@@ -1107,14 +1172,11 @@ impl Storage for InPersistentStore {
         Ok(out)
     }
 
-    /// Возвращает общее количество ключей во всех шардах.
     fn dbsize(&self) -> StoreResult<usize> {
         let stats = self.index.global_stats();
         Ok(stats.total_keys as usize)
     }
 
-    /// Сохраняет текущее состояние базы данных на диск.
-    /// Выполняет flush AOF и создаёт snapshot.
     fn save(&self) -> StoreResult<()> {
         // 1. Сначала делаем fsync AOF файла
         {
@@ -1136,10 +1198,6 @@ impl Storage for InPersistentStore {
         Ok(())
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для ListPack
-////////////////////////////////////////////////////////////////////////////////
 
 impl Default for PersistentStoreConfig {
     fn default() -> Self {
@@ -1163,7 +1221,7 @@ impl Drop for InPersistentStore {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -1190,8 +1248,6 @@ mod tests {
         InPersistentStore::new(temp_file, config)
     }
 
-    /// Тест проверяет, что можно записать ключ и получить его значение, и ключ
-    /// попадает в правильный шард
     #[test]
     fn test_set_and_get() -> StoreResult<()> {
         let store = new_sharded_store(4)?;
@@ -1211,8 +1267,6 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет, что можно массово записать и прочитать ключи (mset/mget)
-    /// и шардирование распределяет ключи сбалансировано
     #[test]
     fn test_sharded_mset_mget() -> StoreResult<()> {
         let store = new_sharded_store(3)?;
@@ -1264,8 +1318,6 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет, что AOF корректно записывает операции, поддерживает
-    /// replay и cross-shard rename
     #[test]
     fn test_aof_replay_and_cross_shard_rename() -> StoreResult<()> {
         // создаём отдельный temp file, чтобы можно было переоткрыть store и проверить
@@ -1316,7 +1368,6 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет, что flushdb удаляет все ключи и сбрасывает метрики
     #[test]
     fn test_flushdb_clears_all_and_metrics_zeroed() -> StoreResult<()> {
         let store = new_sharded_store(3)?;
@@ -1347,8 +1398,6 @@ mod tests {
         Ok(())
     }
 
-    /// Тест проверяет, что геопозиции корректно добавляются и distance
-    /// возвращает положительное значение
     #[test]
     fn test_geo_add_pos_and_dist() -> StoreResult<()> {
         let store = new_sharded_store(2)?;

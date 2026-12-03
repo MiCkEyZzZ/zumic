@@ -1,35 +1,48 @@
-use std::{fmt, num::IntErrorKind};
+//! Numeric conversions for [`Sds`].
+//!
+//! Formats integers and floats without heap allocation and parses numeric
+//! values with overflow detection.
+
+use std::fmt;
 
 use crate::Sds;
 
+/// Errors returned when converting an [`Sds`] value to a numeric type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdsNumericError {
+    /// The input contains no bytes.
     Empty,
+
+    /// The input is not a valid integer representation for the requested type.
     InvalidInteger,
+
+    /// The input is not a valid floating-point representation.
     InvalidFloat,
+
+    /// The parsed numeric value is outside the destination type's range.
     Overflow,
+
+    /// The input bytes are not valid UTF-8.
     InvalidUtf8,
 }
 
-/// Стековый буфер дляформатирования `f64` без heap-аллокации.
+/// Fixed-capacity byte buffer used to collect formatted output.
 struct StackFmtBuf<const N: usize> {
     buf: [u8; N],
     len: usize,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl<const N: usize> StackFmtBuf<N> {
+    /// Creates an empty buffer with a capacity of `N` bytes.
     #[inline]
-    fn new() -> Self {
+    const fn new() -> Self {
         Self {
             buf: [0u8; N],
             len: 0,
         }
     }
 
+    /// Returns the initialized portion of the buffer.
     #[inline]
     fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
@@ -37,6 +50,9 @@ impl<const N: usize> StackFmtBuf<N> {
 }
 
 impl<const N: usize> std::fmt::Write for StackFmtBuf<N> {
+    /// Appends `s` to the initialized buffer region.
+    ///
+    /// Returns [`fmt::Error`] if the resulting length would exceed `N`.
     #[inline]
     fn write_str(
         &mut self,
@@ -57,7 +73,9 @@ impl<const N: usize> std::fmt::Write for StackFmtBuf<N> {
 }
 
 impl Sds {
-    /// Создаёт `Sds` из `i64` без использования `format!` и без heap-аллокации.
+    /// Creates `Sds` from `i64` without using `format!` and without heap
+    /// allocation.
+    #[must_use]
     pub fn from_i64(n: i64) -> Self {
         let mut buf = [0u8; 20];
         let slice = write_i64(n, &mut buf);
@@ -65,7 +83,9 @@ impl Sds {
         Self::from_bytes(slice)
     }
 
-    /// Создаёт `Sds` из `u64` без использования `format!` и без heap-аллокации.
+    /// Creates `Sds` from `u64` without using `format!` and without heap
+    /// allocation.
+    #[must_use]
     pub fn from_u64(n: u64) -> Self {
         let mut buf = [0u8; 20];
         let slice = write_u64(n, &mut buf);
@@ -73,18 +93,31 @@ impl Sds {
         Self::from_bytes(slice)
     }
 
-    /// Создаёт `Sds` из `f64` без heap-аллокации.
+    /// Creates `Sds` from `f64` without heap allocation.
+    ///
+    /// Uses the shortest decimal representation that round-trips back to the
+    /// same `f64`. The stack buffer is large enough for the longest possible
+    /// `Display` output (`f64::MIN_POSITIVE` and subnormals are ~326 bytes,
+    /// `f64::MAX` is 309 digits), so no heap allocation or panic can occur.
+    #[must_use]
     pub fn from_f64(n: f64) -> Self {
         use std::fmt::Write as FmtWrite;
 
-        let mut buf = StackFmtBuf::<32>::new();
+        // Worst case for `{}` on f64 is bounded well below 512 bytes.
+        let mut buf = StackFmtBuf::<512>::new();
 
-        write!(buf, "{n}").expect("StackFmtBuf overflow");
+        if write!(buf, "{n}").is_err() {
+            // Unreachable for any f64; fall back to a safe value instead of
+            // panicking on a formatting error.
+            return Self::from_str("0");
+        }
 
         Self::from_bytes(buf.as_bytes())
     }
 
-    /// Парсит строку как `i64`.
+    /// Parses the string as `i64` without an intermediate `String`.
+    ///
+    /// # Errors
     pub fn to_i64(&self) -> Result<i64, SdsNumericError> {
         let bytes = self.as_slice();
 
@@ -92,17 +125,14 @@ impl Sds {
             return Err(SdsNumericError::Empty);
         }
 
-        // from_utf8 на ASCII-цифрах - константная работа без копирования.
-        let s = std::str::from_utf8(bytes).map_err(|_| SdsNumericError::InvalidUtf8)?;
+        std::str::from_utf8(bytes).map_err(|_| SdsNumericError::InvalidUtf8)?;
 
-        s.parse::<i64>().map_err(|e| match e.kind() {
-            IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => SdsNumericError::Overflow,
-            IntErrorKind::Empty => SdsNumericError::Empty,
-            _ => SdsNumericError::InvalidInteger,
-        })
+        parse_i64(bytes)
     }
 
-    /// Парсит строку как `u64`.
+    /// Parses the string as `u64` without an intermediate `String`.
+    ///
+    /// # Errors
     pub fn to_u64(&self) -> Result<u64, SdsNumericError> {
         let bytes = self.as_slice();
 
@@ -110,16 +140,14 @@ impl Sds {
             return Err(SdsNumericError::Empty);
         }
 
-        let s = std::str::from_utf8(bytes).map_err(|_| SdsNumericError::InvalidUtf8)?;
+        std::str::from_utf8(bytes).map_err(|_| SdsNumericError::InvalidUtf8)?;
 
-        s.parse::<u64>().map_err(|e| match e.kind() {
-            IntErrorKind::PosOverflow => SdsNumericError::Overflow,
-            IntErrorKind::Empty => SdsNumericError::Empty,
-            _ => SdsNumericError::InvalidInteger,
-        })
+        parse_u64(bytes)
     }
 
-    /// Парсит строку как `f64`.
+    /// Parses the string as `f64`.
+    ///
+    /// # Errors
     pub fn to_f64(&self) -> Result<f64, SdsNumericError> {
         let bytes = self.as_slice();
 
@@ -132,7 +160,8 @@ impl Sds {
         s.parse::<f64>().map_err(|_| SdsNumericError::InvalidFloat)
     }
 
-    /// Проверяет, является ли строка валидным целым числом.
+    /// Returns whether the byte sequence consists of an optional sign followed
+    /// by one or more ASCII decimal digits.
     #[inline]
     pub fn is_integer(&self) -> bool {
         let bytes = self.as_slice();
@@ -151,12 +180,12 @@ impl Sds {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Внутренние функции
-////////////////////////////////////////////////////////////////////////////////
-
-/// Записывает десятичное представление `n` (i64) в `buf[..20]` начиная
-/// с индекса 0. Возвращает количество записанных байт.
+/// Writes an `i64` as decimal ASCII into a fixed 20-byte buffer.
+///
+/// Digits are written from the end of the buffer toward the beginning so the
+/// conversion avoids reversing a temporary sequence. The returned slice covers
+/// only the bytes written. Twenty bytes are sufficient for the sign and the
+/// decimal digits of `i64::MIN`.
 #[inline]
 fn write_i64(
     n: i64,
@@ -185,8 +214,11 @@ fn write_i64(
     &buf[pos..20]
 }
 
-/// Записывает десятичное представление `n` (u64) в `buf[..20]`.
-/// Возвращает количество записанных байт.
+/// Writes a `u64` as decimal ASCII into a fixed 20-byte buffer.
+///
+/// Digits are written from the end of the buffer toward the beginning. The
+/// returned slice covers only the bytes written; the 20-byte capacity is enough
+/// for every value in the `u64` range.
 #[inline]
 fn write_u64(
     mut n: u64,
@@ -208,8 +240,46 @@ fn write_u64(
     &buf[pos..20]
 }
 
-/// Парсит байты как `i64` без промежуточного `String`.
-#[allow(dead_code)]
+/// Parses a byte slice as `u64` without creating an intermediate [`String`].
+fn parse_u64(bytes: &[u8]) -> Result<u64, SdsNumericError> {
+    if bytes.is_empty() {
+        return Err(SdsNumericError::Empty);
+    }
+
+    let (neg, digs) = match bytes[0] {
+        b'-' => (true, &bytes[1..]),
+        b'+' => (false, &bytes[1..]),
+        _ => (false, bytes),
+    };
+
+    if neg {
+        return Err(SdsNumericError::InvalidInteger);
+    }
+
+    if digs.is_empty() {
+        return Err(SdsNumericError::InvalidInteger);
+    }
+
+    let mut result: u64 = 0;
+
+    for &b in digs {
+        if !b.is_ascii_digit() {
+            return Err(SdsNumericError::InvalidInteger);
+        }
+
+        result = result
+            .checked_mul(10)
+            .and_then(|r| r.checked_add(u64::from(b - b'0')))
+            .ok_or(SdsNumericError::Overflow)?;
+    }
+
+    Ok(result)
+}
+
+/// Magnitude of `i64::MIN` as an unsigned value.
+const I64_MIN_MAGNITUDE: u64 = (i64::MAX as u64) + 1;
+
+/// Parses a byte slice as `i64` without creating an intermediate [`String`].
 fn parse_i64(bytes: &[u8]) -> Result<i64, SdsNumericError> {
     if bytes.is_empty() {
         return Err(SdsNumericError::Empty);
@@ -234,28 +304,26 @@ fn parse_i64(bytes: &[u8]) -> Result<i64, SdsNumericError> {
 
         result = result
             .checked_mul(10)
-            .and_then(|r| r.checked_add((b - b'0') as u64))
+            .and_then(|r| r.checked_add(u64::from(b - b'0')))
             .ok_or(SdsNumericError::Overflow)?;
     }
 
     if neg {
-        if result > i64::MAX as u64 + 1 {
+        if result > I64_MIN_MAGNITUDE {
             return Err(SdsNumericError::Overflow);
         }
 
-        Ok(result.wrapping_neg() as i64)
+        if result == I64_MIN_MAGNITUDE {
+            return Ok(i64::MIN);
+        }
+
+        let magnitude = i64::try_from(result).map_err(|_| SdsNumericError::Overflow)?;
+
+        Ok(-magnitude)
     } else {
-        if result > i64::MAX as u64 {
-            return Err(SdsNumericError::Overflow);
-        }
-
-        Ok(result as i64)
+        i64::try_from(result).map_err(|_| SdsNumericError::Overflow)
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для SdsNumericError
-////////////////////////////////////////////////////////////////////////////////
 
 impl fmt::Display for SdsNumericError {
     fn fmt(
@@ -277,7 +345,7 @@ impl fmt::Display for SdsNumericError {
 impl std::error::Error for SdsNumericError {}
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -382,6 +450,7 @@ mod tests {
             let back = s
                 .to_u64()
                 .unwrap_or_else(|e| panic!("roundtrip failed for {n}: {e}"));
+
             assert_eq!(n, back);
         }
     }
@@ -402,7 +471,7 @@ mod tests {
     #[allow(clippy::approx_constant)]
     #[test]
     fn from_f64_fractions() {
-        assert_eq!(Sds::from_f64(3.14).as_str().unwrap(), "3.14");
+        assert_eq!(Sds::from_f64(3.15).as_str().unwrap(), "3.15");
         assert_eq!(Sds::from_f64(-0.5).as_str().unwrap(), "-0.5");
     }
 
@@ -459,8 +528,10 @@ mod tests {
         let invalid = [
             "abc", "1.5", "1e10", " 1", "1 ", "-", "+", "1-2", "1_000", "0x1F",
         ];
+
         for input in &invalid {
             let result = Sds::from_str(input).to_i64();
+
             assert!(
                 matches!(result, Err(SdsNumericError::InvalidInteger)),
                 "expected InvalidInteger for {input:?}, got {result:?}"
@@ -476,6 +547,7 @@ mod tests {
     #[test]
     fn to_i64_invalid_utf8() {
         let s = Sds::from_vec(vec![0xFF, 0xFE]);
+
         assert_eq!(s.to_i64(), Err(SdsNumericError::InvalidUtf8));
     }
 
@@ -522,8 +594,9 @@ mod tests {
     #[allow(clippy::approx_constant)]
     #[test]
     fn to_f64_fractions() {
-        let v = Sds::from_str("3.14").to_f64().unwrap();
-        assert!((v - 3.14f64).abs() < 1e-10);
+        let v = Sds::from_str("3.15").to_f64().unwrap();
+
+        assert!((v - 3.15f64).abs() < 1e-10);
     }
 
     #[test]
@@ -571,6 +644,7 @@ mod tests {
     #[test]
     fn is_integer_invalid() {
         let invalid = ["", "-", "+", "1.5", "1e10", " 1", "1 ", "abc", "1-2"];
+
         for s in &invalid {
             assert!(!Sds::from_str(s).is_integer(), "expected false for {s:?}");
         }
@@ -581,6 +655,7 @@ mod tests {
         // Проверяем что is_integer работает и на heap-строках.
         let long_num = "9".repeat(Sds::INLINE_CAP + 1);
         let s = Sds::from_str(&long_num);
+
         assert!(!s.is_inline(), "there must be a heap for this test");
         assert!(s.is_integer());
     }
@@ -589,6 +664,7 @@ mod tests {
     fn is_integer_on_heap_invalid() {
         let long_str = "a".repeat(Sds::INLINE_CAP + 1);
         let s = Sds::from_str(&long_str);
+
         assert!(!s.is_inline());
         assert!(!s.is_integer());
     }

@@ -1,8 +1,3 @@
-//! `ListPack` — это структура данных, предназначенная для хранения
-//! последовательности байтовых элементов. Каждый элемент предваряется длиной,
-//! закодированной в формате переменной длины (varint), а весь список
-//! завершается специальным байтом 0xFF.
-
 /// Динамический список элементов переменной длины в бинарном формате.
 ///
 /// `ListPack` хранит элементы в виде последовательности байт с кодированием
@@ -20,10 +15,6 @@ pub struct ListPack {
     /// Количество элементов в списке
     num_entries: usize,
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
 
 impl ListPack {
     /// Создаёт новый пустой `ListPack`.
@@ -600,10 +591,6 @@ impl ListPack {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для ListPack
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for ListPack {
     /// Реализация `Default`, создающая новый пустой `ListPack`.
     fn default() -> Self {
@@ -612,29 +599,25 @@ impl Default for ListPack {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Тест проверяет, что `pop_front` на пустом списке возвращает `None`.
     #[test]
     fn test_pop_front_empty() {
         let mut lp = ListPack::new();
         assert_eq!(lp.pop_front(), None);
     }
 
-    /// Тест проверяет, что `pop_back` на пустом списке возвращает `None`.
     #[test]
     fn test_pop_back_empty() {
         let mut lp = ListPack::new();
         assert_eq!(lp.pop_back(), None);
     }
 
-    /// Тест проверяет корректное извлечение единственного элемента через
-    /// `pop_front` и сброс состояния списка после опустошения.
     #[test]
     fn test_pop_front_single_element() {
         let mut lp = ListPack::new();
@@ -657,8 +640,6 @@ mod tests {
         assert_eq!(lp.pop_back(), None);
     }
 
-    /// Тест проверяет последовательное удаление элементов из начала списка
-    /// и сохранение корректного порядка.
     #[test]
     fn test_pop_front_multiple_elements() {
         let mut lp = ListPack::new();
@@ -676,8 +657,6 @@ mod tests {
         assert_eq!(lp.pop_front(), None);
     }
 
-    /// Тест проверяет последовательное удаление элементов с конца списка
-    /// и корректный LIFO-порядок.
     #[test]
     fn test_pop_back_multiple_elements() {
         let mut lp = ListPack::new();
@@ -695,8 +674,6 @@ mod tests {
         assert_eq!(lp.pop_back(), None);
     }
 
-    /// Тест проверяет корректную работу смешанных операций `push_front`,
-    /// `push_back`, `pop_front` и `pop_back`.
     #[test]
     fn test_push_pop_mixed() {
         let mut lp = ListPack::new();
@@ -711,8 +688,6 @@ mod tests {
         assert_eq!(lp.pop_front(), None);
     }
 
-    /// Тест проверяет, что после `pop_front` оставшиеся элементы
-    /// доступны по корректным индексам.
     #[test]
     fn test_pop_front_maintains_remaining_elements() {
         let mut lp = ListPack::new();
@@ -726,8 +701,6 @@ mod tests {
         assert_eq!(lp.get(1), Some(b"c".as_ref()));
     }
 
-    /// Тест проверяет, что после `pop_back` оставшиеся элементы
-    /// сохраняют корректный порядок.
     #[test]
     fn test_pop_back_maintains_remaining_elements() {
         let mut lp = ListPack::new();
@@ -741,8 +714,6 @@ mod tests {
         assert_eq!(lp.get(1), Some(b"b".as_ref()));
     }
 
-    /// Тест проверяет, что при массовом `pop_front` происходит корректное
-    /// рецентрирование буфера без потери данных.
     #[test]
     fn test_pop_front_recentering() {
         let mut lp = ListPack::new();
@@ -768,8 +739,6 @@ mod tests {
         assert!(lp.head < lp.data.len() * 3 / 4);
     }
 
-    /// Тест проверяет корректную работу `pop_front` и `pop_back`
-    /// с большими элементами данных.
     #[test]
     fn test_pop_operations_with_large_elements() {
         let mut lp = ListPack::new();
@@ -785,7 +754,6 @@ mod tests {
         assert_eq!(lp.len(), 0);
     }
 
-    /// Тест проверяет корректность вставки после `pop_front`.
     #[test]
     fn test_pop_front_then_push_back() {
         let mut lp = ListPack::new();
@@ -800,7 +768,6 @@ mod tests {
         assert_eq!(lp.get(1), Some(b"3".as_ref()));
     }
 
-    /// Тест проверяет корректность вставки в начало после `pop_back`.
     #[test]
     fn test_pop_back_then_push_front() {
         let mut lp = ListPack::new();
@@ -815,8 +782,6 @@ mod tests {
         assert_eq!(lp.get(1), Some(b"1".as_ref()));
     }
 
-    /// Тест проверяет корректность работы итератора
-    /// после последовательных операций удаления.
     #[test]
     fn test_iterator_after_pop_operations() {
         let mut lp = ListPack::new();
@@ -835,8 +800,6 @@ mod tests {
         assert_eq!(collected[6], vec![8]);
     }
 
-    /// Тест проверяет устойчивость `pop_front` при большом количестве элементов
-    /// и сохранение строгого FIFO-порядка.
     #[test]
     fn test_stress_pop_front() {
         let mut lp = ListPack::new();
@@ -857,8 +820,6 @@ mod tests {
         assert_eq!(lp.pop_front(), None);
     }
 
-    /// Тест проверяет устойчивость `pop_back` при большом количестве элементов
-    /// и сохранение строгого LIFO-порядка.
     #[test]
     fn test_stress_pop_back() {
         let mut lp = ListPack::new();
@@ -1107,8 +1068,6 @@ mod tests {
         assert_eq!(collected[3], b"a");
     }
 
-    /// Тест проверяет корректную очистку пустого списка через `clear`
-    /// и сохранение инвариантов буфера.
     #[test]
     fn test_clear_empty_list() {
         let mut lp = ListPack::new();
@@ -1122,8 +1081,6 @@ mod tests {
         assert_eq!(lp.data[lp.head], 0xFF);
     }
 
-    /// Тест проверяет, что `clear` полностью очищает непустой список
-    /// и корректно сбрасывает состояние.
     #[test]
     fn test_clear_non_empty_list() {
         let mut lp = ListPack::new();
@@ -1138,8 +1095,6 @@ mod tests {
         assert_eq!(lp.data[lp.head], 0xFF);
     }
 
-    /// Тест проверяет возможность повторного использования списка
-    /// после вызова `clear`.
     #[test]
     fn test_clear_then_reuse() {
         let mut lp = ListPack::new();
@@ -1150,8 +1105,6 @@ mod tests {
         assert_eq!(lp.pop_front(), Some(b"y".to_vec()));
     }
 
-    /// Тест проверяет, что `clear` не изменяет ёмкость буфера
-    /// и корректно восстанавливает `head`, `tail` и `num_entries`.
     #[test]
     fn test_clear_reuses_buffer() {
         let mut lp = ListPack::new();
@@ -1166,8 +1119,6 @@ mod tests {
         assert_eq!(lp.num_entries, 0);
     }
 
-    /// Тест проверяет, что `truncate` с длиной больше текущей
-    /// не изменяет содержимое списка.
     #[test]
     fn test_truncate_no_op_when_len_greater() {
         let mut lp = ListPack::new();
@@ -1181,8 +1132,6 @@ mod tests {
         assert_eq!(lp.get(2), Some(b"c".as_ref()));
     }
 
-    /// Тест проверяет, что `truncate` с длиной, равной текущей,
-    /// является no-op.
     #[test]
     fn test_truncate_no_op_when_len_equal() {
         let mut lp = ListPack::new();
@@ -1195,8 +1144,6 @@ mod tests {
         assert_eq!(lp.get(1), Some(b"2".as_ref()));
     }
 
-    /// Тест проверяет корректное удаление хвостовых элементов
-    /// при уменьшении длины через `truncate`.
     #[test]
     fn test_truncate_to_smaller_length() {
         let mut lp = ListPack::new();
@@ -1206,13 +1153,11 @@ mod tests {
         assert_eq!(lp.len(), 5);
         lp.truncate(2);
         assert_eq!(lp.len(), 2);
-        assert_eq!(lp.get(0), Some(&[b'0'][..]));
-        assert_eq!(lp.get(1), Some(&[b'1'][..]));
+        assert_eq!(lp.get(0), Some(&b"0"[..]));
+        assert_eq!(lp.get(1), Some(&b"1"[..]));
         assert_eq!(lp.get(2), None);
     }
 
-    /// Тест проверяет, что `truncate(0)` полностью очищает список
-    /// и корректно сбрасывает внутреннее состояние.
     #[test]
     fn test_truncate_to_zero() {
         let mut lp = ListPack::new();
@@ -1228,8 +1173,6 @@ mod tests {
         assert_eq!(lp.tail, lp.head + 1);
     }
 
-    /// Тест проверяет расширение списка через `resize`
-    /// с заполнением значением `fill`.
     #[test]
     fn test_resize_grow() {
         let mut lp = ListPack::new();
@@ -1243,8 +1186,6 @@ mod tests {
         assert_eq!(lp.get(4), Some(b"x".as_ref()));
     }
 
-    /// Тест проверяет корректное сокращение списка
-    /// при `resize` в меньшую сторону.
     #[test]
     fn test_resize_shrink() {
         let mut lp = ListPack::new();
@@ -1257,8 +1198,6 @@ mod tests {
         assert_eq!(lp.get(1), None);
     }
 
-    /// Тест проверяет, что `resize` с той же длиной
-    /// не изменяет список.
     #[test]
     fn test_resize_no_change() {
         let mut lp = ListPack::new();
@@ -1269,7 +1208,6 @@ mod tests {
         assert_eq!(lp.get(0), Some(b"alpha".as_ref()));
     }
 
-    /// Тест проверяет, что `resize(0)` полностью очищает список.
     #[test]
     fn test_resize_to_zero() {
         let mut lp = ListPack::new();
@@ -1279,8 +1217,6 @@ mod tests {
         assert_eq!(lp.pop_front(), None);
     }
 
-    /// Тест проверяет корректное расширение пустого списка
-    /// через `resize`.
     #[test]
     fn test_resize_from_empty() {
         let mut lp = ListPack::new();
@@ -1290,7 +1226,6 @@ mod tests {
         assert_eq!(lp.get(2), Some(b"F".as_ref()));
     }
 
-    /// Тест проверяет работу `resize` с большими элементами данных.
     #[test]
     fn test_resize_with_large_fill() {
         let mut lp = ListPack::new();

@@ -1,33 +1,31 @@
 [advisories]
-# Включить проверку на уязвимость
+# Fail on yanked/unmaintained/unsound dependencies and known advisories.
 enabled = true
-# Сообщаем об опасных зависимостях, даже если они не в Cargo.lock
-yanked = "deny"       # Запрещаем зависимости, которые были отозваны
-unmaintained = "deny" # Запрещаем не поддерживаемые библиотеки
-unsound = "deny"      # Запрещаем небезопасные зависимости
+yanked = "deny"
+unmaintained = "deny"
+unsound = "deny"
 
 [licenses]
-# Разрешённые лицензии для зависимостей
+# Allowed dependency licenses.
 allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC"]
-# Явно запрещённые лицензии
+# Explicitly denied licenses.
 deny = ["GPL-3.0", "AGPL-3.0", "LGPL-3.0"]
-# Разрешаем временно использовать зависимости без указанных лицензий (не рекомендовано для продакшена)
+# Warn for dependencies without a detectable license; review before release.
 unlicensed = "warn"
-# Лицензии, которые требуют ручной оценки
 copyleft = "deny"
 
 [bans]
-# Блокировка конкретных версий зависимостей из-за уязвимостей
+# Deny specific vulnerable crate versions.
 deny = [
   { name = "openssl", version = "<0.10.60", reason = "RUSTSEC-2025-0004: use-after-free in select_next_proto" },
   { name = "openssl", version = "0.10.63", reason = "RUSTSEC-2024-0357: MemBio unsoundness" },
 ]
 
-# Запрещаем старые версии time из-за уязвимости
+# Skip vulnerable dependency trees.
 skip-tree = [
   { name = "time", version = "<0.3.20", reason = "RUSTSEC-2020-0071: time::now is unsound" },
 ]
 
 [duplicate]
-# Предупреждения о нескольких версиях одного и того же crate
+# Warn when multiple versions of the same crate are present.
 deny = "warn"

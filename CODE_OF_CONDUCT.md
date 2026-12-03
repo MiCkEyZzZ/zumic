@@ -19,7 +19,7 @@ debate.
 - Prioritize the Community. Act in ways that benefit the wider project,
 not only yourself.
 
-**Unacceptable Behavior**
+**Unacceptable Behavior**:
 
 Examples of unacceptable conduct:
 

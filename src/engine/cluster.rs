@@ -45,16 +45,7 @@ pub struct OperationMetrics {
     pub last_reset: Instant,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl InClusterStore {
-    /// Создаёт новый кластер из переданного списка shard'ов.
-    ///
-    /// # Возвращает:
-    /// - `Cluster` - новый объект кластера с настроенной балансировкой и
-    ///   метриками операций
     pub fn new(shards: Vec<Arc<dyn Storage>>) -> Self {
         let shard_count = shards.len();
         let slot_manager = Arc::new(SlotManager::new(shard_count));
@@ -74,13 +65,6 @@ impl InClusterStore {
         }
     }
 
-    /// Создаёт кластер с кастомным `SlotManager`.
-    ///
-    /// Полезно для тестов или при явном контроле распределения ключей.
-    ///
-    /// # Возвращает:
-    /// - `Cluster` - новый объект кластера с указанным `SlotManager`,
-    ///   настроенной балансировкой и метриками операций
     pub fn new_with_slot_manager(
         shards: Vec<Arc<dyn Storage>>,
         slot_manager: Arc<SlotManager>,
@@ -100,15 +84,6 @@ impl InClusterStore {
         }
     }
 
-    /// Запускает фоновый поток, который периодически проверяет необходимость
-    /// ребалансировки слотов и инициирует миграцию.
-    ///
-    /// Поток проверяет состояние каждые 10 секунд и выполняет миграции,
-    /// если `SlotManager` сигнализирует о необходимости ребалансировки.
-    ///
-    /// # Возвращает:
-    /// - `thread::JoinHandle<()>` - хэндл на запущенный поток, который можно
-    ///   `join` для ожидания завершения
     fn start_rebalancer(
         slot_manager: Arc<SlotManager>,
         shutdown_flag: Arc<Mutex<bool>>,
@@ -150,12 +125,6 @@ impl InClusterStore {
         })
     }
 
-    /// Получает shard по его идентификатору.
-    ///
-    /// # Возвращает:
-    /// - `Ok(Arc<dyn Storage>)` - если shard с указанным идентификатором найден
-    /// - `Err(StoreError::WrongShard)` - если индекс shard'а некорректный; при
-    ///   этом увеличивается счётчик неудачных операций
     fn shard_by_id(
         &self,
         shard_id: ShardId,
@@ -169,19 +138,10 @@ impl InClusterStore {
         }
     }
 
-    /// Преобразует `Sds` в строку `&str` с потерей некорректных UTF-8 байт.
-    ///
-    /// # Возвращает:
-    /// - `Cow<str>` - строковое представление данных; некорректные UTF-8 байты
-    ///   заменяются символом `�`
     fn sds_to_str<'a>(s: &'a Sds) -> std::borrow::Cow<'a, str> {
         std::string::String::from_utf8_lossy(s.as_bytes())
     }
 
-    /// Регистрирует обычную операцию в кластере.
-    ///
-    /// Увеличивает общий счётчик операций и передаёт информацию в
-    /// `SlotManager`.
     fn record_operation(
         &self,
         key: &Sds,
@@ -192,28 +152,16 @@ impl InClusterStore {
         m.total_operations += 1;
     }
 
-    /// Регистрирует cross-shard операцию.
-    ///
-    /// Увеличивает счётчик операций, затрагивающих несколько shard'ов.
     fn record_cross_shard_operation(&self) {
         let mut m = self.operation_metrics.write().unwrap();
         m.cross_shard_operations += 1;
     }
 
-    /// Регистрирует неудачную операцию.
-    ///
-    /// Увеличивает счётчик неудачных операций в метриках.
     fn record_failed_operation(&self) {
         let mut m = self.operation_metrics.write().unwrap();
         m.failed_operations += 1;
     }
 
-    /// Возвращает доступ к `SlotManager`.
-    ///
-    /// Полезно для тестов, мониторинга или анализа распределения слотов.
-    ///
-    /// # Возвращает:
-    /// - `&Arc<SlotManager>` - ссылка на текущий `SlotManager` кластера
     pub fn get_slot_manager(&self) -> &Arc<SlotManager> {
         &self.slot_manager
     }
@@ -252,6 +200,56 @@ impl Storage for InClusterStore {
         let shard_id = self.slot_manager.get_key_shard(key_str.as_ref());
         let shard = self.shard_by_id(shard_id)?;
         shard.del(key)
+    }
+
+    fn incr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        self.record_operation(key);
+        let shard_id = self
+            .slot_manager
+            .get_key_shard(Self::sds_to_str(key).as_ref());
+        let shard = self.shard_by_id(shard_id)?;
+        shard.incr(key)
+    }
+
+    fn incrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        self.record_operation(key);
+        let shard_id = self
+            .slot_manager
+            .get_key_shard(Self::sds_to_str(key).as_ref());
+        let shard = self.shard_by_id(shard_id)?;
+        shard.incrby(key, delta)
+    }
+
+    fn decr(
+        &self,
+        key: &Sds,
+    ) -> StoreResult<i64> {
+        self.record_operation(key);
+        let shard_id = self
+            .slot_manager
+            .get_key_shard(Self::sds_to_str(key).as_ref());
+        let shard = self.shard_by_id(shard_id)?;
+        shard.decr(key)
+    }
+
+    fn decrby(
+        &self,
+        key: &Sds,
+        delta: i64,
+    ) -> StoreResult<i64> {
+        self.record_operation(key);
+        let shard_id = self
+            .slot_manager
+            .get_key_shard(Self::sds_to_str(key).as_ref());
+        let shard = self.shard_by_id(shard_id)?;
+        shard.decrby(key, delta)
     }
 
     fn mset(
@@ -312,7 +310,7 @@ impl Storage for InClusterStore {
             let shard = self.shard_by_id(*shard_id)?;
             let shard_keys: Vec<&Sds> = list.iter().map(|(_, k)| *k).collect();
             let shard_results = shard.mget(&shard_keys)?;
-            for ((idx, _), res) in list.iter().zip(shard_results.into_iter()) {
+            for ((idx, _), res) in list.iter().zip(shard_results) {
                 results[*idx] = res;
             }
         }
@@ -576,12 +574,7 @@ impl Storage for InClusterStore {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для InClusterStore, OperationMetrics
-////////////////////////////////////////////////////////////////////////////////
-
 impl Drop for InClusterStore {
-    /// При уничтожении объекта останавливает фоновый тред ребалансера.
     fn drop(&mut self) {
         // Signal shutdown to background thread
         {
@@ -610,7 +603,7 @@ impl Default for OperationMetrics {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
