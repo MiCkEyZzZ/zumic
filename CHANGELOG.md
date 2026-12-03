@@ -363,6 +363,14 @@
 
 ### Изменено
 
+- **database/skiplist**
+  - Добавлена документация модуля, публичных типов, методов и поведения при poisoning блокировок.
+  - `ShardedSkipList` теперь вычисляет номер шарда через XXH64 с фиксированным seed и версией вместо `DefaultHasher`, поэтому распределение детерминировано между процессами и версиями Rust.
+  - `ShardedSkipList::first`/`last` теперь заранее захватывают read-lock'и всех шардов, а `clear` сбрасывает кэшированную длину до очистки шардов.
+  - В `SkipList::last_node` и `ReverseIter` убраны преобразования `*const`/`*mut`, заменены на `NonNull`/`*const`; исправлены замечания clippy `ref_as_ptr`, `ptr_cast_constness` и `explicit_iter_loop`.
+  - Read-only API помечены `#[must_use]`.
+  - Добавлен детерминированный randomized-тест `test_random_ops_against_btreemap`, сравнивающий insert/remove/search с `BTreeMap`.
+
 - Обновлён Makefile
 
 - **HLL module (`hll_base`)**

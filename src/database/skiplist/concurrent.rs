@@ -1,3 +1,8 @@
+//! Thread-safe skip list wrapper.
+//!
+//! Serializes access to [`SkipList`] with an `RwLock` and exposes basic
+//! contention metrics for monitoring and tests.
+
 use std::{
     fmt::Debug,
     sync::{
@@ -11,6 +16,7 @@ use parking_lot::{RwLock, RwLockReadGuard};
 
 use super::{SkipList, ValidationError};
 
+/// A thread-safe skip list that supports concurrent access.
 #[derive(Debug)]
 pub struct ConcurrentSkipList<K, V> {
     inner: Arc<RwLock<SkipList<K, V>>>,
@@ -18,31 +24,45 @@ pub struct ConcurrentSkipList<K, V> {
     metrics: Arc<ContentionMetrics>,
 }
 
+/// Atomic counters used to track lock acquisition activity.
 #[derive(Debug, Default)]
 pub struct ContentionMetrics {
+    /// Number of successfully acquired read locks
     pub read_locks: AtomicUsize,
+
+    /// Number of successfully acquired write locks
     pub write_locks: AtomicUsize,
+
+    /// Number of failed timed lock acquisition attempts
     pub lock_failures: AtomicUsize,
+
+    /// Accumulated lock acquisition time, in nanoseconds
     pub total_wait_time_ns: AtomicU64,
 }
 
+/// A point-in-time snapshot of lock contention metrics
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContentionSnapshot {
+    /// Number of successfully acquired read locks
     pub read_locks: usize,
+
+    /// Number of successfully acquired write locks
     pub write_locks: usize,
+
+    /// Number of failed timed lock acquisition attempts
     pub lock_failures: usize,
+
+    /// Accumulated lock acquisition time, in nanoseconds
     pub total_wait_time_ns: u64,
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
 
 impl<K, V> ConcurrentSkipList<K, V>
 where
     K: Ord + Clone + Default + Debug,
     V: Clone + Debug + Default,
 {
+    /// Creates an empty concurrent skip list.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             inner: Arc::new(RwLock::new(SkipList::new())),
@@ -51,6 +71,7 @@ where
         }
     }
 
+    /// Inserts a key-value pair into the collection.
     pub fn insert(
         &self,
         key: K,
@@ -63,7 +84,9 @@ where
         self.metrics.inc_write(elapsed);
 
         let old_len = guard.len();
+
         guard.insert(key, value);
+
         let new_len = guard.len();
 
         // Обновляем cached length только если изменился
@@ -72,6 +95,7 @@ where
         }
     }
 
+    /// Returns a clone of the value associated with the specified key.
     pub fn search(
         &self,
         key: &K,
@@ -85,6 +109,7 @@ where
         guard.search(key).cloned()
     }
 
+    /// Removes the entry associated with the specified key.
     pub fn remove(
         &self,
         key: &K,
@@ -105,14 +130,19 @@ where
         result
     }
 
+    /// Returns the cached number of entries in the collection.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.cached_length.load(Ordering::Relaxed)
     }
 
+    /// Returns `true` if the collection is empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// Checks whether the specified key exists in the collection.
     pub fn contains(
         &self,
         key: &K,
@@ -120,6 +150,7 @@ where
         self.search(key).is_some()
     }
 
+    /// Removes all entries from the collection.
     pub fn clear(&self) {
         let start = Instant::now();
         let mut guard = self.inner.write();
@@ -132,6 +163,8 @@ where
         self.cached_length.store(0, Ordering::Relaxed);
     }
 
+    /// Returns the first key-value pair in sorted key order.
+    #[must_use]
     pub fn first(&self) -> Option<(K, V)> {
         let start = Instant::now();
         let guard = self.inner.read();
@@ -142,6 +175,8 @@ where
         guard.first().map(|(k, v)| (k.clone(), v.clone()))
     }
 
+    /// Returns the last key-value pair in sorted key order.
+    #[must_use]
     pub fn last(&self) -> Option<(K, V)> {
         let start = Instant::now();
         let guard = self.inner.read();
@@ -152,11 +187,19 @@ where
         guard.last().map(|(k, v)| (k.clone(), v.clone()))
     }
 
+    /// Validates the structural invariants of the underlying skip list.
+    ///
+    /// # Errors
+    ///
+    /// - [`ValidationError`] if one or more structural invariants are violated.
     pub fn validate_invariants(&self) -> Result<(), ValidationError> {
         let guard = self.inner.read();
+
         guard.validate_invariants()
     }
 
+    /// Returns a snapshot of the current contention metrics.
+    #[must_use]
     pub fn metrics(&self) -> ContentionSnapshot {
         ContentionSnapshot {
             read_locks: self.metrics.read_locks.load(Ordering::Relaxed),
@@ -166,6 +209,8 @@ where
         }
     }
 
+    /// Attempts to retrieve a cloned value without waiting longer than the
+    /// specified timeout to acquire a read lock.
     pub fn try_search(
         &self,
         key: &K,
@@ -180,9 +225,12 @@ where
         }
 
         self.metrics.inc_failure();
+
         None
     }
 
+    /// Attempts to insert a key-value pair without waiting longer than the
+    /// specified timeout to acquire a write lock.
     pub fn try_insert(
         &self,
         key: K,
@@ -193,9 +241,11 @@ where
 
         if let Some(mut guard) = self.inner.try_write_for(timeout) {
             let elapsed = start.elapsed().as_nanos() as u64;
+
             self.metrics.inc_write(elapsed);
 
             let old_len = guard.len();
+
             guard.insert(key, value);
 
             let new_len = guard.len();
@@ -212,6 +262,8 @@ where
         false
     }
 
+    /// Executes a closure while holding a shared lock on the underlying skip
+    /// list.
     pub fn with_read<F, R>(
         &self,
         f: F,
@@ -228,6 +280,8 @@ where
         f(guard)
     }
 
+    /// Executes a closure while holding an exclusive lock on the underlying
+    /// skip list.
     pub fn with_write<F, R>(
         &self,
         f: F,
@@ -248,10 +302,13 @@ where
         result
     }
 
+    /// Resets all contention metrics to zero.
     pub fn reset_metrics(&self) {
         self.metrics.reset();
     }
 
+    /// Atomically retrieves and resets the contention metrics.
+    #[must_use]
     pub fn snapshot_and_reset(&self) -> ContentionSnapshot {
         // Снимаем текущие значения
         ContentionSnapshot {
@@ -264,6 +321,8 @@ where
 }
 
 impl ContentionSnapshot {
+    /// Calculates the average lock acquisition time in nanoseconds.
+    #[must_use]
     pub fn average_wait_time_ns(&self) -> f64 {
         let total_locks = self.read_locks + self.write_locks;
 
@@ -274,6 +333,8 @@ impl ContentionSnapshot {
         }
     }
 
+    /// Calculates the ratio of read locks to write locks.
+    #[must_use]
     pub fn read_write_ratio(&self) -> f64 {
         if self.write_locks == 0 {
             f64::INFINITY
@@ -282,6 +343,8 @@ impl ContentionSnapshot {
         }
     }
 
+    /// Calculates the proportion of failed lock acquisition attempts.
+    #[must_use]
     pub fn failure_rate(&self) -> f64 {
         let total_attempts = self.read_locks + self.write_locks + self.lock_failures;
 
@@ -292,10 +355,14 @@ impl ContentionSnapshot {
         }
     }
 
-    pub fn total_locks(&self) -> usize {
+    /// Returns the total number of successfully acquired locks.
+    #[must_use]
+    pub const fn total_locks(&self) -> usize {
         self.read_locks + self.write_locks
     }
 
+    /// Calculates the ratio of failed attempts to successful lock acquisitions.
+    #[must_use]
     pub fn contention_rate(&self) -> f64 {
         let locks = self.total_locks();
 
@@ -306,18 +373,26 @@ impl ContentionSnapshot {
         }
     }
 
+    /// Returns the average lock acquisition time in microseconds.
+    #[must_use]
     pub fn avg_wait_time_us(&self) -> f64 {
         self.average_wait_time_ns() / 1000.0
     }
 
+    /// Returns the average lock acquisition time in milliseconds.
+    #[must_use]
     pub fn avg_wait_time_ms(&self) -> f64 {
         self.average_wait_time_ns() / 1_000_000.0
     }
 
-    pub fn total_attempts(&self) -> usize {
+    /// Returns the total number of recorded lock acquisition attempts.
+    #[must_use]
+    pub const fn total_attempts(&self) -> usize {
         self.read_locks + self.write_locks + self.lock_failures
     }
 
+    /// Calculates the proportion of successful lock acquisition attempts.
+    #[must_use]
     pub fn success_rate(&self) -> f64 {
         let attempts = self.total_attempts();
 
@@ -328,14 +403,21 @@ impl ContentionSnapshot {
         }
     }
 
-    pub fn is_contended(&self) -> bool {
+    /// Returns whether any timed lock acquisition attempt has failed.
+    #[must_use]
+    pub const fn is_contended(&self) -> bool {
         self.lock_failures > 0
     }
 
+    /// Returns the average lock acquisition time as a [`Duration`].
+    #[must_use]
+    #[allow(clippy::cast_sign_loss)]
     pub fn average_wait_duration(&self) -> Duration {
         Duration::from_nanos(self.average_wait_time_ns() as u64)
     }
 
+    /// Formats the snapshot as a human-readable metrics report.
+    #[must_use]
     pub fn format_report(&self) -> String {
         format!(
             "Contention Metrics:\n\
@@ -360,6 +442,7 @@ impl ContentionSnapshot {
 }
 
 impl ContentionMetrics {
+    /// Resets all metric counters to zero.
     pub fn reset(&self) {
         self.read_locks.store(0, Ordering::Relaxed);
         self.write_locks.store(0, Ordering::Relaxed);
@@ -367,7 +450,8 @@ impl ContentionMetrics {
         self.total_wait_time_ns.store(0, Ordering::Relaxed);
     }
 
-    #[inline(always)]
+    /// Records a successfully acquired read lock.
+    #[inline]
     pub fn inc_read(
         &self,
         duration_ns: u64,
@@ -377,7 +461,8 @@ impl ContentionMetrics {
             .fetch_add(duration_ns, Ordering::Relaxed);
     }
 
-    #[inline(always)]
+    /// Records a successfully acquired write lock.
+    #[inline]
     pub fn inc_write(
         &self,
         duration_ns: u64,
@@ -387,15 +472,12 @@ impl ContentionMetrics {
             .fetch_add(duration_ns, Ordering::Relaxed);
     }
 
-    #[inline(always)]
+    /// Records a failed timed lock acquisition attempt.
+    #[inline]
     pub fn inc_failure(&self) {
         self.lock_failures.fetch_add(1, Ordering::Relaxed);
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для ConcurrentSkipList
-////////////////////////////////////////////////////////////////////////////////
 
 impl<K, V> Clone for ConcurrentSkipList<K, V> {
     fn clone(&self) -> Self {
@@ -418,7 +500,7 @@ where
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Тесты
+// Tests
 ////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
@@ -441,16 +523,13 @@ mod tests {
     #[test]
     fn test_concurrent_insert_search() {
         let list = ConcurrentSkipList::new();
-
         let writer_list = list.clone();
         let reader_list = list.clone();
-
         let writer = thread::spawn(move || {
             for i in 0..1000 {
                 writer_list.insert(i, i * 2);
             }
         });
-
         let reader = thread::spawn(move || {
             for i in 0..1000 {
                 let _ = reader_list.search(&i);
@@ -481,7 +560,7 @@ mod tests {
                 for i in 0..100 {
                     assert_eq!(list_c.search(&i), Some(i));
                 }
-            }))
+            }));
         }
 
         for h in handles {
@@ -507,10 +586,7 @@ mod tests {
     fn test_try_operations_timeout() {
         let list = ConcurrentSkipList::new();
 
-        // try_insert должен успеть
         assert!(list.try_insert(1, "one", Duration::from_secs(1)));
-
-        // try_search должен успеть
         assert_eq!(list.try_search(&1, Duration::from_secs(1)), Some("one"));
     }
 
@@ -524,13 +600,11 @@ mod tests {
 
         let list1 = list.clone();
         let list2 = list.clone();
-
         let remover = thread::spawn(move || {
             for i in 0..50 {
                 list1.remove(&i);
             }
         });
-
         let cleaner = thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(10));
             list2.clear();
@@ -583,7 +657,6 @@ mod tests {
     #[test]
     fn test_try_operations_contention() {
         let list = ConcurrentSkipList::new();
-
         let mut handles = vec![];
 
         for _ in 0..5 {
@@ -606,7 +679,6 @@ mod tests {
     #[test]
     fn test_metrics_under_load() {
         let list = ConcurrentSkipList::new();
-
         let mut handles = vec![];
 
         for _ in 0..10 {
@@ -671,7 +743,7 @@ mod tests {
 
         list.insert(10, 20);
 
-        let result = list.with_read(|guard| guard.search(&10).cloned());
+        let result = list.with_read(|guard| guard.search(&10).copied());
 
         assert_eq!(result, Some(20));
     }
@@ -687,12 +759,13 @@ mod tests {
 
         for _ in 0..8 {
             let list_c = list.clone();
+
             handles.push(thread::spawn(move || {
                 list_c.with_read(|guard| {
                     for i in 0..100 {
-                        assert_eq!(guard.search(&i).cloned(), Some(i));
+                        assert_eq!(guard.search(&i).copied(), Some(i));
                     }
-                })
+                });
             }));
         }
 
@@ -823,7 +896,7 @@ mod tests {
             total_wait_time_ns: 1000,
         };
 
-        assert_eq!(snapshot.success_rate(), 1.0);
+        assert!((snapshot.success_rate() - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -847,7 +920,7 @@ mod tests {
             total_wait_time_ns: 1000,
         };
 
-        assert_eq!(snapshot.average_wait_time_ns(), 100.0);
+        assert!((snapshot.average_wait_time_ns() - 100.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -868,7 +941,6 @@ mod tests {
         let barrier = Arc::new(Barrier::new(2));
         let b = barrier.clone();
         let list_holder = list.clone();
-
         let holder = thread::spawn(move || {
             // внутри with_write мы держим write-lock до выхода из замыкания
             list_holder.with_write(|_guard| {
@@ -884,6 +956,7 @@ mod tests {
 
         // короткий таймаут - должен вернуть false и увеличить счётчик неудач
         let ok = list.try_insert(42, "v", Duration::from_millis(50));
+
         assert!(
             !ok,
             "try_insert must time out and return false under contention"
@@ -892,6 +965,7 @@ mod tests {
         holder.join().unwrap();
 
         let snap = list.metrics();
+
         assert!(
             snap.lock_failures > 0,
             "lock_failures must be > 0 after try_insert timeout"
@@ -907,7 +981,6 @@ mod tests {
         let barrier = Arc::new(Barrier::new(2));
         let b = barrier.clone();
         let list_holder = list.clone();
-
         let holder = thread::spawn(move || {
             list_holder.with_write(|_g| {
                 b.wait();
@@ -918,25 +991,32 @@ mod tests {
         barrier.wait();
 
         let res = list.try_search(&1, Duration::from_millis(50));
+
         assert_eq!(res, None);
+
         holder.join().unwrap();
 
         let snap = list.metrics();
+
         assert!(snap.lock_failures > 0);
     }
 
     #[test]
     fn test_reset_metrics_works() {
         let list = ConcurrentSkipList::new();
+
         list.insert(1, "one");
         list.search(&1);
         list.remove(&1);
 
         let before = list.metrics();
+
         assert!(before.read_locks > 0 || before.write_locks > 0 || before.total_wait_time_ns > 0);
 
         list.reset_metrics();
+
         let after = list.metrics();
+
         assert_eq!(after.read_locks, 0);
         assert_eq!(after.write_locks, 0);
         assert_eq!(after.lock_failures, 0);
@@ -952,6 +1032,7 @@ mod tests {
             total_wait_time_ns: 10_000,
         };
         let s = snap.format_report();
+
         assert!(s.contains("Read locks"));
         assert!(s.contains("Write locks"));
         assert!(s.contains("Avg wait"));
@@ -962,8 +1043,10 @@ mod tests {
         use std::sync::Arc;
         let list = Arc::new(ConcurrentSkipList::new());
         let mut handles = vec![];
+
         for t in 0..8 {
             let l = Arc::clone(&list);
+
             handles.push(thread::spawn(move || {
                 for i in 0..1000 {
                     l.insert(i + t * 10000, i);
@@ -976,6 +1059,7 @@ mod tests {
                 }
             }));
         }
+
         for h in handles {
             h.join().unwrap();
         }
