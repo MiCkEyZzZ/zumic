@@ -25,58 +25,34 @@ use crate::{Dict, Hll, QuickList, SkipList};
 pub enum LuaExecutionError {
     /// Ошибка, возникшая в Lua-скрипте
     LuaError(LuaError),
+
     /// Превышен лимит времени выполнения
     Timeout,
+
     /// Превышен лимит использования памяти
     MemoryLimit,
+
     /// Недопустимый тип данных при конвертации
     InvalidType(String),
+
     /// Ошибка конвертации между типами
     ConversionError(String),
 }
 
 /// Конфигурация для выполнения Lua скриптов.
-///
-/// Определяет ограничения ресурсов для безопасного выполнения Lua-скриптов.
-/// Все лимиты применяются для предотвращения DoS-атак и обеспечения
-/// стабильности системы.
-///
-/// # Поля
-///
-/// - `max_execution_time`: Максимальное время выполнения скрипта
-/// - `max_memory_limit`: Максимальное использование памяти в байтах
-/// - `max_instruction_count`: Максимальное количество инструкций Lua
 #[derive(Debug, Clone)]
 pub struct LuaConfig {
     /// Максимальное время выполнения скрипта
     pub max_execution_time: Duration,
+
     /// Максимальное использование памяти в байтах
     pub max_memory_limit: usize,
+
     /// Максимальное количество инструкций Lua
     pub max_instruction_count: u64,
 }
 
 /// Безопасный движок для выполнения Lua скриптов в Zumic DB.
-///
-/// Предоставляет изолированную среду для выполнения Lua-скриптов с
-/// автоматическим контролем ресурсов, преобразованием типов и обработкой
-/// ошибок.
-///
-/// # Безопасность
-///
-/// - Все скрипты выполняются с ограничениями по времени, памяти и инструкциям
-/// - Автоматическая очистка ресурсов после выполнения
-/// - Защита от бесконечных циклов и утечек памяти
-///
-/// # Поддерживаемые типы
-///
-/// Движок автоматически конвертирует между Lua-типами и внутренними типами
-/// Zumic:
-/// - `string` ↔ `Sds`
-/// - `number` ↔ `i64`/`f64`
-/// - `boolean` ↔ `bool`
-/// - `table` ↔ `QuickList`/`SmartHash`/`Dict`
-/// - `nil` ↔ `Value::Null`
 pub struct LuaEngine {
     lua: Lua,
     #[allow(dead_code)]
@@ -87,15 +63,6 @@ pub struct LuaEngine {
 
 impl LuaEngine {
     /// Создает новый экземпляр Lua движка с указанной конфигурацией.
-    ///
-    /// # Аргументы
-    ///
-    /// - `config`: Конфигурация с ограничениями ресурсов
-    ///
-    /// # Возвращает
-    ///
-    /// - `Ok(LuaEngine)`: Успешно созданный движок
-    /// - `Err(LuaError)`: Ошибка инициализации Lua
     pub fn new(config: LuaConfig) -> LuaResult<Self> {
         let lua = Lua::new();
 
@@ -136,22 +103,6 @@ impl LuaEngine {
     }
 
     /// Выполняет Lua скрипт с переданными аргументами.
-    ///
-    /// # Аргументы
-    ///
-    /// - `script`: Lua скрипт для выполнения
-    /// - `args`: Вектор аргументов типа `Value` для передачи в скрипт
-    ///
-    /// # Возвращает
-    ///
-    /// - `Ok(Value)`: Результат выполнения скрипта
-    /// - `Err(LuaExecutionError)`: Ошибка выполнения или превышения лимитов
-    ///
-    /// # Ограничения
-    ///
-    /// - Время выполнения ограничено `config.max_execution_time`
-    /// - Использование памяти ограничено `config.max_memory_limit`
-    /// - Количество инструкций ограничено `config.max_instruction_count`
     pub fn eval(
         &mut self,
         script: &str,
@@ -382,9 +333,6 @@ impl LuaEngine {
 }
 
 /// Реализация методов для работы с Sds в Lua.
-///
-/// Предоставляет методы для манипуляции строками Sds из Lua-скриптов.
-/// Все методы безопасны и не могут вызвать панику.
 impl UserData for Sds {
     fn add_methods<T: UserDataMethods<Self>>(methods: &mut T) {
         // Возвращает длину строки в байтах.
@@ -450,9 +398,6 @@ impl UserData for Hll {
 }
 
 /// Реализация методов для работы с Value в Lua.
-///
-/// Предоставляет методы для интроспекции и преобразования типов Value
-/// из Lua-скриптов.
 impl UserData for Value {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // Возвращает тип значения как строку.
@@ -535,11 +480,6 @@ impl UserData for Value {
 
 impl Default for LuaConfig {
     /// Создает конфигурацию по умолчанию с безопасными лимитами.
-    ///
-    /// # Значения по умолчанию
-    /// - `max_execution_time`: 5 секунд
-    /// - `max_memory_limit`: 1 МБ (1024 * 1024 байт)
-    /// - `max_instruction_count`: 1 миллион инструкций
     fn default() -> Self {
         Self {
             max_execution_time: Duration::from_secs(5),
@@ -591,6 +531,7 @@ mod tests {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
         let script = "return 42";
         let result = engine.eval(script, vec![]).unwrap();
+
         assert_eq!(result, Value::Int(42));
     }
 
@@ -603,6 +544,7 @@ mod tests {
         "#;
         let args = vec![Value::Str(Sds::from_str("hello"))];
         let result = engine.eval(script, args).unwrap();
+
         if let Value::Str(s) = result {
             assert_eq!(s.as_str().unwrap(), "HELLO");
         } else {
@@ -613,31 +555,30 @@ mod tests {
     #[test]
     fn test_arithmetic_operations() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
-
         let script = r#"
             local a, b = ...
             return a + b
         "#;
         let args = vec![Value::Int(10), Value::Int(20)];
         let result = engine.eval(script, args).unwrap();
+
         assert_eq!(result, Value::Int(30));
     }
 
     #[test]
     fn test_table_operations() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
-
         let script = r#"
             local t = {}
             t[1] = "first"
             t[2] = "second"
             return t
         "#;
-
         let result = engine.eval(script, vec![]).unwrap();
 
         if let Value::List(items) = result {
             let vec: Vec<_> = items.iter().cloned().collect(); // Преобразуем QuickList → Vec
+
             assert_eq!(vec.len(), 2);
             assert_eq!(vec[0], Sds::from_str("first"));
             assert_eq!(vec[1], Sds::from_str("second"));
@@ -653,24 +594,21 @@ mod tests {
             max_instruction_count: 100,
             ..Default::default()
         };
-
         let mut engine = LuaEngine::new(config).unwrap();
-
         let script = r#"
             local i = 0
             while true do
                 i = i + 1
             end
         "#;
-
         let result = engine.eval(script, vec![]);
+
         assert!(result.is_err());
     }
 
     #[test]
     fn test_sds_methods() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
-
         let script = r#"
             local s = ...
             return s:len(), s:upper(), s:substr(1, 3)
@@ -685,12 +623,10 @@ mod tests {
     #[test]
     fn test_value_type_checking() {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
-
         let script = r#"
             local v = ...
             return type(v)
         "#;
-
         let args = vec![Value::Int(42)];
         let result = engine.eval(script, args).unwrap();
 
@@ -706,6 +642,7 @@ mod tests {
         let mut engine = LuaEngine::new(LuaConfig::default()).unwrap();
         let script = "error('test error')";
         let result = engine.eval(script, vec![]);
+
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("test error"));
     }

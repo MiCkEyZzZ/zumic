@@ -27,9 +27,7 @@ pub struct InMemoryStore {
 
 impl InMemoryStore {
     /// Создаёт новый, пустой `InMemoryStore`.
-    /// # Возвращает
-    /// - новый экземпляр `InMemoryStore` с инициализированными
-    /// - in-memory хранилищами данных и гео-индексов
+    #[must_use]
     pub fn new() -> Self {
         Self {
             #[allow(clippy::arc_with_non_send_sync)]
@@ -42,10 +40,6 @@ impl InMemoryStore {
     }
 
     /// Возвращает итератор по всем ключам и значениям в хранилище.
-    ///
-    /// # Возвращает
-    /// - итератор, выдающий клонированные пары `(Sds, Value)` для всех
-    ///   элементов, находящихся в хранилище
     pub fn iter(&self) -> impl Iterator<Item = (Sds, Value)> + '_ {
         self.data
             .iter()
@@ -238,9 +232,8 @@ impl Storage for InMemoryStore {
         member2: &Sds,
         unit: &str,
     ) -> StoreResult<Option<f64>> {
-        let set = match self.geo.get(key) {
-            Some(s) => s,
-            None => return Ok(None),
+        let Some(set) = self.geo.get(key) else {
+            return Ok(None);
         };
         let meters = set.dist(&member1.to_string(), &member2.to_string());
         let converted = meters.map(|d| match unit {
@@ -249,6 +242,7 @@ impl Storage for InMemoryStore {
             "ft" => d / 3.28084,
             _ => d,
         });
+
         Ok(converted)
     }
 
@@ -257,11 +251,11 @@ impl Storage for InMemoryStore {
         key: &Sds,
         member: &Sds,
     ) -> StoreResult<Option<GeoPoint>> {
-        let set = match self.geo.get(key) {
-            Some(s) => s,
-            None => return Ok(None),
+        let Some(set) = self.geo.get(key) else {
+            return Ok(None);
         };
         let member_str = member.as_str()?;
+
         Ok(set.get(member_str))
     }
 
@@ -273,9 +267,8 @@ impl Storage for InMemoryStore {
         radius: f64,
         unit: &str,
     ) -> StoreResult<Vec<(String, f64, GeoPoint)>> {
-        let mut set = match self.geo.get_mut(key) {
-            Some(s) => s,
-            None => return Ok(vec![]),
+        let Some(mut set) = self.geo.get_mut(key) else {
+            return Ok(Vec::new());
         };
         // 1. перевести в метры
         let radius_m = match unit {
@@ -308,15 +301,14 @@ impl Storage for InMemoryStore {
         radius: f64,
         unit: &str,
     ) -> StoreResult<Vec<(String, f64, GeoPoint)>> {
-        let set = match self.geo.get(key) {
-            Some(s) => s,
-            None => return Ok(vec![]),
+        let Some(set) = self.geo.get(key) else {
+            return Ok(Vec::new());
         };
         let m_str = member.as_str()?;
-        let center = match set.get(m_str) {
-            Some(p) => p,
-            None => return Ok(vec![]),
+        let Some(center) = set.get(m_str) else {
+            return Ok(Vec::new());
         };
+
         self.geo_radius(key, center.lon, center.lat, radius, unit)
     }
 
@@ -344,12 +336,15 @@ impl Storage for InMemoryStore {
         // Если ключа нет — создаём новое множество
         let mut set = HashSet::with_capacity(members.len());
         let mut added = 0usize;
+
         for m in members {
             if set.insert(m.clone()) {
                 added += 1;
             }
         }
+
         self.data.insert(key.clone(), Value::Set(set));
+
         Ok(added)
     }
 
@@ -438,16 +433,18 @@ impl Storage for InMemoryStore {
             Some(entry) => match &*entry {
                 Value::Set(set) => {
                     let mut rng = thread_rng();
-                    if count == 1 {
-                        let opt = set.iter().cloned().choose(&mut rng);
-                        Ok(opt.into_iter().collect())
-                    } else if count > 1 {
-                        let cnt = count as usize;
-                        let chosen = set.iter().cloned().choose_multiple(&mut rng, cnt);
-                        Ok(chosen)
-                    } else {
-                        // count <= 0 semantics: возвращаем пустой вектор
-                        Ok(Vec::new())
+
+                    match count.cmp(&1) {
+                        std::cmp::Ordering::Equal => {
+                            let opt = set.iter().cloned().choose(&mut rng);
+                            Ok(opt.into_iter().collect())
+                        }
+                        std::cmp::Ordering::Greater => {
+                            let cnt = usize::try_from(count).expect("count is positive");
+                            let chosen = set.iter().cloned().choose_multiple(&mut rng, cnt);
+                            Ok(chosen)
+                        }
+                        std::cmp::Ordering::Less => Ok(Vec::new()),
                     }
                 }
                 _ => Err(StoreError::WrongType(
@@ -470,7 +467,8 @@ impl Storage for InMemoryStore {
             match &mut *entry {
                 Value::Set(set) => {
                     let mut rng = thread_rng();
-                    let cnt = if count <= 0 { 1 } else { count as usize };
+                    let cnt = usize::try_from(count).unwrap_or(1);
+
                     for _ in 0..cnt {
                         if let Some(item) = set.iter().cloned().choose(&mut rng) {
                             set.remove(&item);
@@ -479,6 +477,7 @@ impl Storage for InMemoryStore {
                             break;
                         }
                     }
+
                     if set.is_empty() {
                         remove_key = true;
                     }
@@ -595,10 +594,6 @@ impl SessionStorage for InMemoryStore {
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Общие реализации трейтов для InMemoryStore
-////////////////////////////////////////////////////////////////////////////////
-
 impl Default for InMemoryStore {
     fn default() -> Self {
         Self::new()
@@ -628,7 +623,9 @@ mod tests {
         let v = Value::Str(Sds::from_str("world"));
 
         store.set(&k, v.clone()).unwrap();
+
         let got = store.get(&k).unwrap();
+
         assert_eq!(got, Some(v));
     }
 
@@ -636,11 +633,12 @@ mod tests {
     fn test_insert_and_get() {
         let storage = InMemoryStore::new();
         let id = SessionId::new();
-        let data = SessionData::new("anton", None, Duration::from_secs(3600));
+        let data = SessionData::new("anton", None, Duration::from_hours(1));
 
         storage.sessions.insert(id.clone(), data.clone());
 
         let retrieved = storage.sessions.get(&id).unwrap();
+
         assert_eq!(retrieved.username, data.username);
     }
 
@@ -648,12 +646,14 @@ mod tests {
     fn test_remove() {
         let storage = InMemoryStore::new();
         let id = SessionId::new();
-        let data = SessionData::new("anton", None, Duration::from_secs(3600));
+        let data = SessionData::new("anton", None, Duration::from_hours(1));
 
         storage.sessions.insert(id.clone(), data);
+
         assert!(storage.get_session(&id).is_some());
 
         let removed = storage.remove_session(&id);
+
         assert!(removed.is_some());
         assert!(storage.get_session(&id).is_none());
     }
@@ -661,28 +661,29 @@ mod tests {
     #[test]
     fn test_get_user_sessions() {
         let storage = InMemoryStore::new();
-
         let id1 = SessionId::new();
         let id2 = SessionId::new();
         let id3 = SessionId::new();
 
         storage.sessions.insert(
             id1.clone(),
-            SessionData::new("anton", None, Duration::from_secs(3600)),
+            SessionData::new("anton", None, Duration::from_hours(1)),
         );
         storage.sessions.insert(
             id2.clone(),
-            SessionData::new("anton", None, Duration::from_secs(3600)),
+            SessionData::new("anton", None, Duration::from_hours(1)),
         );
         storage.sessions.insert(
             id3.clone(),
-            SessionData::new("boris", None, Duration::from_secs(3600)),
+            SessionData::new("boris", None, Duration::from_hours(1)),
         );
 
         let anton_session = storage.get_user_sessions("anton");
+
         assert_eq!(anton_session.len(), 2);
 
         let boris_session = storage.get_user_sessions("boris");
+
         assert_eq!(boris_session.len(), 1);
     }
 
@@ -692,18 +693,19 @@ mod tests {
 
         storage.sessions.insert(
             SessionId::new(),
-            SessionData::new("anton", None, Duration::from_secs(3600)),
+            SessionData::new("anton", None, Duration::from_hours(1)),
         );
         storage.sessions.insert(
             SessionId::new(),
-            SessionData::new("anton", None, Duration::from_secs(3600)),
+            SessionData::new("anton", None, Duration::from_hours(1)),
         );
         storage.sessions.insert(
             SessionId::new(),
-            SessionData::new("boris", None, Duration::from_secs(3600)),
+            SessionData::new("boris", None, Duration::from_hours(1)),
         );
 
         let removed = storage.remove_user_sessions("anton");
+
         assert_eq!(removed, 2);
         assert_eq!(storage.sessions.len(), 1);
     }
@@ -711,14 +713,14 @@ mod tests {
     #[test]
     fn test_cleanup_expired() {
         let storage = InMemoryStore::new();
-
         let id1 = SessionId::new();
-        let mut data1 = SessionData::new("anton", None, Duration::from_secs(3600));
+        let mut data1 = SessionData::new("anton", None, Duration::from_hours(1));
+
         // Искусственно делаем её истёкшей
         data1.expires_at = Instant::now() - Duration::from_secs(1);
 
         let id2 = SessionId::new();
-        let data2 = SessionData::new("boris", None, Duration::from_secs(3600));
+        let data2 = SessionData::new("boris", None, Duration::from_hours(1));
 
         storage.sessions.insert(id1, data1);
         storage.sessions.insert(id2.clone(), data2);
@@ -726,9 +728,9 @@ mod tests {
         assert_eq!(storage.sessions.len(), 2);
 
         let cleaned = storage.cleanup_expired();
+
         assert_eq!(cleaned, 1);
         assert_eq!(storage.sessions.len(), 1);
-
         // boris всё ещё там
         assert!(storage.sessions.get(&id2).is_some());
     }
@@ -736,13 +738,15 @@ mod tests {
     #[test]
     fn test_len_and_is_empty() {
         let storage = InMemoryStore::new();
+
         assert!(storage.sessions.is_empty());
         assert_eq!(storage.sessions.len(), 0);
 
         storage.sessions.insert(
             SessionId::new(),
-            SessionData::new("anton", None, Duration::from_secs(3600)),
+            SessionData::new("anton", None, Duration::from_hours(1)),
         );
+
         assert!(!storage.sessions.is_empty());
         assert_eq!(storage.sessions.len(), 1);
     }
@@ -756,6 +760,7 @@ mod tests {
         store.set(&k, Value::Str(Sds::from_str("two"))).unwrap();
 
         let got = store.get(&k).unwrap();
+
         assert_eq!(got, Some(Value::Str(Sds::from_str("two"))));
     }
 
@@ -769,6 +774,7 @@ mod tests {
         store.del(&k).unwrap();
 
         let got = store.get(&k).unwrap();
+
         assert_eq!(got, None);
     }
 
@@ -776,12 +782,14 @@ mod tests {
     fn test_get_nonexistent_key() {
         let store = InMemoryStore::new();
         let got = store.get(&key("missing")).unwrap();
+
         assert_eq!(got, None);
     }
 
     #[test]
     fn test_delete_nonexistent_key() {
         let store = InMemoryStore::new();
+
         // Deleting a non-existent key should not cause an error.
         assert!(store.del(&key("nope")).is_ok());
     }
@@ -789,17 +797,16 @@ mod tests {
     #[test]
     fn test_mset_and_mget() {
         let store = InMemoryStore::new();
-
         let k1 = key("key1");
         let k2 = key("key2");
         let k3 = key("key3");
         let kmissing = key("missing");
-
         let entries = vec![
             (&k1, Value::Int(1)),
             (&k2, Value::Int(2)),
             (&k3, Value::Int(3)),
         ];
+
         store.mset(entries).unwrap();
 
         let keys: Vec<&Sds> = vec![&k1, &k2, &k3, &kmissing];
@@ -819,9 +826,10 @@ mod tests {
     #[test]
     fn test_rename() {
         let store = InMemoryStore::new();
-        store.set(&key("old"), Value::Int(123)).unwrap();
 
+        store.set(&key("old"), Value::Int(123)).unwrap();
         store.rename(&key("old"), &key("new")).unwrap();
+
         assert!(store.get(&key("old")).unwrap().is_none());
         assert_eq!(store.get(&key("new")).unwrap(), Some(Value::Int(123)));
     }
@@ -830,17 +838,20 @@ mod tests {
     fn test_rename_nonexistent_key() {
         let store = InMemoryStore::new();
         let result = store.rename(&key("does_not_exist"), &key("whatever"));
+
         assert!(matches!(result, Err(StoreError::KeyNotFound)));
     }
 
     #[test]
     fn test_renamenx_success() {
         let store = InMemoryStore::new();
+
         store
             .set(&key("old"), Value::Str(Sds::from_str("val")))
             .unwrap();
 
         let ok = store.renamenx(&key("old"), &key("new")).unwrap();
+
         assert!(ok);
         assert!(store.get(&key("old")).unwrap().is_none());
         assert_eq!(
@@ -852,10 +863,12 @@ mod tests {
     #[test]
     fn test_renamenx_existing_target() {
         let store = InMemoryStore::new();
+
         store.set(&key("old"), Value::Int(1)).unwrap();
         store.set(&key("new"), Value::Int(2)).unwrap();
 
         let ok = store.renamenx(&key("old"), &key("new")).unwrap();
+
         assert!(!ok); // Expects false since the target key already exists.
         assert_eq!(store.get(&key("old")).unwrap(), Some(Value::Int(1)));
         assert_eq!(store.get(&key("new")).unwrap(), Some(Value::Int(2)));
@@ -864,9 +877,9 @@ mod tests {
     #[test]
     fn test_flushdb() {
         let store = InMemoryStore::new();
+
         store.set(&key("one"), Value::Int(1)).unwrap();
         store.set(&key("two"), Value::Int(2)).unwrap();
-
         store.flushdb().unwrap();
 
         assert!(store.get(&key("one")).unwrap().is_none());
@@ -877,7 +890,9 @@ mod tests {
     fn test_empty_key() {
         let store = InMemoryStore::new();
         let empty = key("");
+
         store.set(&empty, Value::Int(42)).unwrap();
+
         assert_eq!(store.get(&empty).unwrap(), Some(Value::Int(42)));
     }
 
@@ -888,6 +903,7 @@ mod tests {
         let long_value = Value::Str(Sds::from("v".repeat(100_000).as_bytes()));
 
         store.set(&long_key, long_value.clone()).unwrap();
+
         assert_eq!(store.get(&long_key).unwrap(), Some(long_value));
     }
 
@@ -896,20 +912,24 @@ mod tests {
         let store = InMemoryStore::new();
         let cities_key = key("cities");
         let paris_member = key("paris");
-
         let added = store
             .geo_add(&cities_key, 2.3522, 48.8566, &paris_member)
             .unwrap();
+
         assert!(added);
 
         let added_again = store
             .geo_add(&cities_key, 2.3522, 48.8566, &paris_member)
             .unwrap();
+
         assert!(!added_again);
 
         let pos = store.geo_pos(&cities_key, &paris_member).unwrap();
+
         assert!(pos.is_some());
+
         let point = pos.unwrap();
+
         assert!((point.lon - 2.3522).abs() < 1e-6);
         assert!((point.lat - 48.8566).abs() < 1e-6);
     }
@@ -930,12 +950,14 @@ mod tests {
             .geo_dist(&cities_key, &paris, &berlin, "km")
             .unwrap()
             .unwrap();
+
         assert!((dist_km - 878.0).abs() < 10.0);
 
         let dist_m = store
             .geo_dist(&cities_key, &paris, &berlin, "m")
             .unwrap()
             .unwrap();
+
         assert!((dist_m - 878_000.0).abs() < 20_000.0);
     }
 

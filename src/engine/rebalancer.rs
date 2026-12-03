@@ -13,12 +13,16 @@ use crate::engine::{ShardId, SlotId, SlotManager};
 pub enum RebalanceTrigger {
     /// Ребаланс инициирован из-за дисбаланса нагрузки между шардами.
     LoadImbalance { max_load: f64, min_load: f64 },
+
     /// Ребаланс инициирован из-за обнаружения "горячего" ключа.
     HotKeyDetected { key: String, ops_per_sec: u64 },
+
     /// Ручной триггер ребаланса.
     ManualTrigger,
+
     /// Добавлен новый шард.
     ShardAddition,
+
     /// Удален существующий шард.
     ShardRemoval,
 }
@@ -27,12 +31,16 @@ pub enum RebalanceTrigger {
 pub struct RebalancerConfig {
     /// Порог для перегруженных/недогруженных шардов.
     pub load_threshold: f64,
+
     /// Порог операций в секунду для "горячего" ключа.
     pub hot_key_threshold: u64,
+
     /// Максимальное количество слотов для миграции за один раз.
     pub migration_batch_size: usize,
+
     /// Время ожидания между ребалансами (cooldown).
     pub cool_down_period: Duration,
+
     /// Включение консистентного хеширования при перераспределении.
     pub enable_consistent_hashing: bool,
 }
@@ -58,8 +66,9 @@ pub struct RebalanceEvent {
 }
 
 impl AdvancedRebalancer {
-    /// Создает новый `AdvancedRebalancer` с указанным SlotManager и
+    /// Создает новый `AdvancedRebalancer` с указанным [`SlotManager`] и
     /// конфигурацией.
+    #[must_use]
     pub fn new(
         slot_manager: Arc<SlotManager>,
         config: RebalancerConfig,
@@ -75,6 +84,7 @@ impl AdvancedRebalancer {
     /// Оценивает необходимость ребаланса.
     ///
     /// Возвращает триггер ребаланса, если требуется, иначе `None`.
+    #[must_use]
     pub fn evaluate_rebalancing_need(&self) -> Option<RebalanceTrigger> {
         // Check cooldown period
         if self.last_rebalance.elapsed() < self.config.cool_down_period {
@@ -90,25 +100,29 @@ impl AdvancedRebalancer {
     }
 
     /// Планирует миграции слотов в зависимости от триггера.
+    #[must_use]
     pub fn plan_rebalancing(
         &self,
         trigger: &RebalanceTrigger,
     ) -> Vec<(SlotId, ShardId, ShardId)> {
         match trigger {
-            RebalanceTrigger::LoadImbalance { .. } => self.plan_load_based_rebalancing(),
+            RebalanceTrigger::LoadImbalance { .. } | RebalanceTrigger::ManualTrigger => {
+                self.plan_load_based_rebalancing()
+            }
+
             RebalanceTrigger::HotKeyDetected { key, .. } => self.plan_hot_key_redistribution(key),
-            RebalanceTrigger::ManualTrigger => self.plan_load_based_rebalancing(),
+
             _ => Vec::new(),
         }
     }
 
     /// Выполняет ребаланс согласно триггеру.
     ///
-    /// Возвращает событие с информацией о миграциях.
+    /// # Errors
     pub fn execute_rebalancing(
         &mut self,
         trigger: RebalanceTrigger,
-    ) -> Result<RebalanceEvent, String> {
+    ) -> RebalanceEvent {
         let start_time = Instant::now();
         let load_before = self.slot_manager.get_load_distribution();
 
@@ -149,16 +163,17 @@ impl AdvancedRebalancer {
         self.rebalance_history.push(event.clone());
         self.last_rebalance = Instant::now();
 
-        Ok(event)
+        event
     }
 
     /// Возвращает историю всех событий ребаланса.
+    #[must_use]
     pub fn get_rebalance_history(&self) -> &[RebalanceEvent] {
         &self.rebalance_history
     }
 
     /// Рассчитывает эффективность последних ребалансов (0.0..1.0).
-    /// Основано на уменьшении дисбаланса нагрузки между шардами.
+    #[must_use]
     pub fn calculate_rebalance_efficiency(&self) -> Option<f64> {
         if self.rebalance_history.is_empty() {
             return None;
@@ -184,7 +199,7 @@ impl AdvancedRebalancer {
         }
 
         if count > 0 {
-            Some(efficiency_sum / count as f64)
+            Some(efficiency_sum / f64::from(count))
         } else {
             None
         }
@@ -194,11 +209,9 @@ impl AdvancedRebalancer {
     fn plan_load_based_rebalancing(&self) -> Vec<(SlotId, ShardId, ShardId)> {
         let load_distribution = self.slot_manager.get_load_distribution();
         let mut migrations = Vec::new();
-
         // Calculate average load
         let total_load: f64 = load_distribution.values().sum();
         let avg_load = total_load / load_distribution.len() as f64;
-
         // Identify overloaded and underloaded shards
         let mut overloaded: Vec<(ShardId, f64)> = Vec::new();
         let mut underloaded: Vec<(ShardId, f64)> = Vec::new();
@@ -222,15 +235,18 @@ impl AdvancedRebalancer {
                     // Simplified range
                     if self.slot_manager.get_slot_shard(slot) == Some(*overloaded_shard) {
                         migrations.push((slot, *overloaded_shard, *underloaded_shard));
+
                         if migrations.len() >= self.config.migration_batch_size {
                             break;
                         }
                     }
                 }
+
                 if migrations.len() >= self.config.migration_batch_size {
                     break;
                 }
             }
+
             if migrations.len() >= self.config.migration_batch_size {
                 break;
             }
@@ -260,13 +276,12 @@ impl AdvancedRebalancer {
         let target_shard = load_distribution
             .iter()
             .min_by(|a, b| a.1.partial_cmp(b.1).unwrap())
-            .map(|(&shard_id, _)| shard_id)
-            .unwrap_or(0);
+            .map_or(0, |(&shard_id, _)| shard_id);
 
-        if target_shard != current_shard {
-            vec![(slot, current_shard, target_shard)]
-        } else {
+        if target_shard == current_shard {
             Vec::new()
+        } else {
+            vec![(slot, current_shard, target_shard)]
         }
     }
 }
@@ -277,7 +292,7 @@ impl Default for RebalancerConfig {
             load_threshold: 1.5,
             hot_key_threshold: 100,
             migration_batch_size: 64,
-            cool_down_period: Duration::from_secs(60),
+            cool_down_period: Duration::from_mins(1),
             enable_consistent_hashing: false,
         }
     }
@@ -290,7 +305,7 @@ fn calculate_load_variance(load_distribution: &HashMap<ShardId, f64>) -> f64 {
         return 0.0;
     }
 
-    let loads: Vec<f64> = load_distribution.values().cloned().collect();
+    let loads: Vec<f64> = load_distribution.values().copied().collect();
     let mean = loads.iter().sum::<f64>() / loads.len() as f64;
     let variance = loads.iter().map(|load| (load - mean).pow(2)).sum::<f64>() / loads.len() as f64;
     variance
@@ -351,7 +366,7 @@ mod tests {
         );
 
         let trigger = RebalanceTrigger::ManualTrigger;
-        let event = rebalancer.execute_rebalancing(trigger.clone()).unwrap();
+        let event = rebalancer.execute_rebalancing(trigger.clone());
 
         // Проверяем, что миграции были спланированы
         assert!(event.migrations_planned > 0);
@@ -359,6 +374,7 @@ mod tests {
 
         // После rebalance нагрузка должна немного перераспределиться
         let load_after = slot_manager.get_load_distribution();
+
         assert!(!load_after.is_empty());
     }
 
@@ -386,7 +402,7 @@ mod tests {
             key: "hot_key".to_string(),
             ops_per_sec: 150,
         };
-        let event = rebalancer.execute_rebalancing(trigger.clone()).unwrap();
+        let event = rebalancer.execute_rebalancing(trigger.clone());
 
         // Должна быть хотя бы одна миграция для горячего ключа
         assert!(event.migrations_planned > 0);
@@ -409,7 +425,8 @@ mod tests {
 
         // Запускаем rebalance первый раз
         let trigger = RebalanceTrigger::ManualTrigger;
-        rebalancer.execute_rebalancing(trigger.clone()).unwrap();
+
+        rebalancer.execute_rebalancing(trigger.clone());
 
         // Попытка второго rebalance должна быть заблокирована cooldown
         assert_eq!(rebalancer.evaluate_rebalancing_need(), None);
@@ -438,7 +455,7 @@ mod tests {
             max_load: 200.0,
             min_load: 0.0,
         };
-        let event = rebalancer.execute_rebalancing(trigger.clone()).unwrap();
+        let event = rebalancer.execute_rebalancing(trigger.clone());
 
         assert!(event.migrations_planned > 0);
         assert_eq!(event.migrations_planned, event.migrations_completed);
@@ -449,12 +466,14 @@ mod tests {
         let slot_manager = setup_slot_manager(4);
         let rebalancer =
             AdvancedRebalancer::new(Arc::clone(&slot_manager), RebalancerConfig::default());
+
         assert_eq!(rebalancer.evaluate_rebalancing_need(), None);
     }
 
     #[test]
     fn test_migration_batch_limit() {
         let slot_manager = setup_slot_manager(4);
+
         for i in 0..500 {
             slot_manager.record_operation(&format!("key{i}"));
         }
@@ -471,13 +490,15 @@ mod tests {
         );
 
         let trigger = RebalanceTrigger::ManualTrigger;
-        let event = rebalancer.execute_rebalancing(trigger).unwrap();
+        let event = rebalancer.execute_rebalancing(trigger);
+
         assert!(event.migrations_planned <= 5);
     }
 
     #[test]
     fn test_uniform_load_no_migration() {
         let slot_manager = setup_slot_manager(4);
+
         for shard_id in 0..4 {
             for _ in 0..50 {
                 slot_manager.record_operation(&format!("key{shard_id}"));
@@ -496,13 +517,15 @@ mod tests {
         );
 
         let trigger = RebalanceTrigger::ManualTrigger;
-        let event = rebalancer.execute_rebalancing(trigger).unwrap();
+        let event = rebalancer.execute_rebalancing(trigger);
+
         assert_eq!(event.migrations_planned, 0);
     }
 
     #[test]
     fn test_hot_key_already_on_least_loaded_shard() {
         let slot_manager = setup_slot_manager(4);
+
         let mut rebalancer = AdvancedRebalancer::new(
             Arc::clone(&slot_manager),
             RebalancerConfig {
@@ -525,7 +548,8 @@ mod tests {
             key: "key0".to_string(),
             ops_per_sec: 60,
         };
-        let event = rebalancer.execute_rebalancing(trigger).unwrap();
+        let event = rebalancer.execute_rebalancing(trigger);
+
         assert_eq!(event.migrations_planned, 0);
     }
 
@@ -534,15 +558,12 @@ mod tests {
         let slot_manager = setup_slot_manager(4);
         let mut rebalancer =
             AdvancedRebalancer::new(Arc::clone(&slot_manager), RebalancerConfig::default());
+        let add_event = rebalancer.execute_rebalancing(RebalanceTrigger::ShardAddition);
 
-        let add_event = rebalancer
-            .execute_rebalancing(RebalanceTrigger::ShardAddition)
-            .unwrap();
         assert_eq!(add_event.migrations_planned, 0);
 
-        let remove_event = rebalancer
-            .execute_rebalancing(RebalanceTrigger::ShardRemoval)
-            .unwrap();
+        let remove_event = rebalancer.execute_rebalancing(RebalanceTrigger::ShardRemoval);
+
         assert_eq!(remove_event.migrations_planned, 0);
     }
 }

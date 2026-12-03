@@ -215,7 +215,12 @@ impl CommandExecute for HLenCommand {
         let key = Sds::from_str(&self.key);
 
         match store.get(&key)? {
-            Some(Value::Hash(sh)) => Ok(Value::Int(sh.len() as i64)),
+            Some(Value::Hash(sh)) => {
+                let len = i64::try_from(sh.len())
+                    .map_err(|_| StoreError::Syntax("Hash length exceeds i64::MAX".to_owned()))?;
+
+                Ok(Value::Int(len))
+            }
             Some(_) => Err(StoreError::InvalidType),
             None => Ok(Value::Int(0)),
         }
@@ -359,9 +364,8 @@ impl CommandExecute for HRandFieldCommand {
                         Ok(Value::List(QuickList::from_iter(flat, 64)))
                     }
                     Some(count) => {
-                        let n = (count as usize).min(entries.len());
+                        let n = usize::try_from(count).unwrap_or(0).min(entries.len());
                         let items: Vec<_> = entries.into_iter().choose_multiple(&mut rng, n);
-
                         let flat: Vec<Sds> = if self.with_values {
                             items.into_iter().flat_map(|(f, v)| [f, v]).collect()
                         } else {
@@ -752,6 +756,7 @@ mod tests {
     #[test]
     fn test_hkeys() {
         let mut store = create_store();
+
         setup_hash(&mut store);
 
         let keys_com = HKeysCommand {
@@ -761,7 +766,8 @@ mod tests {
         .unwrap();
 
         if let Value::List(ql) = keys_com {
-            let keys: Vec<String> = ql.iter().map(|s| s.to_string()).collect();
+            let keys: Vec<String> = ql.iter().map(ToString::to_string).collect();
+
             assert_eq!(keys.len(), 3);
             assert!(keys.contains(&"name".to_string()));
             assert!(keys.contains(&"age".to_string()));
@@ -783,7 +789,8 @@ mod tests {
         .unwrap();
 
         if let Value::List(ql) = vals_com {
-            let vals: Vec<String> = ql.iter().map(|s| s.to_string()).collect();
+            let vals: Vec<String> = ql.iter().map(ToString::to_string).collect();
+
             assert_eq!(vals.len(), 3);
             assert!(vals.contains(&"Anton".to_string()));
             assert!(vals.contains(&"38".to_string()));

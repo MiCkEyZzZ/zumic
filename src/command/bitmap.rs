@@ -21,8 +21,10 @@ impl CommandExecute for SetBitCommand {
             _ => Bitmap::new(),
         };
         let old = bmp.set_bit(self.offset, self.value);
+
         store.set(&Sds::from_str(&self.key), Value::Bitmap(bmp))?;
-        Ok(Value::Int(old as i64))
+
+        Ok(Value::Int(i64::from(old)))
     }
 
     fn command_name(&self) -> &'static str {
@@ -47,7 +49,8 @@ impl CommandExecute for GetBitCommand {
         } else {
             false
         };
-        Ok(Value::Int(bit as i64))
+
+        Ok(Value::Int(i64::from(bit)))
     }
 
     fn command_name(&self) -> &'static str {
@@ -73,7 +76,8 @@ impl CommandExecute for BitCountCommand {
         } else {
             0
         };
-        Ok(Value::Int(cnt as i64))
+
+        Ok(Value::Int(i64::try_from(cnt).unwrap_or(i64::MAX)))
     }
 
     fn command_name(&self) -> &'static str {
@@ -123,7 +127,11 @@ impl CommandExecute for BitOpCommand {
 
         // сохраняем и возвращаем длину в битах
         store.set(&Sds::from_str(&self.dest), Value::Bitmap(result.clone()))?;
-        Ok(Value::Int(result.bit_len() as i64))
+
+        let bit_len = i64::try_from(result.bit_len())
+            .map_err(|_| StoreError::Syntax("BITOP result is too large".to_owned()))?;
+
+        Ok(Value::Int(bit_len))
     }
 
     fn command_name(&self) -> &'static str {

@@ -12,10 +12,13 @@ use crate::RecvError;
 pub enum MessagePayload {
     /// Сырые байты - самый эффективный формат.
     Bytes(Bytes),
+
     /// UTF-8 строка.
     String(String),
+
     /// JSON значение (сериализуется в компактном формате).
     Json(JsonValue),
+
     /// Пользовательский тип, сериализованный через serde.
     Serialized { data: Bytes, content_type: String },
 }
@@ -27,7 +30,7 @@ pub enum SerializationFormat {
     Json,
     /// Bincode - быстрый бинарный формат
     Bincode,
-    /// MessagePack - компактный бинарный формат
+    /// [`MessagePack`] - компактный бинарный формат
     MessagePack,
 }
 
@@ -43,8 +46,10 @@ pub enum SerializationFormat {
 pub struct Message {
     /// Канал, в который было опубликовано сообщение.
     pub channel: Arc<str>,
+
     /// Содержимое сообщения.
     pub payload: MessagePayload,
+
     /// Метаданные сообщения (опционально)
     pub metadata: Option<MessageMetadata>,
 }
@@ -54,8 +59,10 @@ pub struct Message {
 pub struct MessageMetadata {
     /// ID сообщения (если нужно)
     pub message_id: Option<String>,
+
     /// Временная метка отправки (Unix timestamp в миллисекундах)
     pub timestamp: Option<u64>,
+
     /// Пользовательские заголовки
     pub headers: HashMap<String, String>,
 }
@@ -129,6 +136,8 @@ impl Message {
     }
 
     /// Создаёт сообщение из сериализуемого объекта.
+    ///
+    /// # Errors
     pub fn from_serializable<S, T>(
         channel: S,
         value: &T,
@@ -152,6 +161,7 @@ impl Message {
     /// Это самый быстрый способ создать сообщение, если и канал,
     /// и содержимое имеют
     /// статическую область видимости (`'static`).
+    #[must_use]
     pub fn from_static(
         channel: &'static str,
         payload: &'static [u8],
@@ -164,6 +174,7 @@ impl Message {
     }
 
     /// Добавляет метаданные к сообщению.
+    #[must_use]
     pub fn with_metadata(
         mut self,
         metadata: MessageMetadata,
@@ -173,6 +184,7 @@ impl Message {
     }
 
     /// Добавляет временную метку к сообщению.
+    #[must_use]
     pub fn with_timestamp(mut self) -> Self {
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -186,6 +198,7 @@ impl Message {
     }
 
     /// Добавляет ID сообщения
+    #[must_use]
     pub fn with_message_id<S: Into<String>>(
         mut self,
         id: S,
@@ -197,6 +210,7 @@ impl Message {
     }
 
     /// Добавляет пользовательский заголовок.
+    #[must_use]
     pub fn with_header<K, V>(
         mut self,
         key: K,
@@ -213,11 +227,15 @@ impl Message {
     }
 
     /// Преобразует сообщение в байты для передачи по сети
+    ///
+    /// # Errors
     pub fn to_bytes(&self) -> Result<Bytes, RecvError> {
         self.payload.to_bytes()
     }
 
     /// Десериализует payload сообщения в заданный тип
+    ///
+    /// # Errors
     pub fn deserialize<T>(&self) -> Result<T, RecvError>
     where
         T: for<'de> Deserialize<'de>,
@@ -249,11 +267,14 @@ impl MessagePayload {
     }
 
     /// Создаёт payload из строки.
-    pub fn from_json(value: JsonValue) -> Self {
+    #[must_use]
+    pub const fn from_json(value: JsonValue) -> Self {
         Self::Json(value)
     }
 
     /// Создаёт payload из сериализуемого объекта.
+    ///
+    /// # Errors
     pub fn from_serializable<T>(
         value: &T,
         format: SerializationFormat,
@@ -288,6 +309,8 @@ impl MessagePayload {
     }
 
     /// Конвертируем payload в байт для передачи.
+    ///
+    /// # Errors
     pub fn to_bytes(&self) -> Result<Bytes, RecvError> {
         match self {
             Self::Bytes(bytes) => Ok(bytes.clone()),
@@ -302,6 +325,8 @@ impl MessagePayload {
     }
 
     /// Десериализует payload в заданный тип
+    ///
+    /// # Errors
     pub fn deserialize<T>(&self) -> Result<T, RecvError>
     where
         T: for<'de> Deserialize<'de>,
@@ -415,21 +440,23 @@ mod tests {
         let ch = "news";
         let pl_vec = vec![1, 2, 3];
         let msg: Message = Message::new(ch, pl_vec.clone());
+
         assert_eq!(&*msg.channel, "news");
         assert_eq!(msg.payload, MessagePayload::Bytes(Bytes::from(pl_vec)));
     }
 
     #[test]
-    fn new_from_string_and_bytes() {
+    fn test_new_from_string_and_bytes() {
         let ch_string = String::from("updates");
         let pl_bytes = Bytes::from_static(b"hello");
         let msg: Message = Message::new(ch_string.clone(), pl_bytes.clone());
+
         assert_eq!(&*msg.channel, &ch_string);
         assert_eq!(msg.payload, MessagePayload::Bytes(pl_bytes));
     }
 
     #[test]
-    fn clone_preserves_arc_and_bytes_zero_copy() {
+    fn test_clone_preserves_arc_and_bytes_zero_copy() {
         let msg1 = Message::new("chan", Bytes::from_static(b"x"));
         let arc_ptr = Arc::as_ptr(&msg1.channel);
         let bytes_ptr = if let MessagePayload::Bytes(ref b) = msg1.payload {
@@ -437,7 +464,6 @@ mod tests {
         } else {
             panic!("payload is not Bytes");
         };
-
         let msg2 = msg1.clone();
         let bytes_ptr2 = if let MessagePayload::Bytes(ref b) = msg2.payload {
             b.as_ptr()
@@ -450,8 +476,9 @@ mod tests {
     }
 
     #[test]
-    fn from_static_zero_copy() {
+    fn test_from_static_zero_copy() {
         let msg = Message::from_static("static_chan", b"data");
+
         assert_eq!(&*msg.channel, "static_chan");
         assert_eq!(
             msg.payload,
@@ -460,33 +487,34 @@ mod tests {
     }
 
     #[test]
-    fn mix_new_and_from_static() {
+    fn test_mix_new_and_from_static() {
         let m1 = Message::new("kin", b"dzadza".to_vec());
         let m2 = Message::from_static("kin", b"dzadza");
+
         assert_eq!(&*m1.channel, &*m2.channel);
         assert_eq!(m1.payload, m2.payload);
         assert!(Arc::ptr_eq(&m1.channel, &m2.channel));
     }
 
     #[test]
-    fn empty_channel_and_payload() {
+    fn test_empty_channel_and_payload() {
         let m = Message::new("", Vec::<u8>::new());
+
         assert_eq!(&*m.channel, "");
         assert!(m.payload.is_empty());
 
         let m_static = Message::from_static("", b"");
+
         assert_eq!(&*m_static.channel, "");
         assert!(m_static.payload.is_empty());
     }
 
     #[test]
-    fn new_from_slice_and_bytes_clone() {
+    fn test_new_from_slice_and_bytes_clone() {
         // slice имеет тип &[u8; 10]
         let slice: &'static [u8; 10] = b"slice_data";
-
         let m1 = Message::new("chan1", &slice[..]);
         let expected1 = MessagePayload::Bytes(Bytes::from_static(&slice[..]));
-
         let bytes = Bytes::from_static(b"bytes_data");
         let m2 = Message::new("chan2", bytes.clone());
         let expected2 = MessagePayload::Bytes(bytes.clone());
@@ -496,46 +524,46 @@ mod tests {
     }
 
     #[test]
-    fn new_from_vec_and_static() {
+    fn test_new_from_vec_and_static() {
         let v = vec![9u8; 10];
         let s: &[u8] = &[1, 2, 3];
         let m1 = Message::new("v", v.clone());
         let m2 = Message::new("s", s);
+
         assert_eq!(m1.payload, MessagePayload::Bytes(Bytes::from(v)));
         assert_eq!(m2.payload, MessagePayload::Bytes(Bytes::from_static(s)));
     }
 
     #[test]
-    fn message_equality() {
+    fn test_message_equality() {
         let a = Message::new("a", b"x".to_vec());
         let b = Message::new("a", b"x".to_vec());
+
         assert_eq!(a, b);
     }
 
     #[test]
-    fn debug_contains_channel_and_payload() {
+    fn test_debug_contains_channel_and_payload() {
         let m = Message::new("dbg", b"z".to_vec());
         let s = format!("{m:?}");
+
         assert!(s.contains("channel"));
         assert!(s.contains("payload"));
         assert!(s.contains("dbg"));
     }
 
     #[test]
-    fn large_payload_clone_zero_copy() {
+    fn test_large_payload_clone_zero_copy() {
         let big = vec![0u8; 1_000_000];
         let m1 = Message::new("big", big.clone());
-
         // Распаковываем Bytes и берём указатель
         let ptr1 = if let MessagePayload::Bytes(ref b) = m1.payload {
             b.as_ptr()
         } else {
             panic!("Expected Bytes payload");
         };
-
         // Клонируем сообщение
         let m2 = m1.clone();
-
         // И снова распаковываем и берём указатель
         let ptr2 = if let MessagePayload::Bytes(ref b) = m2.payload {
             b.as_ptr()
@@ -549,16 +577,18 @@ mod tests {
     }
 
     #[test]
-    fn new_from_arc_str_retains_pointer() {
+    fn test_new_from_arc_str_retains_pointer() {
         let arc: Arc<str> = Arc::from("mychan");
         let m = Message::new(arc.clone(), b"p".to_vec());
+
         assert_eq!(&*arc, &*m.channel);
     }
 
     #[test]
-    fn static_messages_share_pointer() {
+    fn test_static_messages_share_pointer() {
         let m1 = Message::from_static("stat", b"1");
         let m2 = Message::from_static("stat", b"2");
+
         assert!(
             Arc::ptr_eq(&m1.channel, &m2.channel),
             "Identical static channels should intern to the same Arc"
@@ -566,9 +596,10 @@ mod tests {
     }
 
     #[test]
-    fn new_and_from_static_share_pointer() {
+    fn test_new_and_from_static_share_pointer() {
         let m1 = Message::new("mix", b"kin".to_vec());
         let m2 = Message::from_static("mix", b"dza");
+
         assert!(
             Arc::ptr_eq(&m1.channel, &m2.channel),
             "new and from_static with the same name should return the same Arc"
@@ -600,7 +631,6 @@ mod tests {
             "message": "Hello",
             "number": 42
         });
-
         let msg = Message::from_json("test_channel", json_data.clone());
 
         assert_eq!(msg.channel.as_ref(), "test_channel");
@@ -621,11 +651,10 @@ mod tests {
             name: "Test".to_string(),
             active: true,
         };
-
         let msg = Message::from_serializable("test_channel", &test_data, SerializationFormat::Json)
             .unwrap();
-
         let deserialized: TestStruct = msg.deserialize().unwrap();
+
         assert_eq!(deserialized, test_data);
     }
 
@@ -636,8 +665,8 @@ mod tests {
             .with_message_id("msg_001")
             .with_header("source", "test_system")
             .with_header("priority", "high");
-
         let metadata = msg.metadata.as_ref().unwrap();
+
         assert_eq!(metadata.message_id, Some("msg_001".to_string()));
         assert!(metadata.timestamp.is_some());
         assert_eq!(
@@ -663,12 +692,11 @@ mod tests {
             name: "Bincode Test".to_string(),
             active: false,
         };
-
         let msg =
             Message::from_serializable("bincode_channel", &test_data, SerializationFormat::Bincode)
                 .unwrap();
-
         let deserialized: TestStruct = msg.deserialize().unwrap();
+
         assert_eq!(deserialized, test_data);
     }
 }

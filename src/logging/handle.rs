@@ -8,13 +8,15 @@ use std::{
 
 use tracing_appender::non_blocking::WorkerGuard;
 
-/// Метрики для LoggingHandle.
+/// Метрики для [`LoggingHandle`].
 #[derive(Debug, Default)]
 pub struct LoggingMetrics {
     /// Кол-во droped messages (приблизительно)
     pub dropped_messages: AtomicU64,
+
     /// Флаг активного shutdown
     pub shutdown_in_progress: AtomicBool,
+
     /// Кол-во flush операций
     pub flush_count: AtomicU64,
 }
@@ -23,10 +25,13 @@ pub struct LoggingMetrics {
 pub struct LoggingHandle {
     /// File guard (обязательный, если file logging включён)
     _file_guard: Option<WorkerGuard>,
+
     /// Network guard (опциональный, для будущего)
     _network_guard: Option<WorkerGuard>,
+
     /// Метрики логирования
     pub metrics: Arc<LoggingMetrics>,
+
     /// Timeout для flush при shutdown (по умолчанию 5 секунд)
     flush_timeout: Duration,
 }
@@ -40,6 +45,7 @@ pub struct LoggingStats {
 }
 
 impl LoggingMetrics {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -73,7 +79,8 @@ impl LoggingMetrics {
 }
 
 impl LoggingHandle {
-    /// Создаёт новый LoggingHandle.
+    /// Создаёт новый [`LoggingHandle`].
+    #[must_use]
     pub fn new(
         file_guard: Option<WorkerGuard>,
         network_guard: Option<WorkerGuard>,
@@ -87,7 +94,8 @@ impl LoggingHandle {
     }
 
     /// Устанавливает custom flush timeout.
-    pub fn with_flush_timeout(
+    #[must_use]
+    pub const fn with_flush_timeout(
         mut self,
         timeout: Duration,
     ) -> Self {
@@ -189,6 +197,7 @@ impl LoggingHandle {
     }
 
     /// Получить текущие метрики
+    #[must_use]
     pub fn get_metrics(&self) -> LoggingStats {
         LoggingStats {
             dropped_messages: self.metrics.get_dropped_messages(),
@@ -198,6 +207,7 @@ impl LoggingHandle {
     }
 
     /// Проверить, идёт ли shutdown
+    #[must_use]
     pub fn is_shutdown_in_progress(&self) -> bool {
         self.metrics.is_shutdown_in_progress()
     }
@@ -210,7 +220,7 @@ impl Drop for LoggingHandle {
             eprintln!(
                 "WARNING: LoggingHandle dropped without explicit shutdown(). \
                  Some logs may be lost. Call .shutdown() for graceful cleanup."
-            )
+            );
         }
     }
 }
@@ -246,6 +256,7 @@ mod tests {
     #[test]
     fn test_logging_metrics_basic_counters() {
         let m = LoggingMetrics::new();
+
         reset_metrics(&m);
 
         assert_eq!(m.get_dropped_messages(), 0);
@@ -253,14 +264,17 @@ mod tests {
         assert!(!m.is_shutdown_in_progress());
 
         m.record_dropped(5);
+
         assert_eq!(m.get_dropped_messages(), 5);
 
         m.record_flush();
         m.record_flush();
+
         assert_eq!(m.get_flush_count(), 2);
 
         // start_shutdown() — приватный, проверим через API is_shutdown_in_progress
         m.start_shutdown();
+
         assert!(m.is_shutdown_in_progress());
     }
 
@@ -274,9 +288,11 @@ mod tests {
         reset_metrics(&metrics);
 
         handle.flush();
+
         assert_eq!(metrics.get_flush_count(), 1);
 
         handle.flush();
+
         assert_eq!(metrics.get_flush_count(), 2);
     }
 
@@ -288,6 +304,7 @@ mod tests {
         let metrics = handle.metrics.clone();
 
         reset_metrics(&metrics);
+
         // до shutdown флаг false
         assert!(!metrics.is_shutdown_in_progress());
 
@@ -306,6 +323,7 @@ mod tests {
         let metrics = handle.metrics.clone();
 
         reset_metrics(&metrics);
+
         assert!(!metrics.is_shutdown_in_progress());
 
         // Используем небольшой таймаут — у нас нет реальных guard'ов, поэтому задача

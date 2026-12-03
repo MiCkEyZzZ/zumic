@@ -1,18 +1,46 @@
-//! Zumic — высокопроизводительный движок хранения ключ-значение в памяти.
+//! Zumic is an experimental in-memory key-value data store written in Rust.
 //!
-//! Основные модули:
-//! - `auth` — аутентификация и контроль доступа (пользователи, пароли, правила
-//!   доступа)
-//! - `command` — разбор и выполнение команд (SET, GET, INCR и др.)
-//! - `config` — загрузка конфигурации сервера
-//! - `database` — встроенные структуры данных (Dict, SkipList, QuickList, SDS и
-//!   др.)
-//! - `engine` — абстракции и реализации движков хранения (InMemory, Persistent,
-//!   Cluster)
-//! - `error` — типы ошибок (кодирование/декодирование, парсинг, хранение)
-//! - `logging` — гибкая система логирования (форматирование, фильтры, вывод)
-//! - `network` — работа с сетью: протокол ZSP и сервер на базе Tokio
-//! - `pubsub` — Pub/Sub: брокер, подписки, сообщения
+//! The crate exposes the pieces used by both server binaries (`zumic` and
+//! `zumic-cli`) and by embedders that want to use the engine directly:
+//!
+//! - [`network`] implements the Tokio TCP server and the ZSP wire protocol, a
+//!   RESP3-like protocol with extensions.
+//! - [`command`] contains the executable command model and dispatch logic.
+//!   Parsed ZSP commands are converted into [`command::Command`] values and run
+//!   against a storage backend.
+//! - [`engine`] defines the [`engine::Storage`] trait and the memory,
+//!   persistent (AOF/ZDB), and experimental cluster backends.
+//! - [`database`] provides the in-memory data structures and value types used
+//!   by the engine: SDS, dictionaries, skip lists, sets, hashes, streams,
+//!   bitmaps, geospatial indexes, [`HyperLogLog`], and expiration tracking.
+//! - [`auth`], [`config`], [`logging`], [`modules`], and [`pubsub`] provide
+//!   authentication, configuration loading, structured logging, plugin/WASM
+//!   support, and publish/subscribe messaging.
+//! - [`error`] contains the error and result types shared across modules.
+//!
+//! A typical request flows through the protocol layer, becomes a command, is
+//! dispatched to a [`engine::StorageEngine`], and returns a ZSP frame to the
+//! client. The library root re-exports the most common types so embedders can
+//! usually depend only on `zumic` instead of reaching into individual modules.
+//!
+//! Note: the project is still under active development. Persistent mode is the
+//! most complete backend; cluster mode is a work in progress.
+
+#![deny(missing_docs)]
+#![deny(clippy::all)]
+#![deny(clippy::pedantic)]
+#![allow(clippy::similar_names)]
+#![warn(clippy::must_use_candidate)]
+#![warn(clippy::missing_const_for_fn)]
+#![warn(clippy::semicolon_if_nothing_returned)]
+#![warn(missing_docs, clippy::all)]
+#![allow(clippy::disallowed_methods)]
+#![allow(clippy::needless_doctest_main)]
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::module_name_repetitions
+)]
 
 pub mod auth;
 pub mod client;

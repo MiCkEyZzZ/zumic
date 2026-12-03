@@ -100,13 +100,13 @@ impl<K, V> HashTable<K, V> {
 
     /// Возвращает `true`, если таблица не инициализирована (нет бакетов).
     #[inline]
-    fn is_empty_table(&self) -> bool {
+    const fn is_empty_table(&self) -> bool {
         self.buckets.is_empty()
     }
 
     /// Возвращает ёмкость (кол-во бакетов).
     #[inline]
-    fn capacity(&self) -> usize {
+    const fn capacity(&self) -> usize {
         self.buckets.len()
     }
 }
@@ -116,11 +116,13 @@ where
     K: Hash + Eq,
 {
     /// Создаёт новый пустой словарь с [`ahash::RandomState`].
+    #[must_use]
     pub fn new() -> Self {
         Dict::with_hasher(RandomState::new())
     }
 
     /// Создаёт словарь с предвыделенной ёмкостью и [`ahash::RandomState`].
+    #[must_use]
     pub fn with_capacity(cap: usize) -> Self {
         Dict::with_capacity_and_hasher(cap, RandomState::new())
     }
@@ -383,7 +385,7 @@ where
 
     /// Возвращает общее количество элементов во всех таблицах.
     #[inline]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.ht[0].used + self.ht[1].used
     }
 
@@ -442,7 +444,7 @@ where
     }
 
     /// Возвращает итератор по парам `(&K, &V)`.
-    pub fn iter(&self) -> DictIter<'_, K, V> {
+    pub const fn iter(&self) -> DictIter<'_, K, V> {
         DictIter {
             tables: [&self.ht[0], &self.ht[1]],
             table_idx: 0,
@@ -523,7 +525,7 @@ where
 
     /// Возвращает true, если в процессе рехеширования.
     #[inline]
-    fn is_rehashing(&self) -> bool {
+    const fn is_rehashing(&self) -> bool {
         self.rehash_idx != -1
     }
 
@@ -902,6 +904,7 @@ mod tests {
     #[test]
     fn test_basic_insert_get() {
         let mut d = Dict::new();
+
         assert!(d.insert("a", 1));
         assert!(d.insert("b", 2));
         assert_eq!(d.get(&"a"), Some(&1));
@@ -914,6 +917,7 @@ mod tests {
     #[test]
     fn test_insert_updates_existing_key() {
         let mut d = Dict::new();
+
         assert!(d.insert("key", 42));
         assert!(!d.insert("key", 100));
         assert_eq!(d.get(&"key"), Some(&100));
@@ -922,7 +926,9 @@ mod tests {
     #[test]
     fn test_removal() {
         let mut d = Dict::new();
+
         d.insert("x", 100);
+
         assert_eq!(d.get(&"x"), Some(&100));
         assert!(d.remove(&"x"));
         assert_eq!(d.get(&"x"), None);
@@ -932,18 +938,22 @@ mod tests {
     #[test]
     fn test_rehash_behavior() {
         let mut d = Dict::new();
+
         for i in 0..100 {
             d.insert(i, i * 10);
         }
+
         for i in 0..100 {
             assert_eq!(d.get(&i), Some(&(i * 10)));
         }
+
         assert_eq!(d.len(), 100);
     }
 
     #[test]
     fn test_rehash_with_removal() {
         let mut d = Dict::new();
+
         for i in 0..20 {
             d.insert(i, i);
         }
@@ -964,8 +974,10 @@ mod tests {
     #[test]
     fn test_clear_dict() {
         let mut d = Dict::new();
+
         d.insert("k", "v");
         d.clear();
+
         assert_eq!(d.len(), 0);
         assert_eq!(d.get(&"k"), None);
     }
@@ -973,8 +985,10 @@ mod tests {
     #[test]
     fn test_clear_and_reuse() {
         let mut d = Dict::new();
+
         d.insert("a", 1);
         d.clear();
+
         assert_eq!(d.len(), 0);
         assert!(d.insert("a", 2));
         assert_eq!(d.get(&"a"), Some(&2));
@@ -983,11 +997,13 @@ mod tests {
     #[test]
     fn test_iteration_work() {
         let mut d = Dict::new();
+
         d.insert("x", 1);
         d.insert("y", 2);
         d.insert("z", 3);
 
         let mut seen = vec![];
+
         for (k, v) in d.iter() {
             seen.push((k, *v));
         }
@@ -1000,6 +1016,7 @@ mod tests {
     fn test_empty_iterator() {
         let d: Dict<&str, i32> = Dict::new();
         let mut iter = d.iter();
+
         assert_eq!(iter.next(), None);
     }
 
@@ -1071,6 +1088,7 @@ mod tests {
     #[test]
     fn test_remove_from_empty_dict() {
         let mut d: Dict<&str, i32> = Dict::new();
+
         assert!(!d.remove(&"missing"));
     }
 
@@ -1094,10 +1112,13 @@ mod tests {
     #[test]
     fn test_with_capacity_preallocates() {
         let mut d: Dict<u32, u32> = Dict::with_capacity(128);
+
         assert!(!d.is_rehashing());
+
         for i in 0..64u32 {
             d.insert(i, i);
         }
+
         for i in 0..64u32 {
             assert_eq!(d.get(&i), Some(&i));
         }
@@ -1106,21 +1127,26 @@ mod tests {
     #[test]
     fn test_with_hasher_fxhash() {
         let mut d: Dict<u64, u64, FxBuildHasher> = Dict::with_hasher(FxBuildHasher);
+
         for i in 0..100u64 {
             d.insert(i, i * 3);
         }
+
         for i in 0..100u64 {
             assert_eq!(d.get(&i), Some(&(i * 3)));
         }
+
         assert_eq!(d.len(), 100);
     }
 
     #[test]
     fn test_new_uses_ahash_by_default() {
         let mut d: Dict<u32, u32> = Dict::new();
+
         for i in 0..50 {
             d.insert(i, i * 2);
         }
+
         for i in 0..50 {
             assert_eq!(d.get(&i), Some(&(i * 2)));
         }
@@ -1130,8 +1156,10 @@ mod tests {
     fn test_with_capacity_and_hasher_fxhash() {
         let mut d: Dict<&str, i32, FxBuildHasher> =
             Dict::with_capacity_and_hasher(64, FxBuildHasher);
+
         d.insert("one", 1);
         d.insert("two", 2);
+
         assert_eq!(d.get(&"one"), Some(&1));
         assert_eq!(d.get(&"two"), Some(&2));
         assert_eq!(d.len(), 2);
@@ -1141,10 +1169,12 @@ mod tests {
     fn test_two_instances_independent() {
         let mut d1: Dict<u32, u32> = Dict::new();
         let mut d2: Dict<u32, u32> = Dict::new();
+
         for i in 0..20 {
             d1.insert(i, i);
             d2.insert(i, i * 2);
         }
+
         for i in 0..20 {
             assert_eq!(d1.get(&i), Some(&i));
             assert_eq!(d2.get(&i), Some(&(i * 2)));
@@ -1175,11 +1205,15 @@ mod tests {
     #[test]
     fn test_no_degradation_ahash() {
         let mut d: Dict<u64, u64> = Dict::new();
+
         const N: u64 = 10_000;
+
         for i in 0..N {
             d.insert(i, i);
         }
+
         assert_eq!(d.len() as u64, N);
+
         for i in 0..N {
             assert_eq!(d.get(&i), Some(&i), "ключ {i} не найден");
         }
@@ -1189,9 +1223,11 @@ mod tests {
     fn test_no_degradation_fxhash() {
         let mut d: Dict<u64, u64, FxBuildHasher> = Dict::with_hasher(FxBuildHasher);
         const N: u64 = 10_000;
+
         for i in 0..N {
             d.insert(i, i);
         }
+
         for i in 0..N {
             assert_eq!(d.get(&i), Some(&i));
         }

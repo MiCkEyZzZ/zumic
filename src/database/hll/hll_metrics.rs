@@ -35,6 +35,7 @@ pub struct HllMetricsSnapshot {
 }
 
 impl HllMetrics {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             inner: Arc::new(HllMetricsInner {
@@ -138,6 +139,7 @@ impl HllMetrics {
             .ok();
     }
 
+    #[must_use]
     pub fn snapshot(&self) -> HllMetricsSnapshot {
         HllMetricsSnapshot {
             total_created: self.inner.total_created.load(Ordering::Relaxed),
@@ -173,8 +175,10 @@ impl HllMetrics {
 
 impl HllMetricsSnapshot {
     /// Вычисляет средний размер HLL в памяти.
+    #[must_use]
     pub fn average_memory_per_hll(&self) -> f64 {
         let total_hll = self.sparse_count + self.dense_count;
+
         if total_hll == 0 {
             0.0
         } else {
@@ -183,6 +187,7 @@ impl HllMetricsSnapshot {
     }
 
     /// Вычисляет коэффициент конверсии sparse->dense.
+    #[must_use]
     pub fn conversion_rate(&self) -> f64 {
         if self.total_created == 0 {
             0.0
@@ -192,8 +197,10 @@ impl HllMetricsSnapshot {
     }
 
     /// Вычисляет долю sparse HLL от общего кол-ва.
+    #[must_use]
     pub fn sparse_ratio(&self) -> f64 {
         let total = self.sparse_count + self.dense_count;
+
         if total == 0 {
             0.0
         } else {
@@ -236,6 +243,7 @@ mod tests {
         metrics.on_create_sparse();
 
         let snapshot = metrics.snapshot();
+
         assert_eq!(snapshot.total_created, 2);
         assert_eq!(snapshot.sparse_count, 2);
         assert_eq!(snapshot.dense_count, 0);
@@ -249,6 +257,7 @@ mod tests {
         metrics.on_sparse_to_dense_conversion(12288);
 
         let snapshot = metrics.snapshot();
+
         assert_eq!(snapshot.sparse_count, 0);
         assert_eq!(snapshot.dense_count, 1);
         assert_eq!(snapshot.sparse_to_dense_conversions, 1);
@@ -265,6 +274,7 @@ mod tests {
         metrics.on_estimation();
 
         let snapshot = metrics.snapshot();
+
         assert_eq!(snapshot.total_adds, 2);
         assert_eq!(snapshot.total_merges, 1);
         assert_eq!(snapshot.total_estimations, 1);
@@ -279,6 +289,7 @@ mod tests {
         metrics.update_memory(-200);
 
         let snapshot = metrics.snapshot();
+
         assert_eq!(snapshot.total_memory_bytes, 1300);
     }
 
@@ -292,7 +303,7 @@ mod tests {
             total_adds: 1000,
             total_merges: 50,
             total_estimations: 100,
-            total_memory_bytes: 500000,
+            total_memory_bytes: 500_000,
         };
 
         assert_eq!(snapshot.average_memory_per_hll(), 5000.0);
@@ -309,11 +320,13 @@ mod tests {
         metrics.on_merge();
 
         let snapshot_before = metrics.snapshot();
+
         assert!(snapshot_before.total_created > 0);
 
         metrics.reset();
 
         let snapshot_after = metrics.snapshot();
+
         assert_eq!(snapshot_after.total_created, 0);
         assert_eq!(snapshot_after.total_adds, 0);
         assert_eq!(snapshot_after.total_merges, 0);
@@ -337,6 +350,7 @@ mod tests {
         t.join().unwrap();
 
         let snapshot = metricss.snapshot();
+
         assert_eq!(snapshot.total_adds, 2000);
     }
 
@@ -363,6 +377,7 @@ mod tests {
         metrics.update_memory(-10_000);
 
         let snapshot = metrics.snapshot();
+
         assert_eq!(snapshot.total_memory_bytes, 0);
     }
 
@@ -391,13 +406,8 @@ mod tests {
 
         let snapshot = metrics.snapshot();
 
-        // sparse_count не может быть отрицательным
         assert_eq!(snapshot.sparse_count, 0);
-
-        // dense_count >= conversions всегда
         assert!(snapshot.dense_count >= snapshot.sparse_to_dense_conversions as usize);
-
-        // память учитывается
         assert_eq!(
             snapshot.total_memory_bytes,
             snapshot.sparse_to_dense_conversions as usize * 100

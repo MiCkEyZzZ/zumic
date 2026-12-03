@@ -33,6 +33,8 @@ impl DynamicModule {
     ///   implementation are respected by the caller.
     ///
     /// Failure to satisfy these conditions is undefined behavior.
+    ///
+    /// # Errors
     pub unsafe fn load<P: AsRef<Path>>(path: P) -> Result<Self, String> {
         let lib = Library::new(path.as_ref()).map_err(|e| format!("Failed to open lib: {e}"))?;
         let constructor: Symbol<unsafe fn() -> *mut dyn Module> = lib
@@ -50,10 +52,12 @@ impl DynamicModule {
         })
     }
 
+    #[must_use]
     pub fn module(&self) -> &dyn Module {
         self.instance.as_ref()
     }
 
+    #[must_use]
     pub fn module_mut(&mut self) -> &mut dyn Module {
         self.instance.as_mut()
     }

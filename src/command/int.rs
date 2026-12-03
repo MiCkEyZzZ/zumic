@@ -1,23 +1,5 @@
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
-#[inline]
-fn value_to_i64(value: Value) -> Result<i64, StoreError> {
-    match value {
-        Value::Int(n) => Ok(n),
-        // Redis-совместимость: разрешаем строковые числа.
-        Value::Str(ref sds) => sds.to_i64().map_err(|_| StoreError::InvalidType),
-        _ => Err(StoreError::InvalidType),
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn overflow_err() -> StoreError {
-    // TODO(#SDS-14): позже заменим на StoreError::Overflow когда сделаю реализацию
-    // в zumic-error/src/types/storage.rs
-    StoreError::InvalidType
-}
-
 /// Команда INCR — увеличивает целочисленное значение по ключу на 1.
 #[derive(Debug)]
 pub struct IncrCommand {
@@ -31,7 +13,7 @@ impl CommandExecute for IncrCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let current = match store.get(&key)? {
-            Some(v) => value_to_i64(v)?,
+            Some(v) => value_to_i64(&v)?,
             None => 0,
         };
         let new_val = current.checked_add(1).ok_or_else(overflow_err)?;
@@ -61,7 +43,7 @@ impl CommandExecute for IncrByCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let current = match store.get(&key)? {
-            Some(v) => value_to_i64(v)?,
+            Some(v) => value_to_i64(&v)?,
             None => 0,
         };
         let new_val = current
@@ -91,7 +73,7 @@ impl CommandExecute for DecrCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let current = match store.get(&key)? {
-            Some(v) => value_to_i64(v)?,
+            Some(v) => value_to_i64(&v)?,
             None => 0,
         };
         let new_val = current.checked_sub(1).ok_or_else(overflow_err)?;
@@ -120,8 +102,9 @@ impl CommandExecute for DecrByCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
+
         let current = match store.get(&key)? {
-            Some(v) => value_to_i64(v)?,
+            Some(v) => value_to_i64(&v)?,
             None => 0,
         };
         let new_val = current
@@ -136,6 +119,24 @@ impl CommandExecute for DecrByCommand {
     fn command_name(&self) -> &'static str {
         "DECRBY"
     }
+}
+
+#[inline]
+fn value_to_i64(value: &Value) -> Result<i64, StoreError> {
+    match value {
+        Value::Int(n) => Ok(*n),
+        // Redis compatibility: allow numeric string values.
+        Value::Str(sds) => sds.to_i64().map_err(|_| StoreError::InvalidType),
+        _ => Err(StoreError::InvalidType),
+    }
+}
+
+#[cold]
+#[inline(never)]
+const fn overflow_err() -> StoreError {
+    // TODO(#SDS-14): позже заменим на StoreError::Overflow когда сделаю реализацию
+    // в zumic-error/src/types/storage.rs
+    StoreError::InvalidType
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -636,6 +637,7 @@ mod tests {
         let cmd = IncrCommand {
             key: "counter".into(),
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(1));
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(2));
     }
@@ -647,6 +649,7 @@ mod tests {
             key: "counter".into(),
             increment: 5,
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(5));
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(10));
     }
@@ -657,6 +660,7 @@ mod tests {
         let cmd = DecrCommand {
             key: "counter".into(),
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(-1));
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(-2));
     }
@@ -684,6 +688,7 @@ mod tests {
             key: "counter".into(),
             decrement: 3,
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(-3));
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(-6));
     }
@@ -711,12 +716,14 @@ mod tests {
     #[test]
     fn test_invalid_type_for_incr() {
         let mut store = mem_store();
+
         store
             .set(
                 &Sds::from_str("counter"),
                 Value::Str(Sds::from_str("string")),
             )
             .unwrap();
+
         assert!(IncrCommand {
             key: "counter".into()
         }
@@ -727,12 +734,14 @@ mod tests {
     #[test]
     fn test_invalid_type_for_decr() {
         let mut store = mem_store();
+
         store
             .set(
                 &Sds::from_str("counter"),
                 Value::Str(Sds::from_str("string")),
             )
             .unwrap();
+
         assert!(DecrCommand {
             key: "counter".into()
         }
@@ -743,7 +752,6 @@ mod tests {
     #[test]
     fn test_incr_and_decr_cancel_out() {
         let mut store = mem_store();
-
         let key = Sds::from_str("c");
 
         IncrCommand { key: "c".into() }.execute(&mut store).unwrap();

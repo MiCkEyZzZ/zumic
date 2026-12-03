@@ -1,17 +1,16 @@
 use std::{
     str::FromStr,
-    sync::{Arc, RwLock},
+    sync::{Arc, LazyLock, RwLock},
 };
 
 use dashmap::DashMap;
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use once_cell::sync::Lazy;
 use phf::phf_map;
 
 use crate::error::auth::AclError;
 
 /// Глобальный "всегда разрешающий" паттерн.
-static DEFAULT_GLOB: Lazy<Glob> = Lazy::new(|| Glob::new("*").unwrap());
+static DEFAULT_GLOB: LazyLock<Glob> = LazyLock::new(|| Glob::new("*").unwrap());
 
 bitflags::bitflags! {
     /// Битовая маска категорий команд, используемая для обозначения
@@ -20,8 +19,10 @@ bitflags::bitflags! {
     pub struct CmdCategory: u32 {
         /// Команды для операций чтения.
         const READ = 1 << 0;
+
         /// Команды для операций записи.
         const WRITE = 1 << 1;
+
         /// Административные команды.
         const ADMIN = 1 << 2;
     }

@@ -27,14 +27,19 @@ pub enum PubSubCommand {
     Publish(String, MessagePayload),
 }
 
-/// Кодирует Message в байты, используя ваш ZspEncoder
+/// Кодирует Message в байты, используя ваш [`ZspEncoder`]
+///
+/// # Errors
 pub fn encode_message(msg: &Message) -> Result<Bytes, RecvError> {
     let zsp_frame = message_to_zsp_frame(msg);
     let encoded = ZspEncoder::encode(&zsp_frame)?;
+
     Ok(Bytes::from(encoded))
 }
 
-/// Декодирует Message из байтов, используя ваш ZspDecoder
+/// Декодирует Message из байтов, используя ваш [`ZspDecoder`]
+///
+/// # Errors
 pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
     if data.is_empty() {
         return Ok(None);
@@ -47,8 +52,11 @@ pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
 
     if let Some(frame) = decoder.decode(&mut slice.as_ref())? {
         let consumed = data.len() - slice.len();
+
         *data = data.slice(consumed..);
+
         let message = zsp_frame_to_message(frame)?;
+
         Ok(Some(message))
     } else {
         Ok(None)
@@ -56,6 +64,8 @@ pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
 }
 
 /// Кодирует SUBSCRIBE команду
+///
+/// # Errors
 pub fn encode_subscribe(channels: &[String]) -> Result<Bytes, RecvError> {
     let mut components = vec![ZspFrame::SimpleString(Cow::Borrowed("SUBSCRIBE"))];
 
@@ -65,10 +75,13 @@ pub fn encode_subscribe(channels: &[String]) -> Result<Bytes, RecvError> {
 
     let frame = ZspFrame::Array(components);
     let encoded = ZspEncoder::encode(&frame)?;
+
     Ok(Bytes::from(encoded))
 }
 
 /// Кодирует UNSUBSCRIBE команду
+///
+/// # Errors
 pub fn encode_unsubscribe(channels: &[String]) -> Result<Bytes, RecvError> {
     let mut components = vec![ZspFrame::SimpleString(Cow::Borrowed("UNSUBSCRIBE"))];
 
@@ -78,10 +91,13 @@ pub fn encode_unsubscribe(channels: &[String]) -> Result<Bytes, RecvError> {
 
     let frame = ZspFrame::Array(components);
     let encoded = ZspEncoder::encode(&frame)?;
+
     Ok(Bytes::from(encoded))
 }
 
 /// Кодирует PUBLISH команду
+///
+/// # Errors
 pub fn encode_publish(
     channel: &str,
     payload: &MessagePayload,
@@ -123,10 +139,13 @@ pub fn encode_publish(
 
     let frame = ZspFrame::Array(components);
     let encoded = ZspEncoder::encode(&frame)?;
+
     Ok(Bytes::from(encoded))
 }
 
 /// Декодирует команду (SUBSCRIBE, UNSUBSCRIBE, PUBLISH)
+///
+/// # Errors
 pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvError> {
     if data.is_empty() {
         return Ok(None);
@@ -269,19 +288,19 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
 
     if let Some(cmd) = cmd_opt {
         *data = data.slice(consumed..);
+
         return Ok(Some(cmd));
     }
 
     Ok(None)
 }
 
-/// Преобразует Message в ZspFrame для кодирования
+/// Преобразует Message в [`ZspFrame`] для кодирования
 fn message_to_zsp_frame(msg: &Message) -> ZspFrame<'_> {
     let mut components = Vec::new();
 
     // MESSAGE marker
     components.push(ZspFrame::SimpleString(Cow::Borrowed("MESSAGE")));
-
     // Channel
     components.push(ZspFrame::BulkString(Some(msg.channel.as_bytes().to_vec())));
 
@@ -318,7 +337,7 @@ fn message_to_zsp_frame(msg: &Message) -> ZspFrame<'_> {
     ZspFrame::Array(components)
 }
 
-/// Преобразует ZspFrame обратно в Message
+/// Преобразует [`ZspFrame`] обратно в Message
 fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError> {
     match frame {
         ZspFrame::Array(components) if components.len() >= 4 => {
@@ -397,7 +416,6 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
             };
 
             let mut message = Message::with_payload(channel_str, payload);
-
             // Проверяем метаданные
             let metadata_start = match payload_type.as_str() {
                 "SERIALIZED" => 5,
@@ -427,7 +445,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
     }
 }
 
-/// Преобразует MessagePayload в PubSubMessage
+/// Преобразует [`MessagePayload`] в [`PubSubMessage`]
 fn message_payload_to_pubsub(payload: &MessagePayload) -> PubSubMessage {
     match payload {
         MessagePayload::Bytes(bytes) => PubSubMessage::Bytes(bytes.to_vec()),
@@ -440,7 +458,7 @@ fn message_payload_to_pubsub(payload: &MessagePayload) -> PubSubMessage {
     }
 }
 
-/// Преобразует PubSubMessage в MessagePayload
+/// Преобразует [`PubSubMessage`] в [`MessagePayload`]
 fn pubsub_to_message_payload(message: PubSubMessage) -> MessagePayload {
     match message {
         PubSubMessage::Bytes(bytes) => MessagePayload::Bytes(Bytes::from(bytes)),
@@ -511,12 +529,14 @@ mod tests {
         let decoded_msg = decode_message(&mut data).unwrap().unwrap();
 
         assert_eq!(original_msg.channel, decoded_msg.channel);
+
         match (&original_msg.payload, &decoded_msg.payload) {
             (MessagePayload::String(s), MessagePayload::String(decoded)) => {
                 assert_eq!(s, decoded);
             }
             _ => panic!("Payload types don't match"),
         }
+
         assert_eq!(original_msg.metadata, decoded_msg.metadata);
     }
 
@@ -525,7 +545,7 @@ mod tests {
         let json_data = json!({
             "user": "anton",
             "action": "login",
-            "timestamp": 1234567890
+            "timestamp": 1_234_567_890
         });
 
         let msg = Message::from_json("events", json_data.clone());
@@ -568,7 +588,6 @@ mod tests {
     #[test]
     fn test_subscribe_command_roundtrip() {
         let channels = vec!["ch1".to_string(), "ch2".to_string(), "ch3".to_string()];
-
         let encoded = encode_subscribe(&channels).unwrap();
         let mut data = encoded;
         let decoded_cmd = decode_command(&mut data).unwrap().unwrap();
@@ -585,7 +604,6 @@ mod tests {
     fn test_publish_command_enhanced_format() {
         let channel = "test_channel";
         let payload = MessagePayload::String("Hello, World!".to_string());
-
         let encoded = encode_publish(channel, &payload).unwrap();
         let mut data = encoded;
         let decoded_cmd = decode_command(&mut data).unwrap().unwrap();
@@ -610,12 +628,11 @@ mod tests {
             ZspFrame::BulkString(Some(b"legacy_channel".to_vec())),
             ZspFrame::BulkString(Some(b"legacy_payload".to_vec())),
         ];
-
         let frame = ZspFrame::Array(components);
         let encoded = ZspEncoder::encode(&frame).unwrap();
         let mut data = Bytes::from(encoded);
-
         let decoded = decode_command(&mut data).unwrap().unwrap();
+
         match decoded {
             PubSubCommand::Publish(ch, payload) => {
                 assert_eq!("legacy_channel", ch);
@@ -634,7 +651,6 @@ mod tests {
     fn test_json_publish_command() {
         let json_data = json!({"event": "user_login", "user_id": 42});
         let payload = MessagePayload::Json(json_data.clone());
-
         let encoded = encode_publish("events", &payload).unwrap();
         let mut data = encoded;
         let decoded_cmd = decode_command(&mut data).unwrap().unwrap();

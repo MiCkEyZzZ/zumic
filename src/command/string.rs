@@ -58,12 +58,15 @@ impl CommandExecute for SetNxCommand {
         &self,
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
-        let exists = store.get(&Sds::from_str(&self.key))?.is_some();
-        if !exists {
-            store.set(&Sds::from_str(&self.key), self.value.clone())?;
-            Ok(Value::Int(1))
-        } else {
+        let key = Sds::from_str(&self.key);
+        let exists = store.get(&key)?.is_some();
+
+        if exists {
             Ok(Value::Int(0))
+        } else {
+            store.set(&key, self.value.clone())?;
+
+            Ok(Value::Int(1))
         }
     }
 
@@ -148,9 +151,12 @@ impl CommandExecute for StrLenCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
+
         if let Some(value) = store.get(&key)? {
             if let Value::Str(ref s) = value {
-                Ok(Value::Int(s.len() as i64))
+                let len = i64::try_from(s.len()).map_err(|_| StoreError::InvalidType)?;
+
+                Ok(Value::Int(len))
             } else {
                 Err(StoreError::InvalidType)
             }
@@ -182,19 +188,27 @@ impl CommandExecute for AppendCommand {
         match store.get(&key)? {
             Some(Value::Str(ref s)) => {
                 let mut result = Vec::with_capacity(s.len() + append_data.len());
+
                 result.extend_from_slice(s);
                 result.extend_from_slice(append_data);
 
                 let result = Sds::from_vec(result);
+
                 store.set(&key, Value::Str(result.clone()))?;
 
-                Ok(Value::Int(result.len() as i64))
+                let len = i64::try_from(result.len()).map_err(|_| StoreError::InvalidType)?;
+
+                Ok(Value::Int(len))
             }
             Some(_) => Err(StoreError::InvalidType),
             None => {
                 let new_value = Sds::from_vec(append_data.to_vec());
+
                 store.set(&key, Value::Str(new_value.clone()))?;
-                Ok(Value::Int(new_value.len() as i64))
+
+                let len = i64::try_from(new_value.len()).map_err(|_| StoreError::InvalidType)?;
+
+                Ok(Value::Int(len))
             }
         }
     }
@@ -222,9 +236,7 @@ impl CommandExecute for GetRangeCommand {
             if let Value::Str(ref s) = value {
                 // Получаем результат из s.as_str() и обрабатываем возможную ошибку
                 let s = s.as_str().map_err(|_| StoreError::InvalidType)?; // Преобразуем ошибку в StoreError
-
                 let len = s.len() as i64;
-
                 // Приведение отрицательных индексов
                 let start = if self.start < 0 {
                     len + self.start
@@ -236,16 +248,15 @@ impl CommandExecute for GetRangeCommand {
                 } else {
                     self.end
                 };
-
                 // Корректные границы диапазона
                 let start = start.max(0).min(len) as usize;
                 let end = end.max(start as i64).min(len) as usize;
-
                 let result = &s[start..end];
+
                 return Ok(Value::Str(Sds::from_str(result)));
-            } else {
-                return Err(StoreError::InvalidType);
             }
+
+            return Err(StoreError::InvalidType);
         }
         Ok(Value::Null)
     }

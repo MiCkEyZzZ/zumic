@@ -9,10 +9,10 @@ use std::{
 
 use zumic::ConcurrentSkipList;
 
-/// Кол-во итераций для стресс теста
+// Кол-во итераций для стресс теста
 const STRESS_ITERATIONS: usize = 10_000;
 
-/// Кол-во потоков для стресс тестов
+// Кол-во потоков для стресс тестов
 const STRESS_THREADS: usize = 16;
 
 #[test]

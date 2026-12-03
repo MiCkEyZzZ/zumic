@@ -16,7 +16,6 @@ use zumic::{
     InMemoryStore, StorageEngine,
 };
 
-/// Тест проверяет полный lifecycle соединения и административные команды
 #[allow(clippy::arc_with_non_send_sync)]
 #[tokio::test(flavor = "current_thread")]
 async fn test_full_connection_lifecycle_with_admin() -> anyhow::Result<()> {
@@ -181,7 +180,6 @@ async fn test_full_connection_lifecycle_with_admin() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Тест проверяет что статистика корректно обновляется
 #[allow(clippy::arc_with_non_send_sync)]
 #[tokio::test(flavor = "current_thread")]
 async fn test_connection_statistics_accuracy() -> anyhow::Result<()> {
@@ -217,7 +215,6 @@ async fn test_connection_statistics_accuracy() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Тест проверяет работу с состояниями соединений
 #[test]
 fn test_connection_state_transitions() {
     let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::{dense_size, num_registers, HllSparse};
 
-/// Плотное представление HyperLogLog с настраиваемой точностью.
+/// Плотное представление [`HyperLogLog`] с настраиваемой точностью.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HllDense<const P: usize> {
     pub data: Vec<u8>,
@@ -10,24 +10,24 @@ pub struct HllDense<const P: usize> {
 
 impl<const P: usize> HllDense<P> {
     /// Создаёт новый пустой dense HLL.
+    #[must_use]
     pub fn new() -> Self {
         let size = dense_size(P);
+
         Self {
             data: vec![0u8; size],
         }
     }
 
-    /// Возвращает heap-часть, занятую dense-представлением:
-    /// - size_of::<HllDense>() — структура, размещённая в куче под Box
-    ///   (включает Vec metadata: ptr, len, cap)
-    /// - плюс реальная capacity() в байтах (Vec<u8>)
-    /// - плюс небольшой консервативный overhead для аллокатора
-    pub fn memory_footprint(&self) -> usize {
+    /// Возвращает heap-часть, занятую dense-представлением.
+    #[must_use]
+    pub const fn memory_footprint(&self) -> usize {
         const ALLOC_OVERHEAD: usize = 32;
         // size_of::<Self>() — размер HllDense (в т.ч. метаданные Vec) — живёт в куче
         // под Box
         let struct_heap = std::mem::size_of::<Self>();
         let heap_data = self.data.capacity();
+
         struct_heap
             .saturating_add(heap_data)
             .saturating_add(ALLOC_OVERHEAD)
@@ -63,6 +63,7 @@ impl<const P: usize> HllDense<P> {
     }
 
     /// Считывает 6-битный регистр под номером `index`.
+    #[must_use]
     pub fn get_register(
         &self,
         index: usize,
@@ -81,6 +82,7 @@ impl<const P: usize> HllDense<P> {
     }
 
     /// Создаёт dense представление из sparse.
+    #[must_use]
     pub fn from_sparse(sparse: &HllSparse<P>) -> Self {
         let mut dense = Self::new();
 
@@ -91,12 +93,14 @@ impl<const P: usize> HllDense<P> {
     }
 
     /// Возвращает размер данных в байтах
+    #[must_use]
     #[inline]
-    pub fn size(&self) -> usize {
+    pub const fn size(&self) -> usize {
         self.data.len()
     }
 
-    /// Оценка кардинальности HyperLogLog
+    /// Оценка кардинальности [`HyperLogLog`]
+    #[must_use]
     pub fn estimate(&self) -> u64 {
         let m = 1 << P;
         let alpha_m = match m {
@@ -166,9 +170,11 @@ mod tests {
         let mut dense = HllDense::<14>::new();
 
         dense.set_register(10, 12);
+
         assert_eq!(dense.get_register(10), 12);
 
         dense.set_register(10, 31);
+
         assert_eq!(dense.get_register(10), 31)
     }
 
@@ -177,8 +183,8 @@ mod tests {
         // Индекс, у которого 6 бит пересекают границу байта
         // Например: index * 6 % 8 != 0
         let mut dense = HllDense::<14>::new();
-
         let index = 3; // 18 бит -> байт 2 + смещение 2
+
         dense.set_register(index, 45);
 
         assert_eq!(dense.get_register(index), 45);
@@ -202,6 +208,7 @@ mod tests {
         let mut dense = HllDense::<14>::new();
 
         dense.set_register(5, 63);
+
         assert_eq!(dense.get_register(5), 63);
     }
 
@@ -218,8 +225,6 @@ mod tests {
         assert_eq!(dense.get_register(1), 10);
         assert_eq!(dense.get_register(5), 20);
         assert_eq!(dense.get_register(12), 31);
-
-        // Неустановленные регистры должны быть нулями
         assert_eq!(dense.get_register(0), 0);
         assert_eq!(dense.get_register(2), 0);
     }
@@ -235,12 +240,14 @@ mod tests {
         assert_eq!(d1, d2);
 
         d2.set_register(4, 1);
+
         assert_ne!(d1, d2);
     }
 
     #[test]
     fn test_dense_serde_roundtrip() {
         let mut dense = HllDense::<14>::new();
+
         dense.set_register(0, 7);
         dense.set_register(15, 42);
         dense.set_register(123, 31);
@@ -280,7 +287,6 @@ mod tests {
     #[test]
     fn test_precision_18_operations() {
         let mut dense = HllDense::<18>::new();
-
         // P=18 означает 262144 регистра
         // Тестируем несколько разрозненных регистров
         let test_indices = [0, 1000, 10000, 200000, 262143];
@@ -299,6 +305,7 @@ mod tests {
         let dense = HllDense::<14>::new();
         let mem = dense.memory_footprint();
         let min = std::mem::size_of::<HllDense<14>>() + dense.size();
+
         assert!(mem >= min);
     }
 }

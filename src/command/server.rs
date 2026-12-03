@@ -53,6 +53,7 @@ impl CommandExecute for DbSizeCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let size = store.dbsize()?;
+
         Ok(Value::Int(size as i64))
     }
 
@@ -88,7 +89,9 @@ impl CommandExecute for InfoCommand {
             }
             Some("stats") => {
                 info.push_str("# Stats\r\n");
+
                 let dbsize = store.dbsize().unwrap_or(0);
+
                 info.push_str(&format!("total_keys:{dbsize}\r\n"));
                 info.push_str("total_commands_processed:0\r\n");
             }
@@ -118,7 +121,6 @@ impl CommandExecute for TimeCommand {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|e| StoreError::InvalidArgument(format!("Time error: {e}")))?;
-
         let seconds = now.as_secs();
         let micros = now.subsec_micros();
 
@@ -190,6 +192,7 @@ impl CommandExecute for BgSaveCommand {
     ) -> Result<crate::Value, crate::StoreError> {
         // TODO: Реализовать асинхронное сохранение
         store.save()?;
+
         Ok(Value::Str(Sds::from_str("Background saving started")))
     }
 
@@ -212,6 +215,7 @@ impl CommandExecute for ShutdownCommand {
         if self.save {
             store.save()?;
         }
+
         // В реальности здесь должен быть сигнал серверу о завершении
         // Возвращаем специальное значение для обработки на уровне сервера
         Err(StoreError::ServerShutdown)

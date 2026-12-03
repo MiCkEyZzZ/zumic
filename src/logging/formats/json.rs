@@ -18,6 +18,7 @@ pub struct JsonFormatter {
 }
 
 impl JsonFormatter {
+    #[must_use]
     pub fn new(config: &LoggingConfig) -> Self {
         Self {
             instance_id: config.custom_fields.instance_id.clone(),

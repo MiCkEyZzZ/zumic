@@ -153,9 +153,8 @@ impl CommandExecute for GeoRadiusByMemberCommand {
         let unit = self.unit.as_deref().unwrap_or("m");
         let member = Sds::from_str(&self.member);
 
-        let pos = match store.geo_pos(&key, &member)? {
-            Some(pos) => pos,
-            None => return Ok(Value::Array(vec![])), // member не найден
+        let Some(pos) = store.geo_pos(&key, &member)? else {
+            return Ok(Value::Array(vec![])); // member не найден
         };
 
         let members = store.geo_radius(&key, pos.lon, pos.lat, self.radius, unit)?;

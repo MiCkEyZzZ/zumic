@@ -1,0 +1,88 @@
+# Tombi configuration for TOML validation and editor support.
+#
+# Role split:
+# - taplo: formatting source of truth for Cargo.toml (see taplo.toml, `just fmt`).
+# - tombi: schema-aware linting/LSP diagnostics and optional formatting.
+#
+# Formatting rules below mirror taplo.toml where possible to avoid formatter churn.
+# In CI, taplo remains the formatter; tombi is mainly used for schema validation.
+
+# Cargo in this repo targets MSRV-compatible TOML; keep parser on v1.0.0.
+toml-version = "v1.0.0"
+
+[files]
+# Validate all TOML files in the repository.
+include = ["**/*.toml"]
+# Exclude generated/vendor/build artifacts.
+exclude = [
+  "target/**",
+  "book/book/**",
+  "fuzz/**/corpus/**",
+  "**/*.orig",
+  ".git/**",
+]
+
+[format.rules]
+# Mirror taplo.toml / .editorconfig TOML style.
+indent-width = 4
+indent-style = "space"
+indent-sub-tables = false
+indent-table-key-value-pairs = false
+line-width = 100
+line-ending = "lf"
+string-quote-style = "double"
+key-value-equals-sign-alignment = false
+key-value-equals-sign-space-width = 1
+# Mirror taplo comment alignment.
+trailing-comment-alignment = true
+trailing-comment-space-width = 2
+table-blank-lines = 1
+group-blank-lines-limit = 1
+comment-style = "preserve"
+
+[lint.rules]
+# Empty keys are almost always accidental.
+key-empty = "error"
+
+[schema]
+# SchemaStore schemas can be incomplete; enable strictness per-schema where safe.
+strict = false
+
+[[schemas]]
+# Cargo manifests: validate package/dependency keys and value shapes.
+path = "https://www.schemastore.org/cargo.json"
+include = ["**/Cargo.toml"]
+strict = true
+
+[schemas.format.rules]
+# Preserve manifest ordering; dependency ordering is handled by taplo rules.
+array-values-order.enabled = false
+table-keys-order.enabled = false
+
+[[schemas]]
+# Rust toolchain pin validation.
+path = "https://www.schemastore.org/rust-toolchain.json"
+include = ["rust-toolchain.toml"]
+
+[schemas.format.rules]
+# Keep target/component order intentional.
+array-values-order.enabled = false
+table-keys-order.enabled = false
+
+[[schemas]]
+# Taplo config schema for editor completions/validation.
+path = "https://www.schemastore.org/taplo.json"
+include = ["taplo.toml"]
+
+[schemas.format.rules]
+array-values-order.enabled = false
+table-keys-order.enabled = false
+
+[[schemas]]
+# Validate this config file against its schema.
+path = "https://www.schemastore.org/tombi.json"
+include = ["tombi.toml"]
+
+[schemas.format.rules]
+array-values-order.enabled = false
+table-keys-order.enabled = false

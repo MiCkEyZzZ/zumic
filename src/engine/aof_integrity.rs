@@ -1,50 +1,67 @@
-/// Результат валидации AOF записи.
+/// The result of validating an AOF record.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValidationResult {
-    /// Запись валидна
+    /// The record passed validation
     Valid,
-    /// Запись повреждена (checksum не сходится)
-    Corrupted { expected: u32, actual: u32 },
-    /// Запись обрезана (недостаточно данных)
+
+    /// The record is corrupted because its checksum does not match
+    Corrupted {
+        /// The checksum stored in the record
+        expected: u32,
+
+        /// The checksum computed from the record payload
+        actual: u32,
+    },
+
+    /// The record is truncated because it does not contain enough data
     Truncated,
-    /// Неизвестный тип операции
+
+    /// The record contains an unrecognized operation code
     UnknownOperation(u8),
-    /// Неожиданный конец файла при чтении длины
+
+    /// An unexpected end of file occurred while reading a length field
     UnexpectedEof,
 }
 
-/// Режим repair для AOF файлов.
+/// The recovery strategy to use when repairing an AOF file.
 #[derive(Debug, Clone, Copy)]
 pub enum RepairMode {
-    /// Пропускать повреждённые записи
+    /// Skip corrupted records and continue processing
     Skip,
-    /// Остановиться на первой ошибке
+
+    /// Stop processing at the first validation error
     Strict,
-    /// Попытаться восстановить обрезанные записи
+
+    /// Attempt to recover truncated records
     Recover,
 }
 
-/// CRC32 implementation для checksumming AOF записей.
-/// Использует стандартный IEEE 802.3 полином для совместимости.
+/// Computes CRC32 checksums for AOF records.
 pub struct Crc32 {
+    /// Precomputed lookup table used to calculate CRC32 checksums
     table: [u32; 256],
 }
 
-/// Статистика integrity проверки.
+/// Statistics collected while validating AOF record integrity.
 #[derive(Debug, Default, Clone)]
 pub struct IntegrityStats {
-    /// Общее кол-во проверенных записей
-    pub records_checked: usize,
-    /// Кол-во валидных записей
-    pub records_valid: usize,
-    /// Кол-во повреждённых записей
-    pub records_corrupted: usize,
-    /// Кол-во обрезанных записей
-    pub records_truncated: usize,
-    /// Кол-во записей с неизвестными операциями
-    pub records_unknown_op: usize,
-    /// Кол-во пропущенных записей
-    pub records_skipped: usize,
+    /// Total number of records checked
+    pub checked: usize,
+
+    /// Number of records that passed validation
+    pub valid: usize,
+
+    /// Number of records with checksum mismatches
+    pub corrupted: usize,
+
+    /// Number of truncated records, including unexpected EOF results
+    pub truncated: usize,
+
+    /// Number of records with unrecognized operation codes
+    pub unknown_op: usize,
+
+    /// Number of records skipped during processing
+    pub skipped: usize,
 }
 
 /// Валидатор для проверки целостности AOF записей.
@@ -53,31 +70,31 @@ pub struct AofValidator {
     stats: IntegrityStats,
 }
 
-/// Результат repair операций.
+/// The outcome and statistics of an AOF repair operation.
 #[derive(Debug)]
 pub struct RepairResult {
-    /// Статистика integrity
+    /// Integrity statistics collected during the repair operation
     pub stats: IntegrityStats,
-    /// Был ли файл изменён
+
+    /// Whether the AOF file was modified
     pub modified: bool,
-    /// Сообщения об ошибках и восстановлении
+
+    /// Messages describing validation errors and recovery actions
     pub messages: Vec<String>,
 }
 
 impl Crc32 {
-    /// IEEE 802.3 полином для CRC32.
-    const POLYNOMIAL: u32 = 0xEDB88320;
+    /// The reflected IEEE CRC-32 polynomial.
+    const POLYNOMIAL: u32 = 0xEDB8_8320;
 
-    /// Создаёт новый экземпляр CRC32 с предвычесленной таблицей для быстрого
-    /// вычисления CRC32 по стандартному полиному IEEE 802.3.
-    ///
-    /// # Возвращает:
-    /// - `Crc32` - объект CRC32 с заполненной таблицей
+    /// Creates a CRC32 calculator and precomputes its lookup table.
+    #[must_use]
     pub fn new() -> Self {
         let mut table = [0u32; 256];
 
         for (i, slot) in table.iter_mut().enumerate() {
             let mut crc = i as u32;
+
             for _ in 0..8 {
                 if crc & 1 != 0 {
                     crc = (crc >> 1) ^ Self::POLYNOMIAL;
@@ -85,35 +102,32 @@ impl Crc32 {
                     crc >>= 1;
                 }
             }
-            *slot = crc
+
+            *slot = crc;
         }
 
         Self { table }
     }
 
-    /// Вычисляет CRC32 для переданных данных.
-    ///
-    /// # Возвращает:
-    /// - `u32` - вычисленное значение CRC32
+    /// Computes the CRC32 checksum of the supplied data.
+    #[must_use]
     pub fn checksum(
         &self,
         data: &[u8],
     ) -> u32 {
-        let mut crc = 0xFFFFFFFF;
+        let mut crc = 0xFFFF_FFFF;
 
         for &byte in data {
-            let table_index = ((crc ^ byte as u32) & 0xFF) as usize;
+            let table_index = ((crc ^ u32::from(byte)) & 0xFF) as usize;
+
             crc = (crc >> 8) ^ self.table[table_index];
         }
 
-        crc ^ 0xFFFFFFFF
+        crc ^ 0xFFFF_FFFF
     }
 
-    /// Проверяет CRC32 для переданных данных.
-    ///
-    /// # Возвращает:
-    /// - `bool` - `true`, если вычисленное значение совпадает с ожидаемым,
-    ///   иначе `false`
+    /// Verifies a CRC32 checksum against the supplied data.
+    #[must_use]
     pub fn verify(
         &self,
         data: &[u8],
@@ -124,63 +138,54 @@ impl Crc32 {
 }
 
 impl IntegrityStats {
-    /// Обновляет статистику на основе результата валидации AOF записи.
-    pub fn update(
+    /// Updates the statistics using the result of validating an AOF record.
+    pub const fn update(
         &mut self,
         result: &ValidationResult,
     ) {
-        self.records_checked += 1;
+        self.checked += 1;
 
         match result {
-            ValidationResult::Valid => self.records_valid += 1,
-            ValidationResult::Corrupted { .. } => self.records_corrupted += 1,
-            ValidationResult::Truncated => self.records_truncated += 1,
-            ValidationResult::UnknownOperation(_) => self.records_unknown_op += 1,
+            ValidationResult::Valid => self.valid += 1,
+            ValidationResult::Corrupted { .. } => self.corrupted += 1,
+            ValidationResult::Truncated => self.truncated += 1,
+            ValidationResult::UnknownOperation(_) => self.unknown_op += 1,
             ValidationResult::UnexpectedEof => {
                 // EOF считаем как truncated
-                self.records_truncated += 1;
+                self.truncated += 1;
             }
         }
     }
 
-    /// Помечает запись как пропущенную.
-    pub fn skip_record(&mut self) {
-        self.records_skipped += 1;
+    /// Increments the number of skipped records.
+    pub const fn skip_record(&mut self) {
+        self.skipped += 1;
     }
 
-    /// Возвращает процент успешно проверенных записей.
-    ///
-    /// # Возвращает:
-    /// - `f64` - процент валидных записей (0..100)
+    /// Returns the percentage of checked records that passed validation.
+    #[must_use]
     pub fn success_rate(&self) -> f64 {
-        if self.records_checked == 0 {
+        if self.checked == 0 {
             return 100.0;
         }
-        (self.records_valid as f64 / self.records_checked as f64) * 100.0
+        (self.valid as f64 / self.checked as f64) * 100.0
     }
 
-    /// Проверяет, есть ли критические проблемы с целостностью.
-    ///
-    /// Критическая проблема считается, если более 5% записей повреждены.
-    ///
-    /// # Возвращает:
-    /// - `true`, если есть критические проблемы
-    /// - `false`, если нет критической проблемы
+    /// Reports whether the checksum corruption rate exceeds the critical
+    /// threshold.
+    #[must_use]
     pub fn has_critical_issues(&self) -> bool {
-        if self.records_checked == 0 {
+        if self.checked == 0 {
             return false;
         }
-        let corruption_rate = self.records_corrupted as f64 / self.records_checked as f64 * 100.0;
+        let corruption_rate = self.corrupted as f64 / self.checked as f64 * 100.0;
         corruption_rate > 5.0
     }
 }
 
 impl AofValidator {
-    /// Создаёт новый валидатор для проверки AOF записей.
-    ///
-    /// # Возвращает:
-    /// - `AofValidator` - объект валидатора с предвычесленным CRC32 и пустой
-    ///   статистикой
+    /// Creates a new AOF validator with empty integrity statistics.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             crc32: Crc32::new(),
@@ -188,46 +193,36 @@ impl AofValidator {
         }
     }
 
-    /// Помечает текущую запись как пропущенную.
-    ///
-    /// Используется для режимов replay `skip` или `log`.
-    /// Увеличивает счётчик `records_skipped`.
-    pub fn mark_skipped(&mut self) {
+    /// Records that the current record was skipped.
+    pub const fn mark_skipped(&mut self) {
         self.stats.skip_record();
     }
 
-    /// Валидирует одну AOF запись с CRC32.
-    ///
-    /// Ожидаемый формат записи: `[op][checksum][key_len][key][val_len?][val?]`
-    ///
-    /// # Возвращает:
-    /// - `ValidationResult` - результат проверки записи
+    /// Validates a single AOF record and updates the accumulated statistics.
     pub fn validate_record(
         &mut self,
         data: &[u8],
     ) -> ValidationResult {
         let result = self.validate_record_internal(data);
+
         self.stats.update(&result);
+
         result
     }
 
-    /// Возвращает текущую статистику валидатора.
-    ///
-    /// # Возвращает:
-    /// - `&IntegrityStats` - ссылка на внутреннюю статистику
-    pub fn stats(&self) -> &IntegrityStats {
+    /// Returns the statistics accumulated by this validator.
+    #[must_use]
+    pub const fn stats(&self) -> &IntegrityStats {
         &self.stats
     }
 
-    /// Сбрасывает текущую статистику.
+    /// Resets all accumulated integrity statistics to their default values.
     pub fn reset_stats(&mut self) {
         self.stats = IntegrityStats::default();
     }
 
-    /// Вычисляет CRC32 для переданного payload.
-    ///
-    /// # Возвращает:
-    /// - `u32` - вычисленное значение CRC32
+    /// Computes the CRC32 checksum of an AOF payload.
+    #[must_use]
     pub fn compute_checksum(
         &self,
         payload: &[u8],
@@ -235,9 +230,7 @@ impl AofValidator {
         self.crc32.checksum(payload)
     }
 
-    /// Внутренняя проверка одной AOF записи.
-    ///
-    /// Используется для реализации `validate_record`.
+    /// Validates the structure and checksum of a single AOF record.
     fn validate_record_internal(
         &self,
         data: &[u8],
@@ -252,6 +245,7 @@ impl AofValidator {
 
         // Читаем операцию
         let op = data[pos];
+
         pos = match pos.checked_add(1) {
             Some(p) => p,
             None => return ValidationResult::Truncated,
@@ -265,6 +259,7 @@ impl AofValidator {
 
         // Читаем checksum (4 байта) — убедимся, что есть 4 байта после pos
         let checksum_start = pos;
+
         if checksum_start
             .checked_add(4)
             .is_none_or(|end| end > data.len())
@@ -295,10 +290,10 @@ impl AofValidator {
         let key_len = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
 
         // check 4 + key_len doesn't overflow and payload has enough bytes
-        let after_key = match 4usize.checked_add(key_len) {
-            Some(v) => v,
-            None => return ValidationResult::Truncated,
+        let Some(after_key) = 4usize.checked_add(key_len) else {
+            return ValidationResult::Truncated;
         };
+
         if payload.len() < after_key {
             return ValidationResult::Truncated;
         }
@@ -306,10 +301,10 @@ impl AofValidator {
         // Для SET операции проверяем val_len
         if op == 1 {
             // need at least 4 more bytes for val_len after key
-            let need = match after_key.checked_add(4) {
-                Some(v) => v,
-                None => return ValidationResult::Truncated,
+            let Some(need) = after_key.checked_add(4) else {
+                return ValidationResult::Truncated;
             };
+
             if payload.len() < need {
                 return ValidationResult::Truncated;
             }
@@ -323,12 +318,11 @@ impl AofValidator {
             ]) as usize;
 
             // compute total size and check overflow
-            let total = match val_len_pos
+            let Some(total) = val_len_pos
                 .checked_add(4)
                 .and_then(|p| p.checked_add(val_len))
-            {
-                Some(t) => t,
-                None => return ValidationResult::Truncated,
+            else {
+                return ValidationResult::Truncated;
             };
 
             if payload.len() < total {
@@ -339,13 +333,13 @@ impl AofValidator {
         // Вычисляем checksum для payload
         let actual_checksum = self.crc32.checksum(payload);
 
-        if actual_checksum != expected_checksum {
+        if actual_checksum == expected_checksum {
+            ValidationResult::Valid
+        } else {
             ValidationResult::Corrupted {
                 expected: expected_checksum,
                 actual: actual_checksum,
             }
-        } else {
-            ValidationResult::Valid
         }
     }
 }
@@ -376,9 +370,9 @@ mod tests {
 
         // Тестовые векторы для CRC32
         assert_eq!(crc.checksum(b""), 0);
-        assert_eq!(crc.checksum(b"a"), 0xe8b7be43);
-        assert_eq!(crc.checksum(b"abc"), 0x352441c2);
-        assert_eq!(crc.checksum(b"message digest"), 0x20159d7f);
+        assert_eq!(crc.checksum(b"a"), 0xE8B7_BE43);
+        assert_eq!(crc.checksum(b"abc"), 0x3524_41C2);
+        assert_eq!(crc.checksum(b"message digest"), 0x2015_9D7F);
     }
 
     #[test]
@@ -388,35 +382,35 @@ mod tests {
         let expected = crc.checksum(data);
 
         assert!(crc.verify(data, expected));
-        assert!(!crc.verify(data, expected + 2))
+        assert!(!crc.verify(data, expected + 2));
     }
 
     #[test]
     fn test_validator_valid_set_record() {
         let mut validator = AofValidator::new();
-
         // Создаём валидную SET запись
         let key = b"test_key";
         let value = b"test_value";
-
         // Payload: key_len + key + val_len + value
         let mut payload = Vec::new();
+
         payload.extend_from_slice(&(key.len() as u32).to_be_bytes());
         payload.extend_from_slice(key);
         payload.extend_from_slice(&(value.len() as u32).to_be_bytes());
         payload.extend_from_slice(value);
 
         let checksum = validator.compute_checksum(&payload);
-
         // Полная запись: op + checksum + payload
         let mut record = Vec::new();
+
         record.push(1); // SET operation
         record.extend_from_slice(&checksum.to_be_bytes());
         record.extend_from_slice(&payload);
 
         let result = validator.validate_record(&record);
+
         assert_eq!(result, ValidationResult::Valid);
-        assert_eq!(validator.stats().records_valid, 1);
+        assert_eq!(validator.stats().valid, 1);
     }
 
     #[test]
@@ -424,71 +418,73 @@ mod tests {
         let mut validator = AofValidator::new();
         let key = b"abc";
         let mut payload = Vec::new();
+
         payload.extend_from_slice(&(key.len() as u32).to_be_bytes());
         payload.extend_from_slice(key);
 
         let checksum = validator.compute_checksum(&payload);
-
         let mut record = Vec::new();
+
         record.push(2); // DEL
         record.extend_from_slice(&checksum.to_be_bytes());
         record.extend_from_slice(&payload);
 
         let result = validator.validate_record(&record);
+
         assert_eq!(result, ValidationResult::Valid);
-        assert_eq!(validator.stats().records_valid, 1);
+        assert_eq!(validator.stats().valid, 1);
     }
 
     #[test]
     fn test_validator_corrupted_checksum() {
         let mut validator = AofValidator::new();
-
         let key = b"test";
         let value = b"value";
-
         let mut payload = Vec::new();
+
         payload.extend_from_slice(&(key.len() as u32).to_be_bytes());
         payload.extend_from_slice(key);
         payload.extend_from_slice(&(value.len() as u32).to_be_bytes());
         payload.extend_from_slice(value);
 
-        let wrong_checksum = 0xDEADBEEF_u32; // Неправильный checksum
-
+        let wrong_checksum = 0xDEAD_BEEF_u32; // Неправильный checksum
         let mut record = Vec::new();
+
         record.push(1); // SET operation
         record.extend_from_slice(&wrong_checksum.to_be_bytes());
         record.extend_from_slice(&payload);
 
         let result = validator.validate_record(&record);
+
         assert!(matches!(result, ValidationResult::Corrupted { .. }));
-        assert_eq!(validator.stats().records_corrupted, 1);
+        assert_eq!(validator.stats().corrupted, 1);
     }
 
     #[test]
     fn test_validator_truncated_record() {
         let mut validator = AofValidator::new();
-
         // Слишком короткая запись
         let record = vec![1, 0, 0, 0]; // op + частичный checksum
-
         let result = validator.validate_record(&record);
+
         assert_eq!(result, ValidationResult::Truncated);
-        assert_eq!(validator.stats().records_truncated, 1);
+        assert_eq!(validator.stats().truncated, 1);
     }
 
     #[test]
     fn test_validator_unknown_operation() {
         let mut validator = AofValidator::new();
-
         // Запись с неизвестной операцией
         let mut record = vec![99]; // Неизвестная операция
+
         record.extend_from_slice(&[0, 0, 0, 0]); // checksum
         record.extend_from_slice(&[0, 0, 0, 4]); // key_len
         record.extend_from_slice(b"test"); // key
 
         let result = validator.validate_record(&record);
+
         assert_eq!(result, ValidationResult::UnknownOperation(99));
-        assert_eq!(validator.stats().records_unknown_op, 1);
+        assert_eq!(validator.stats().unknown_op, 1);
     }
 
     #[test]
@@ -502,14 +498,14 @@ mod tests {
             actual: 2,
         });
 
-        assert_eq!(stats.records_checked, 3);
-        assert_eq!(stats.records_valid, 2);
-        assert_eq!(stats.records_corrupted, 1);
+        assert_eq!(stats.checked, 3);
+        assert_eq!(stats.valid, 2);
+        assert_eq!(stats.corrupted, 1);
 
         // сравнение с допуском
         let rate = stats.success_rate();
-        assert!((rate - 66.66666666666667).abs() < 1e-9, "rate = {rate}");
 
+        assert!((rate - 66.666_666_666_666_67).abs() < 1e-9, "rate = {rate}");
         // corruption 33% > 5% -> критическая проблема
         assert!(stats.has_critical_issues());
     }
@@ -522,6 +518,7 @@ mod tests {
         for _ in 0..9 {
             stats.update(&ValidationResult::Valid);
         }
+
         stats.update(&ValidationResult::Corrupted {
             expected: 1,
             actual: 2,

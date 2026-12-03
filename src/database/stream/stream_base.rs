@@ -8,48 +8,47 @@ use serde::{Deserialize, Serialize};
 
 use crate::Value;
 
-/// Уникальный идентификатор записи в потоке.
-/// Состоит из времени в миллисекундах и порядкового номера (sequence).
+/// A unique identifier for a stream entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StreamId {
-    /// Время создания записи в миллисекундах с эпохи UNIX
+    /// The entry creation time in milliseconds since the Unix epoch
     pub ms_time: u64,
-    /// Порядковый номер записи в пределах одной миллисекунды
+
+    /// The sequence number within the millisecond timestamp
     pub sequence: u64,
 }
 
-/// Запись потока — содержит идентификатор и данные.
-/// Данные — это ассоциативный массив (ключ-значение) с произвольными
-/// значениями.
+/// A single entry stored in a stream.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StreamEntry {
+    /// The unique identifier of this entry
     pub id: StreamId,
+
+    /// The entry's field-value data, keyed by field name
     pub data: HashMap<String, Value>,
 }
 
-/// Поток — структура, хранящая упорядоченный список записей.
-/// Использует атомарный счётчик для генерации уникальных идентификаторов.
+/// An ordered collection of stream entries.
 #[derive(Debug, Default)]
 pub struct Stream {
-    /// Очередь записей
+    /// Entries in insertion order
     entries: VecDeque<StreamEntry>,
-    /// Атомарный счетчик для sequence
+
+    /// Atomic counter used to generate sequence numbers
     next_sequence: AtomicU64,
 }
 
 impl Stream {
-    /// Создает новый пустой поток
-    pub fn new() -> Self {
+    /// Creates an empty stream.
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             entries: VecDeque::new(),
             next_sequence: AtomicU64::new(1),
         }
     }
 
-    /// Добавляет новую запись с данными в поток.
-    /// Автоматически создаёт уникальный идентификатор на основе текущего
-    /// времени и sequence.
-    /// Возвращает созданный StreamId.
+    /// Appends a new entry to the stream.
     pub fn add(
         &mut self,
         data: HashMap<String, Value>,
@@ -58,15 +57,17 @@ impl Stream {
         // Получаем следующий sequence атомарно (с использованием Relaxed порядка)
         let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
         let id = StreamId { ms_time, sequence };
+
         self.entries.push_back(StreamEntry {
             id: id.clone(),
             data,
         });
+
         id
     }
 
-    /// Возвращает срез записей в диапазоне идентификаторов [start, end].
-    /// Идентификаторы сравниваются с помощью PartialOrd и Ord.
+    /// Returns the entries whose IDs fall within the inclusive range
+    /// `[start, end]`.
     pub fn range(
         &self,
         start: &StreamId,
@@ -78,23 +79,22 @@ impl Stream {
             .collect()
     }
 
-    /// Итератор по всем записям в потоке в порядке их добавления.
+    /// Returns an iterator over all entries in insertion order.
     pub fn iter(&self) -> impl Iterator<Item = &StreamEntry> {
         self.entries.iter()
     }
 
-    /// Возвращает количество записей в потоке.
+    /// Returns the number of entries in the stream.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Проверяет, пуст ли поток.
+    /// Returns whether the stream contains no entries.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Вспомогательная функция для получения текущего времени в
-    /// миллисекундах с эпохи UNIX.
+    /// Returns the current system time in milliseconds since the Unix epoch.
     fn current_millis() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -116,13 +116,16 @@ mod tests {
         val: i64,
     ) -> HashMap<String, Value> {
         let mut hm = HashMap::new();
+
         hm.insert(key.to_string(), Value::Int(val));
+
         hm
     }
 
     #[test]
     fn test_new_is_empty() {
         let stream = Stream::new();
+
         assert!(stream.is_empty());
         assert_eq!(stream.len(), 0);
     }
@@ -132,11 +135,10 @@ mod tests {
         let mut stream = Stream::new();
         let data1 = make_entry("x", 10);
         let data2 = make_entry("y", 20);
-
         let id1 = stream.add(data1.clone());
         let id2 = stream.add(data2.clone());
-
         let entries: Vec<_> = stream.iter().collect();
+
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].id, id1);
         assert_eq!(entries[1].id, id2);
@@ -149,15 +151,14 @@ mod tests {
         let mut stream = Stream::new();
         let data1 = make_entry("a", 1);
         let data2 = make_entry("b", 2);
-
         let id1 = stream.add(data1.clone());
+
         assert!(!stream.is_empty());
         assert_eq!(stream.len(), 1);
 
         let id2 = stream.add(data2.clone());
-        assert_eq!(stream.len(), 2);
 
-        // Убираем жесткое требование "ms_time одинаково"
+        assert_eq!(stream.len(), 2);
         assert!(id2.ms_time >= id1.ms_time, "ms_time должно идти вперед");
 
         if id2.ms_time == id1.ms_time {
@@ -173,19 +174,19 @@ mod tests {
         let data1 = make_entry("kin", 100);
         let data2 = make_entry("dza", 200);
         let data3 = make_entry("kuu", 300);
-
         let id1 = stream.add(data1.clone());
         let id2 = stream.add(data2.clone());
         let id3 = stream.add(data3.clone());
-
         // Диапазон от id1 до id2 должен содержать первые две записи
         let slice = stream.range(&id1, &id2);
+
         assert_eq!(slice.len(), 2);
         assert_eq!(slice[0].id, id1);
         assert_eq!(slice[1].id, id2);
 
         // Диапазон от id2 до id3 должен содержать последние две записи
         let slice2 = stream.range(&id2, &id3);
+
         assert_eq!(slice2.len(), 2);
         assert_eq!(slice2[0].id, id2);
         assert_eq!(slice2[1].id, id3);
@@ -200,6 +201,7 @@ mod tests {
             sequence: u64::MAX,
         };
         let full = stream.range(&before, &after);
+
         assert_eq!(full.len(), 3);
     }
 }

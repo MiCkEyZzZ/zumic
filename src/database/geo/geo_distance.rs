@@ -2,52 +2,77 @@ use std::f64::consts::PI;
 
 use crate::GeoPoint;
 
+/// Approximate number of meters represented by one degree of latitude.
 pub const METERS_PER_DEGREE_LAT: f64 = 111_000.0;
 
-/// Едицинцы измерения расстояния.
+/// Units supported for expressing distances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DistanceUnit {
+    /// Meters
     Meters,
+
+    /// Kilometers
     Kilometers,
+
+    /// International statute miles
     Miles,
+
+    /// Feet
     Feet,
+
+    /// Nautical miles
     NauticalMiles,
 }
 
-/// Тип вычисления расстояния.
+/// Algorithms available for calculating the distance between two geographic
+/// points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DistanceMethod {
+    /// Haversine formula on a spherical Earth model
     Haversine,
+
+    /// Vincenty's inverse geodesic method on the WGS 84 ellipsoid
     Vincenty,
+
+    /// Spherical great-circle distance using the central angle
     GreatCircle,
+
+    /// Approximate Manhattan distance in a local coordinate projection
     Manhattan,
+
+    /// Approximate Euclidean distance in a local coordinate projection
     Euclidean,
 }
 
-/// Параметры эллипсойда для расчётов.
+/// Semi-axis parameters defining a reference ellipsoid.
 #[derive(Debug, Clone, Copy)]
 pub struct Ellipsoid {
-    /// Большая полуось (a), метры
+    /// Semi-major axis length, in meters
     pub a: f64,
-    /// Малая полуось (b), метры
+
+    /// Semi-minor axis length, in meters
     pub b: f64,
 }
 
-/// Результат вычисления расстояния с метаданными.
+/// A distance measurement together with metadata about the calculation.
 #[derive(Debug, Clone, Copy)]
 pub struct DistanceResult {
-    /// Расстояние в метрах
+    /// Calculated distance, in meters
     pub distance_m: f64,
-    /// Использованный метод
+
+    /// Algorithm used to calculate the distance
     pub method: DistanceMethod,
-    /// Количество итераций (для Vincenty)
+
+    /// Iteration count reported by the calculation, when available
     pub iterations: Option<u32>,
-    /// Оценка погрешности в метрах
+
+    /// Estimated error bound, in meters, when available
     pub error_bound_m: Option<f64>,
 }
 
 impl DistanceUnit {
-    /// Конвертирует метры в указанную единицу.
+    /// Converts a distance in meters to this unit.
+    #[must_use]
     pub fn convert_from_meters(
         self,
         meters: f64,
@@ -61,7 +86,8 @@ impl DistanceUnit {
         }
     }
 
-    /// Конвертирует из единицы в метры.
+    /// Converts a value in this unit to meters.
+    #[must_use]
     pub fn convert_to_meters(
         self,
         value: f64,
@@ -75,8 +101,9 @@ impl DistanceUnit {
         }
     }
 
-    /// Название единицы.
-    pub fn name(&self) -> &'static str {
+    /// Returns the conventional abbreviation for this unit.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
         match self {
             DistanceUnit::Meters => "m",
             DistanceUnit::Kilometers => "km",
@@ -88,38 +115,42 @@ impl DistanceUnit {
 }
 
 impl Ellipsoid {
-    /// Сжатие f = (a - b) / a
+    /// Returns the flattening, computed as `(a - b) / a`.
+    #[must_use]
     #[inline]
     pub fn f(&self) -> f64 {
         (self.a - self.b) / self.a
     }
 
-    /// Квадрат эксцентриситета
+    /// Returns the square of the ellipsoid's first eccentricity.
+    #[must_use]
     #[inline]
     pub fn e2(&self) -> f64 {
         1.0 - (self.b * self.b) / (self.a * self.a)
     }
 
-    /// Эллипсоид WGS84 (используется GPS)
+    /// The WGS 84 reference ellipsoid.
     pub const WGS84: Self = Self {
         a: 6_378_137.0,
         b: 6_356_752.314_245,
     };
 
-    /// Эллипсоид GRS80 (почти идентичен WGS84)
+    /// The GRS 80 reference ellipsoid.
     pub const GRS80: Self = Self {
         a: 6_378_137.0,
         b: 6_356_752.314_140,
     };
 
-    /// Сфера со средним радиусом Земли
+    /// A spherical Earth model with a mean Earth radius.
     pub const SPHERE: Self = Self {
         a: 6_371_000.0,
         b: 6_371_000.0,
     };
 }
 
-/// Формула Гаверсина.
+/// Calculates the great-circle distance using the haversine formula and the
+/// default spherical Earth model.
+#[must_use]
 pub fn haversine_dist(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -127,8 +158,9 @@ pub fn haversine_dist(
     haversine_distance_sphere(p1, p2, Ellipsoid::SPHERE)
 }
 
-/// Флормула Гаверсина (сферическая).
-/// ПРИМЕЧАНИЕ: Эллипсоид аппроксимируется сферой с radius = a
+/// Calculates the haversine distance using a sphere whose radius is the
+/// ellipsoid's semi-major axis.
+#[must_use]
 pub fn haversine_distance_sphere(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -147,7 +179,9 @@ pub fn haversine_distance_sphere(
     r * c
 }
 
-/// Формула Винсенти
+/// Calculates the geodesic distance on the WGS 84 ellipsoid using Vincenty's
+/// inverse method.
+#[must_use]
 pub fn vincenty_distance(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -155,7 +189,9 @@ pub fn vincenty_distance(
     vincenty_distance_ellipsoid(p1, p2, Ellipsoid::WGS84)
 }
 
-/// Формула Винсенти (сферическая).
+/// Calculates the geodesic distance using Vincenty's inverse method for the
+/// supplied ellipsoid.
+#[must_use]
 pub fn vincenty_distance_ellipsoid(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -171,9 +207,9 @@ pub fn vincenty_distance_ellipsoid(
         let lat1 = p1.lat * to_rad;
         let lat2 = p2.lat * to_rad;
         let dlon = (p2.lon - p1.lon) * to_rad;
-
         let cos_c = lat1.sin() * lat2.sin() + lat1.cos() * lat2.cos() * dlon.cos();
         let central_angle = cos_c.clamp(-1.0, 1.0).acos();
+
         return Some(a * central_angle);
     }
 
@@ -182,17 +218,13 @@ pub fn vincenty_distance_ellipsoid(
     let lat2 = p2.lat * to_rad;
     let lon1 = p1.lon * to_rad;
     let lon2 = p2.lon * to_rad;
-
     let l = lon2 - lon1;
-
     let u1 = ((1.0 - f) * lat1.tan()).atan();
     let u2 = ((1.0 - f) * lat2.tan()).atan();
-
     let sin_u1 = u1.sin();
     let cos_u1 = u1.cos();
     let sin_u2 = u2.sin();
     let cos_u2 = u2.cos();
-
     let mut lambda = l;
     let mut lambda_prev;
     let mut iter_limit = 100;
@@ -209,7 +241,6 @@ pub fn vincenty_distance_ellipsoid(
     loop {
         let sin_lambda = lambda.sin();
         let cos_lambda = lambda.cos();
-
         let sin_sq_sigma = (cos_u2 * sin_lambda).powi(2)
             + (cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_lambda).powi(2);
 
@@ -220,10 +251,8 @@ pub fn vincenty_distance_ellipsoid(
         sin_sigma = sin_sq_sigma.sqrt();
         cos_sigma = sin_u1 * sin_u2 + cos_u1 * cos_u2 * cos_lambda;
         sigma = sin_sigma.atan2(cos_sigma);
-
         sin_alpha = cos_u1 * cos_u2 * sin_lambda / sin_sigma;
         cos_sq_alpha = 1.0 - sin_alpha * sin_alpha;
-
         cos_2sigma_m = if cos_sq_alpha != 0.0 {
             cos_sigma - 2.0 * sin_u1 * sin_u2 / cos_sq_alpha
         } else {
@@ -246,6 +275,7 @@ pub fn vincenty_distance_ellipsoid(
         }
 
         iter_limit -= 1;
+
         if iter_limit == 0 {
             return None; // Не сошлось (обычно для антиподальных точек)
         }
@@ -270,7 +300,8 @@ pub fn vincenty_distance_ellipsoid(
     Some(s)
 }
 
-/// Расстояние по большому кругу (сферическая модель Земли).
+/// Calculates the great-circle distance on the default spherical Earth model.
+#[must_use]
 pub fn great_circle_distance(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -279,14 +310,15 @@ pub fn great_circle_distance(
     let lat1 = p1.lat * to_rad;
     let lat2 = p2.lat * to_rad;
     let dlon = (p2.lon - p1.lon) * to_rad;
-
     let cos_c = lat1.sin() * lat2.sin() + lat1.cos() * lat2.cos() * dlon.cos();
-
     let central_angle = cos_c.clamp(-1.0, 1.0).acos();
+
     Ellipsoid::SPHERE.a * central_angle
 }
 
-/// Манхэттенское расстояние (приближённое).
+/// Calculates an approximate Manhattan distance in a local latitude/longitude
+/// projection.
+#[must_use]
 pub fn manhattan_distance(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -300,7 +332,9 @@ pub fn manhattan_distance(
     lat_diff + lon_diff
 }
 
-/// Евклидово расстояние — простое 2D расстояние.
+/// Calculates an approximate Euclidean distance in a local two-dimensional
+/// projection.
+#[must_use]
 pub fn euclidean_distance(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -312,7 +346,8 @@ pub fn euclidean_distance(
     (dx * dx + dy * dy).sqrt()
 }
 
-/// Единый расчет расстояния с выбором метода.
+/// Calculates the distance between two points using the selected algorithm.
+#[must_use]
 pub fn calculate_distance(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -341,7 +376,9 @@ pub fn calculate_distance(
     }
 }
 
-/// Вычисляет расстояние и конвертирует в указанную единицу.
+/// Calculates the distance between two points and converts it to the requested
+/// unit.
+#[must_use]
 pub fn calculate_distance_in(
     p1: GeoPoint,
     p2: GeoPoint,
@@ -349,10 +386,12 @@ pub fn calculate_distance_in(
     unit: DistanceUnit,
 ) -> f64 {
     let result = calculate_distance(p1, p2, method);
+
     unit.convert_from_meters(result.distance_m)
 }
 
-/// Оценивает максимальную ошибку для данного метода.
+/// Estimates the maximum error for the selected method and distance.
+#[must_use]
 pub fn estimate_max_error(
     method: DistanceMethod,
     distance_m: f64,
@@ -377,7 +416,9 @@ pub fn estimate_max_error(
     }
 }
 
-/// Выбирает оптимальный метод для заданного расстояния и требуемой точности.
+/// Selects a distance calculation method based on the distance and required
+/// accuracy.
+#[must_use]
 pub fn recommend_method(
     distance_m: f64,
     required_accuracy_m: f64,
@@ -418,9 +459,9 @@ mod tests {
             lon: 56.2347,
             lat: 58.0105,
         };
-
         let dist = haversine_dist(kungur, perm);
-        assert!((dist - 76_925.28266576723).abs() < 100.0); // ±100 м допуск
+
+        assert!((dist - 76_925.282_665_767_23).abs() < 100.0); // ±100 м допуск
     }
 
     #[test]
@@ -434,7 +475,6 @@ mod tests {
             lon: 13.401,
             lat: 52.501,
         };
-
         let vincenty = vincenty_distance(p1, p2).unwrap();
         let haversine = haversine_dist(p1, p2);
 
@@ -450,8 +490,8 @@ mod tests {
             lon: 179.0,
             lat: 0.0,
         };
-
         let result = vincenty_distance(p1, p2);
+
         assert!(result.is_some());
     }
 
@@ -466,6 +506,7 @@ mod tests {
         // Round-trip
         let km = DistanceUnit::Kilometers.convert_from_meters(meters);
         let back = DistanceUnit::Kilometers.convert_to_meters(km);
+
         assert!((back - meters).abs() < EPSILON_M);
     }
 
@@ -480,8 +521,8 @@ mod tests {
             lon: -179.0,
             lat: 0.0,
         };
-
         let dist = haversine_dist(p1, p2);
+
         assert!(dist < 300_000.0); // Короткий путь, не через весь мир
     }
 
@@ -492,6 +533,7 @@ mod tests {
             lat: 10.0,
         };
         let dist = haversine_dist(p, p);
+
         assert!(dist.abs() < EPSILON_M);
     }
 
@@ -506,7 +548,6 @@ mod tests {
             lat: -90.0,
         };
         let equator = GeoPoint { lon: 0.0, lat: 0.0 };
-
         let dist_np_sp = haversine_dist(north_pole, south_pole);
         let dist_np_eq = haversine_dist(north_pole, equator);
 
@@ -524,7 +565,6 @@ mod tests {
             lon: 56.2347,
             lat: 58.0105,
         }; // Пермь
-
         let d1 = haversine_dist(p1, p2);
         let d2 = haversine_dist(p2, p1);
 
@@ -541,7 +581,6 @@ mod tests {
             lat: 58.0105,
             lon: 56.2347,
         };
-
         let d_sphere = haversine_distance_sphere(kungur, perm, Ellipsoid::SPHERE);
         let d_wgs84 = haversine_distance_sphere(kungur, perm, Ellipsoid::WGS84);
         let d_grs80 = haversine_distance_sphere(kungur, perm, Ellipsoid::GRS80);
@@ -561,8 +600,8 @@ mod tests {
             lat: -1.0,
             lon: 45.0,
         };
-
         let dist = haversine_dist(p1, p2);
+
         assert!(dist > 0.0);
         assert!(dist < 20_000_000.0); // меньше окружности Земли
     }
@@ -577,7 +616,6 @@ mod tests {
             lat: 58.0105,
             lon: 56.2347,
         }; // Пермь
-
         let d1 = vincenty_distance(p1, p2).unwrap();
         let d2 = vincenty_distance(p2, p1).unwrap();
 
@@ -591,6 +629,7 @@ mod tests {
             lon: 56.9514,
         };
         let dist = vincenty_distance(p, p).unwrap();
+
         assert!(dist.abs() < 1e-6);
     }
 
@@ -604,8 +643,8 @@ mod tests {
             lat: -90.0,
             lon: 0.0,
         };
-
         let dist = vincenty_distance(kungur, south_pole).unwrap();
+
         assert!(dist > 0.0);
         assert!(dist < 20_000_000.0);
     }
@@ -621,7 +660,6 @@ mod tests {
             lon: 56.2347,
             lat: 58.0105,
         };
-
         let d_gc = great_circle_distance(kungur, perm);
         let d_hav = haversine_dist(kungur, perm);
 
@@ -639,7 +677,6 @@ mod tests {
             lon: 80.0,
             lat: -30.0,
         };
-
         let d1 = great_circle_distance(p1, p2);
         let d2 = great_circle_distance(p2, p1);
 
@@ -652,7 +689,6 @@ mod tests {
             lon: 90.0,
             lat: 45.0,
         };
-
         let d = great_circle_distance(p, p);
 
         assert!(d.abs() < EPSILON_M);
@@ -668,11 +704,10 @@ mod tests {
             lat: -90.0,
             lon: 0.0,
         };
-
         let d = great_circle_distance(north_pole, south_pole);
-
         // Полуокружность Земли
         let expected = PI * Ellipsoid::SPHERE.a;
+
         assert!((d - expected).abs() < 1_000.0);
     }
 
@@ -684,7 +719,6 @@ mod tests {
             lat: 0.0,
             lon: 90.0,
         };
-
         let d = great_circle_distance(p1, p2);
         let expected = PI * Ellipsoid::SPHERE.a / 2.0;
 
@@ -701,10 +735,8 @@ mod tests {
             lat: 48.9,
             lon: 2.3,
         };
-
         let d_gc = great_circle_distance(p1, p2);
         let d_vin = vincenty_distance(p1, p2).unwrap();
-
         let diff = (d_gc - d_vin).abs();
 
         // Для сферической модели ошибка в несколько км допустима
@@ -721,7 +753,6 @@ mod tests {
             lat: 48.9,
             lon: 2.3,
         };
-
         let d_gc = great_circle_distance(p1, p2);
         let d_hav = haversine_dist(p1, p2);
 
@@ -736,10 +767,9 @@ mod tests {
             lon: 13.0,
         };
         let p2 = GeoPoint {
-            lat: 52.000001,
-            lon: 13.000001,
+            lat: 52.000_001,
+            lon: 13.000_001,
         };
-
         let d_gc = great_circle_distance(p1, p2);
         let d_hav = haversine_dist(p1, p2);
 
@@ -753,8 +783,8 @@ mod tests {
             lon: 37.0,
             lat: 55.0,
         };
-
         let d = manhattan_distance(p, p);
+
         assert!(d.abs() < EPSILON_M);
     }
 
@@ -768,7 +798,6 @@ mod tests {
             lon: 56.2347,
             lat: 58.0105,
         }; // Пермь
-
         let d1 = manhattan_distance(p1, p2);
         let d2 = manhattan_distance(p1, p2);
 
@@ -785,7 +814,6 @@ mod tests {
             lon: 2.3,
             lat: 48.9,
         };
-
         let d_man = manhattan_distance(p1, p2);
         let d_hav = haversine_dist(p1, p2);
 
@@ -803,7 +831,6 @@ mod tests {
             lon: 10.0,
             lat: 51.0,
         };
-
         let d = manhattan_distance(p1, p2);
 
         // 1 градус широты ~ 111 км
@@ -814,7 +841,6 @@ mod tests {
     fn test_manhattan_equator_lon() {
         let p1 = GeoPoint { lon: 0.0, lat: 0.0 };
         let p2 = GeoPoint { lon: 0.0, lat: 1.0 };
-
         let d = manhattan_distance(p1, p2);
 
         assert!((d - METERS_PER_DEGREE_LAT).abs() < 1_000.0);
@@ -827,6 +853,7 @@ mod tests {
             lat: 55.0,
         };
         let d = euclidean_distance(p, p);
+
         assert!(d.abs() < EPSILON_M);
     }
 
@@ -842,6 +869,7 @@ mod tests {
         };
         let d1 = euclidean_distance(p1, p2);
         let d2 = euclidean_distance(p2, p1);
+
         assert!((d1 - d2).abs() < EPSILON_M);
     }
 
@@ -856,6 +884,7 @@ mod tests {
             lat: 51.0,
         };
         let d = euclidean_distance(p1, p2);
+
         assert!((d - METERS_PER_DEGREE_LAT).abs() < 1_000.0); // 1 градус широты
                                                               // ~ 111 км
     }
@@ -865,6 +894,7 @@ mod tests {
         let p1 = GeoPoint { lon: 0.0, lat: 0.0 };
         let p2 = GeoPoint { lon: 1.0, lat: 0.0 };
         let d = euclidean_distance(p1, p2);
+
         assert!((d - METERS_PER_DEGREE_LAT).abs() < 1_000.0); // 1 градус долготы на
                                                               // экваторе ~
                                                               // 111 км
@@ -876,6 +906,7 @@ mod tests {
         let p2 = GeoPoint { lon: 1.0, lat: 1.0 };
         let d = euclidean_distance(p1, p2);
         let expected = (111_000.0_f64.powi(2) + 111_000.0_f64.powi(2)).sqrt();
+
         assert!((d - expected).abs() < 1_000.0);
     }
 
@@ -883,8 +914,8 @@ mod tests {
     fn test_calculate_distance_method_tag() {
         let p1 = GeoPoint { lon: 0.0, lat: 0.0 };
         let p2 = GeoPoint { lon: 1.0, lat: 1.0 };
-
         let res = calculate_distance(p1, p2, DistanceMethod::Euclidean);
+
         assert_eq!(res.method, DistanceMethod::Euclidean);
     }
 
@@ -895,7 +926,6 @@ mod tests {
             lon: 179.999,
             lat: 0.0,
         };
-
         let res = calculate_distance(p1, p2, DistanceMethod::Vincenty);
 
         assert!(res.distance_m > 0.0);
@@ -912,7 +942,6 @@ mod tests {
             lat: 10.001,
             lon: 10.001,
         };
-
         let direct = euclidean_distance(p1, p2);
         let via_calc = calculate_distance(p1, p2, DistanceMethod::Euclidean).distance_m;
 
@@ -929,7 +958,6 @@ mod tests {
             lat: 48.9,
             lon: 2.3,
         };
-
         let man = calculate_distance(p1, p2, DistanceMethod::Manhattan).distance_m;
         let hav = calculate_distance(p1, p2, DistanceMethod::Haversine).distance_m;
 
@@ -940,7 +968,6 @@ mod tests {
     fn test_calculate_distance_in_units() {
         let p1 = GeoPoint { lat: 0.0, lon: 0.0 };
         let p2 = GeoPoint { lat: 1.0, lon: 0.0 };
-
         let dist_m = calculate_distance_in(p1, p2, DistanceMethod::Haversine, DistanceUnit::Meters);
         let dist_km =
             calculate_distance_in(p1, p2, DistanceMethod::Haversine, DistanceUnit::Kilometers);
@@ -957,7 +984,6 @@ mod tests {
     fn test_calculate_distance_in() {
         let p1 = GeoPoint { lat: 0.0, lon: 0.0 };
         let p2 = GeoPoint { lat: 1.0, lon: 0.0 };
-
         let dist_km =
             calculate_distance_in(p1, p2, DistanceMethod::Haversine, DistanceUnit::Kilometers);
 
@@ -972,13 +998,10 @@ mod tests {
         // Haversine и GreatCircle ~0.5%
         assert!((estimate_max_error(DistanceMethod::Haversine, dist) - 5.0).abs() < 1e-6);
         assert!((estimate_max_error(DistanceMethod::GreatCircle, dist) - 5.0).abs() < 1e-6);
-
         // Vincenty — маленькая постоянная ошибка
         assert!((estimate_max_error(DistanceMethod::Vincenty, dist) - 0.0005).abs() < 1e-6);
-
         // Manhattan — 30%
         assert!((estimate_max_error(DistanceMethod::Manhattan, dist) - 300.0).abs() < 1e-6);
-
         // Euclidean — квадратичный рост
         let expected = (dist / 1000.0).powi(2) * 100.0;
         assert!((estimate_max_error(DistanceMethod::Euclidean, dist) - expected).abs() < 1e-6);

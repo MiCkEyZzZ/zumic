@@ -54,6 +54,7 @@ mod tests {
     fn test_version_tracking() {
         let gs = GeoSet::new();
         let stats = gs.module_stats();
+
         assert_eq!(stats.version, "0.2.0");
     }
 }

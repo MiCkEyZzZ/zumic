@@ -16,10 +16,13 @@ use crate::{command_registry::CommandRegistry, db_context::DbContext, Module};
 pub struct WasmPlugin {
     /// Экземпляр загруженного WASM-модуля.
     instance: Instance,
+
     /// Контекст выполнения модуля.
     store: Store<()>,
+
     /// Движок выполнения WASM (используется для прерываний и создания Store).
     engine: Engine,
+
     /// Множество указателей, выделенных через `malloc`, чтобы избежать двойного
     /// `free`.
     allocated: HashSet<i32>,
@@ -36,6 +39,8 @@ impl WasmPlugin {
     /// # Ошибки
     /// Возвращает ошибку, если модуль не удалось загрузить или создать
     /// экземпляр.
+    ///
+    /// # Errors
     pub fn load(
         path: &str,
         engine: &Engine,

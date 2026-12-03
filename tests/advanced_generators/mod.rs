@@ -1,7 +1,3 @@
-//! Расширенные генераторы для более сложных edge cases
-//! Добавляется после успешного внедрения базовых property
-//! tests.
-
 use ordered_float::OrderedFloat;
 use proptest::{
     prelude::{any, prop, Just, Strategy},
@@ -12,7 +8,7 @@ use zumic::{Dict, Hll, Sds, SkipList, Value, DENSE_SIZE};
 mod generators;
 use generators::*;
 
-/// Генератор для глубокого вложенных структур.
+// Генератор для глубокого вложенных структур.
 pub fn deeply_nested_strategy() -> impl Strategy<Value = Value> {
     // Создаёт структуры типа Array[Array[Array[...]]] глубиной до 100
     let leaf = Just(Value::Int(42));
@@ -22,7 +18,7 @@ pub fn deeply_nested_strategy() -> impl Strategy<Value = Value> {
     leaf.prop_recursive(100, 1000, 1, |inner| Just(Value::Array(vec![inner])))
 }
 
-/// Генератор для Unicode edge cases в строках.
+// Генератор для Unicode edge cases в строках.
 pub fn unicode_string_strategy() -> impl Strategy<Value = Sds> {
     prop_oneof![
         // Emoji и специальные символы.
@@ -43,7 +39,7 @@ pub fn unicode_string_strategy() -> impl Strategy<Value = Sds> {
     .prop_map(|s| Sds::from_str(&s))
 }
 
-/// Генератор для патологических ZSet случаев.
+// Генератор для патологических ZSet случаев.
 pub fn pathological_zset_strategy() -> impl Strategy<Value = Value> {
     prop_oneof![
         // Все элементы с одинаковым score (тест сортировка)
@@ -86,7 +82,7 @@ pub fn pathological_zset_strategy() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Генератор для HLL с специфичными паттернами.
+// Генератор для HLL с специфичными паттернами.
 pub fn specialized_hll_strategy() -> impl Strategy<Value = Value> {
     prop_oneof![
         // HLL с градиентным паттерном (0, 1, 2, 3, ...)

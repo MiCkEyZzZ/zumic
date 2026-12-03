@@ -14,12 +14,16 @@ use crate::{
 pub struct ClientConfig {
     /// Таймаут подключения
     pub connect_timeout: Duration,
+
     /// Таймаут чтения
     pub read_timeout: Duration,
+
     /// Таймаут записи
     pub write_timeout: Duration,
+
     /// Пароль для аутентификации (опционально)
     pub password: Option<String>,
+
     /// Имя пользователя для аутентификации (опционально)
     pub username: Option<String>,
 }
@@ -36,6 +40,8 @@ pub struct ZumicClient {
 
 impl ZumicClient {
     /// Подключается к серверу Zumic
+    ///
+    /// # Errors
     pub async fn connect(
         addr: SocketAddr,
         config: ClientConfig,
@@ -66,6 +72,8 @@ impl ZumicClient {
     }
 
     /// Аутентификация на сервере
+    ///
+    /// # Errors
     pub async fn authenticate(&mut self) -> ClientResult<()> {
         let password =
             self.config
@@ -97,6 +105,8 @@ impl ZumicClient {
     }
 
     /// Проверка соединения (PING).
+    ///
+    /// # Errors
     pub async fn ping(&mut self) -> ClientResult<bool> {
         debug!("Sending PING");
 
@@ -113,6 +123,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn get(
         &mut self,
         key: &str,
@@ -136,6 +147,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn set(
         &mut self,
         key: &str,
@@ -160,6 +172,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn del(
         &mut self,
         key: &str,
@@ -182,6 +195,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn incr(
         &mut self,
         key: &str,
@@ -203,6 +217,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn incrby(
         &mut self,
         key: &str,
@@ -226,6 +241,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn decr(
         &mut self,
         key: &str,
@@ -247,6 +263,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn decrby(
         &mut self,
         key: &str,
@@ -270,6 +287,7 @@ impl ZumicClient {
         }
     }
 
+    /// # Errors
     pub async fn execute(
         &mut self,
         command: Command,
@@ -278,14 +296,17 @@ impl ZumicClient {
         self.connection.execute_command(&command).await
     }
 
+    #[must_use]
     pub fn server_addr(&self) -> SocketAddr {
         self.connection.server_addr()
     }
 
+    #[must_use]
     pub fn is_authenticated(&self) -> bool {
         self.authenticated
     }
 
+    /// # Errors
     pub async fn close(self) -> ClientResult<()> {
         info!("Closing connection to the server");
         self.connection.close().await

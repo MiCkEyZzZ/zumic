@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, VecDeque},
+    fmt::Write as _,
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
@@ -29,12 +30,16 @@ pub enum PerformanceTrend {
 pub struct ClusterMetrics {
     /// Метрики операций (GET/SET/DEL/ошибки и т.д.)
     pub operations: OperationMetrics,
+
     /// Метрики производительности (latency, cache, память)
     pub performance: PerformanceMetrics,
+
     /// Метрики ребалансировки
     pub rebalancing: RebalancingMetrics,
+
     /// Метрики здоровья (ошибки, баланс нагрузки)
     pub health: HealthMetrics,
+
     /// Время снятия метрик
     pub timestamp: Instant,
 }
@@ -86,12 +91,16 @@ pub struct HealthMetrics {
 pub struct HealthReport {
     /// Итоговый статус
     pub overall_health: HealthStatus,
+
     /// Предупреждения и алерты
     pub alerts: Vec<String>,
+
     /// Динамика производительности
     pub performance_trend: PerformanceTrend,
+
     /// Сводка метрик (последние данные)
     pub metrics_summary: Option<ClusterMetrics>,
+
     /// Время генерации отчёта
     pub generated_at: Instant,
 }
@@ -110,6 +119,7 @@ pub struct MetricsCollector {
 
 impl MetricsCollector {
     /// Создаёт новый сборщик метрик
+    #[must_use]
     pub fn new(
         collection_interval: Duration,
         max_history_size: usize,
@@ -126,6 +136,8 @@ impl MetricsCollector {
     }
 
     /// Записывает факт выполнения операции и её время отклика
+    ///
+    /// # Panics
     pub fn record_operation(
         &self,
         operation: &str,
@@ -147,6 +159,8 @@ impl MetricsCollector {
     }
 
     /// Регистрирует ошибку определённого типа
+    ///
+    /// # Panics
     pub fn record_error(
         &self,
         error_type: &str,
@@ -156,6 +170,8 @@ impl MetricsCollector {
     }
 
     /// Снимает метрики текущего состояния кластера
+    ///
+    /// # Panics
     pub fn collect_metrics(
         &self,
         slot_manager: &SlotManager,
@@ -197,33 +213,29 @@ impl MetricsCollector {
         // Calculate performance metrics
         let performance_metrics = {
             let times = self.response_times.lock().unwrap();
-            let mut sorted_times: Vec<f64> = times.iter().cloned().collect();
+            let mut sorted_times: Vec<f64> = times.iter().copied().collect();
             sorted_times.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
-            let avg_response_time_ms = if !sorted_times.is_empty() {
+            let avg_response_time_ms = if sorted_times.is_empty() {
+                0.0
+            } else {
                 sorted_times.iter().sum::<f64>() / sorted_times.len() as f64
-            } else {
-                0.0
             };
 
-            let p95_response_time_ms = if !sorted_times.is_empty() {
-                let idx = (sorted_times.len() as f64 * 0.95) as usize;
-                sorted_times
-                    .get(idx.min(sorted_times.len() - 1))
-                    .cloned()
-                    .unwrap_or(0.0)
-            } else {
+            let p95_response_time_ms = if sorted_times.is_empty() {
                 0.0
+            } else {
+                let idx = (sorted_times.len() * 95 / 100).min(sorted_times.len() - 1);
+
+                sorted_times[idx]
             };
 
-            let p99_response_time_ms = if !sorted_times.is_empty() {
-                let idx = (sorted_times.len() as f64 * 0.99) as usize;
-                sorted_times
-                    .get(idx.min(sorted_times.len() - 1))
-                    .cloned()
-                    .unwrap_or(0.0)
-            } else {
+            let p99_response_time_ms = if sorted_times.is_empty() {
                 0.0
+            } else {
+                let idx = (sorted_times.len() * 99 / 100).min(sorted_times.len() - 1);
+
+                sorted_times[idx]
             };
 
             PerformanceMetrics {
@@ -315,7 +327,9 @@ impl MetricsCollector {
         }
     }
 
-    /// Сохраняет метрики в историю (с обрезкой по max_history_size)
+    /// Сохраняет метрики в историю (с обрезкой по `max_history_size`)
+    ///
+    /// # Panics
     pub fn store_metrics(
         &self,
         meetrics: ClusterMetrics,
@@ -329,12 +343,17 @@ impl MetricsCollector {
     }
 
     /// Возвращает историю метрик за указанное время
+    ///
+    /// # Panics
+    #[must_use]
     pub fn get_metrics_history(
         &self,
         duration: Duration,
     ) -> Vec<ClusterMetrics> {
         let history = self.metrics_history.read().unwrap();
-        let cutoff = Instant::now() - duration;
+        let cutoff = Instant::now()
+            .checked_sub(duration)
+            .unwrap_or_else(Instant::now);
 
         history
             .iter()
@@ -344,12 +363,16 @@ impl MetricsCollector {
     }
 
     /// Возвращает последние снятые метрики
+    ///
+    /// # Panics
+    #[must_use]
     pub fn get_latest_metrics(&self) -> Option<ClusterMetrics> {
         let history = self.metrics_history.read().unwrap();
         history.back().cloned()
     }
 
     /// Экспортирует метрики за период в CSV-формат
+    #[must_use]
     pub fn export_metrics_csv(
         &self,
         duration: Duration,
@@ -363,8 +386,9 @@ impl MetricsCollector {
 
         // CSV data
         for metric in metrics {
-            csv.push_str(&format!(
-                "{:?},{},{:.2},{:.2},{:.2},{},{:.2},{:.4},{}\n",
+            writeln!(
+                csv,
+                "{:?},{},{:.2},{:.2},{:.2},{},{:.2},{:.4},{}",
                 metric.timestamp,
                 metric.operations.total_ops,
                 metric.operations.ops_per_second,
@@ -374,13 +398,15 @@ impl MetricsCollector {
                 metric.health.load_imbalance_ratio,
                 metric.health.error_rate,
                 metric.health.healthy_shards,
-            ));
+            )
+            .expect("writing to String cannot fail");
         }
 
         csv
     }
 
     /// Генерирует отчёт о здоровье системы на основе последних метрик
+    #[must_use]
     pub fn generate_health_report(&self) -> HealthReport {
         let latest_metrics = self.get_latest_metrics();
         let recent_metrics = self.get_metrics_history(Duration::from_secs(15 * 60));
@@ -463,17 +489,21 @@ impl MetricsCollector {
     }
 }
 
-/// Вычисляет итоговый health score на основе HealthMetrics
+/// Вычисляет итоговый health score на основе [`HealthMetrics`]
 fn calculate_health_score(health: &HealthMetrics) -> f64 {
     let mut score = 1.0;
+
     // Penalize error rate
     score *= (1.0 - health.error_rate.min(0.5) * 2.0).max(0.0);
+
     // Penalize load imbalance
     let imbalance_penalty = (health.load_imbalance_ratio - 1.0).min(2.0) / 2.0;
+
     score *= (1.0 - imbalance_penalty).max(0.0);
+
     // Penalize unhealthy shards
     if health.total_shards > 0 {
-        let healthy_ratio = health.healthy_shards as f64 / health.total_shards as f64;
+        let healthy_ratio = f64::from(health.healthy_shards) / f64::from(health.total_shards);
         score *= healthy_ratio;
     }
 
@@ -500,6 +530,7 @@ mod tests {
 
         // Check operation counts
         let counts = collector.operation_counts.read().unwrap();
+
         assert_eq!(*counts.get("get").unwrap(), 2);
         assert_eq!(*counts.get("set").unwrap(), 1);
     }
@@ -515,6 +546,7 @@ mod tests {
         };
 
         let score = calculate_health_score(&healthy_metrics);
+
         assert!(score > 0.8);
 
         let unhealthy_metrics = HealthMetrics {
@@ -526,15 +558,15 @@ mod tests {
         };
 
         let score = calculate_health_score(&unhealthy_metrics);
+
         assert!(score < 0.5);
     }
 
     #[test]
     fn test_rebalancer_planning() {
-        // This would require more setup with actual SlotManager
-        // Simplified test for now
         let config = RebalancerConfig::default();
-        assert_eq!(config.load_threshold, 1.5);
+
+        assert!((config.load_threshold - 1.5).abs() < f64::EPSILON);
         assert_eq!(config.migration_batch_size, 64);
     }
 
@@ -553,13 +585,16 @@ mod tests {
                 health: HealthMetrics::default(),
                 timestamp: Instant::now(),
             };
+
             collector.store_metrics(metric);
         }
 
         let history = collector.get_metrics_history(Duration::from_secs(10));
+
         assert_eq!(history.len(), 3);
 
         let latest = collector.get_latest_metrics().unwrap();
+
         assert_eq!(latest.operations.total_ops, 2);
     }
 
@@ -576,8 +611,8 @@ mod tests {
             Arc::clone(&dummy_slot_manager),
             crate::engine::RebalancerConfig::default(),
         );
-
         let metrics = collector.collect_metrics(&dummy_slot_manager, &dummy_rebalancer);
+
         assert_eq!(metrics.operations.total_ops, 3);
         assert!(metrics.performance.avg_response_time_ms > 0.0);
     }
@@ -593,7 +628,8 @@ mod tests {
 
         collector.collect_metrics(&dummy_slot_manager, &dummy_rebalancer);
 
-        let csv = collector.export_metrics_csv(Duration::from_secs(60));
+        let csv = collector.export_metrics_csv(Duration::from_mins(1));
+
         assert!(csv.contains("timestamp"));
         assert!(csv.contains("total_ops"));
     }
@@ -610,13 +646,14 @@ mod tests {
             Arc::clone(&dummy_slot_manager),
             crate::engine::RebalancerConfig::default(),
         );
-
         // Сначала коллекция 1
         let metrics1 = collector.collect_metrics(&dummy_slot_manager, &dummy_rebalancer);
+
         collector.store_metrics(metrics1);
 
         // Коллекция 2, чтобы recent_metrics.len() >= 2
         let metrics2 = collector.collect_metrics(&dummy_slot_manager, &dummy_rebalancer);
+
         collector.store_metrics(metrics2);
 
         let report = collector.generate_health_report();
@@ -642,6 +679,7 @@ mod tests {
         collector.record_error("connection");
 
         let errors = collector.error_counts.read().unwrap();
+
         assert_eq!(*errors.get("timeout").unwrap(), 2);
         assert_eq!(*errors.get("connection").unwrap(), 1);
     }

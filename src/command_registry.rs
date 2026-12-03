@@ -1,8 +1,15 @@
+//! A lightweight registry for command handlers over [`DbContext`].
+//!
+//! [`CommandRegistry`] maps command names to boxed handler functions. Handlers
+//! receive the current database context and raw command arguments, then return
+//! raw response bytes. This module also registers a small set of built-in
+//! commands for basic protocol-level testing.
+
 use std::collections::HashMap;
 
 use crate::db_context::DbContext;
 
-/// Ф-я обработчик команды: получает &mut DbContext и сырые аргументы.
+/// Ф-я обработчик команды: получает &mut [`DbContext`] и сырые аргументы.
 pub type Handler = Box<dyn Fn(&mut DbContext, &[u8]) -> Vec<u8> + Send + Sync>;
 
 pub struct CommandRegistry {
@@ -28,6 +35,8 @@ impl CommandRegistry {
     }
 
     /// Вызывает handler для `name`. Паникует, если команда не найдена.
+    ///
+    /// # Panics
     pub fn call(
         &self,
         name: &str,
@@ -38,10 +47,13 @@ impl CommandRegistry {
             .handlers
             .get(name)
             .unwrap_or_else(|| panic!("Unknown command: {name}"));
+
         h(ctx, data)
     }
 
     /// Регистрирует все стандартные команды ZSP.
+    ///
+    /// # Panics
     pub fn register_builtin_commands(&mut self) {
         use crate::{Sds, Value};
 
@@ -51,6 +63,7 @@ impl CommandRegistry {
         // === ECHO ===
         self.register("ECHO", |_ctx, data| {
             let val = Value::from_bytes(data).unwrap_or(Value::Null);
+
             val.to_bytes()
         });
 
@@ -58,15 +71,18 @@ impl CommandRegistry {
         self.register("SADD", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.len() < 2 {
                 return b"-ERR wrong number of arguments for 'SADD'\r\n".to_vec();
             }
+
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
             let members: Vec<Sds> = arr[1..]
                 .iter()
                 .map(|v| Sds::from(v.as_str().unwrap().as_bytes()))
                 .collect();
             let added = ctx.sadd(&key, &members).unwrap_or(0);
+
             format!(":{added}\r\n").into_bytes()
         });
 
@@ -74,12 +90,15 @@ impl CommandRegistry {
         self.register("SMEMBERS", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.len() != 1 {
                 return b"-ERR wrong number of arguments for 'SMEMBERS'\r\n".to_vec();
             }
+
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
             let members = ctx.smembers(&key).unwrap_or_default();
             let values: Vec<Value> = members.into_iter().map(Value::Str).collect();
+
             Value::Array(values).to_bytes()
         });
 
@@ -87,11 +106,14 @@ impl CommandRegistry {
         self.register("SCARD", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.len() != 1 {
                 return b"-ERR wrong number of arguments for 'SCARD'\r\n".to_vec();
             }
+
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
             let count = ctx.scard(&key).unwrap_or(0);
+
             format!(":{count}\r\n").into_bytes()
         });
 
@@ -99,15 +121,18 @@ impl CommandRegistry {
         self.register("SREM", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.len() < 2 {
                 return b"-ERR wrong number of arguments for 'SREM'\r\n".to_vec();
             }
+
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
             let members: Vec<Sds> = arr[1..]
                 .iter()
                 .map(|v| Sds::from(v.as_str().unwrap().as_bytes()))
                 .collect();
             let removed = ctx.srem(&key, &members).unwrap_or(0);
+
             format!(":{removed}\r\n").into_bytes()
         });
 
@@ -115,12 +140,15 @@ impl CommandRegistry {
         self.register("SISMEMBER", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.len() != 2 {
                 return b"-ERR wrong number of arguments for 'SISMEMBER'\r\n".to_vec();
             }
+
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
             let member = Sds::from(arr[1].as_str().unwrap().as_bytes());
             let exists = ctx.sismember(&key, &member).unwrap_or(false);
+
             format!(":{}\r\n", if exists { 1 } else { 0 }).into_bytes()
         });
 
@@ -128,11 +156,13 @@ impl CommandRegistry {
         self.register("SRANDMEMBER", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.is_empty() {
                 return b"-ERR wrong number of arguments for 'SRANDMEMBER'\r\n".to_vec();
             }
 
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
+
             let count = if arr.len() > 1 {
                 arr[1].as_int().unwrap_or(1)
             } else {
@@ -141,6 +171,7 @@ impl CommandRegistry {
 
             let members = ctx.srandmember(&key, count as isize).unwrap_or_default();
             let values: Vec<Value> = members.into_iter().map(Value::Str).collect();
+
             Value::Array(values).to_bytes()
         });
 
@@ -148,11 +179,13 @@ impl CommandRegistry {
         self.register("SPOP", |ctx, data| {
             let args = Value::from_bytes(data).unwrap();
             let arr = args.as_array().unwrap();
+
             if arr.is_empty() {
                 return b"-ERR wrong number of arguments for 'SPOP'\r\n".to_vec();
             }
 
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
+
             let count = if arr.len() > 1 {
                 arr[1].as_int().unwrap_or(1)
             } else {
@@ -161,6 +194,7 @@ impl CommandRegistry {
 
             let popped = ctx.spop(&key, count as isize).unwrap_or_default();
             let values: Vec<Value> = popped.into_iter().map(Value::Str).collect();
+
             Value::Array(values).to_bytes()
         });
     }
@@ -189,6 +223,7 @@ mod tests {
         registry.register("ping", |_ctx, _data| b"pong".to_vec());
 
         let result = registry.call("ping", &mut ctx, b"");
+
         assert_eq!(result, b"pong");
     }
 
@@ -199,11 +234,13 @@ mod tests {
 
         registry.register("echo", |_ctx, data| {
             let mut out = b"echo: ".to_vec();
+
             out.extend_from_slice(data);
             out
         });
 
         let result = registry.call("echo", &mut ctx, b"hello");
+
         assert_eq!(result, b"echo: hello");
     }
 
@@ -215,12 +252,15 @@ mod tests {
         registry.register("store", |ctx, data| {
             let key = Sds::from(b"mykey".as_ref());
             let value = Value::from_bytes(data).unwrap();
+
             ctx.set(key, value).unwrap();
+
             b"OK".to_vec()
         });
 
         registry.register("load", |ctx, _| {
             let key = Sds::from(b"mykey".as_ref());
+
             if let Ok(Some(v)) = ctx.get(key) {
                 v.to_bytes()
             } else {
@@ -229,11 +269,13 @@ mod tests {
         });
 
         let serialized = Value::Str(Sds::from(b"abc123".as_ref())).to_bytes();
+
         registry.call("store", &mut ctx, &serialized);
 
         let result = registry.call("load", &mut ctx, b"");
 
         let value = Value::from_bytes(&result).unwrap();
+
         assert_eq!(value, Value::Str(Sds::from(b"abc123".as_ref())));
     }
 
@@ -242,6 +284,7 @@ mod tests {
     fn test_call_unknown_command_panics() {
         let registry = CommandRegistry::new();
         let mut ctx = DbContext::new_inmemory();
+
         registry.call("missing", &mut ctx, b"");
     }
 }

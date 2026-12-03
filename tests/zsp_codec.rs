@@ -2,8 +2,6 @@ use std::collections::HashMap;
 
 use zumic::zsp::{decoder::ZspDecoder, encoder::ZspEncoder, zsp_types::ZspFrame};
 
-/// Тест проверяет, что `InlineString` корректно кодируется и
-/// декодируется обратно без потерь.
 #[test]
 fn test_roundtrip_inline_string() {
     let original = ZspFrame::SimpleString("hello".into());
@@ -14,8 +12,6 @@ fn test_roundtrip_inline_string() {
     assert_eq!(original, decoded);
 }
 
-/// Тест проверяет, что `BinaryString` с содержимым корректно проходит
-/// процесс кодирования и декодирования.
 #[test]
 fn test_roundtrip_binary_string() {
     let original = ZspFrame::BulkString(Some(b"world".to_vec()));
@@ -26,8 +22,6 @@ fn test_roundtrip_binary_string() {
     assert_eq!(original, decoded);
 }
 
-/// Тест проверяет кодирование и декодирование массива, содержащего
-/// разные типы фреймов.
 #[test]
 fn test_roundtrip_array() {
     let original = ZspFrame::Array(vec![
@@ -42,8 +36,6 @@ fn test_roundtrip_array() {
     assert_eq!(original, decoded);
 }
 
-/// Тест проверяет кодирование и декодирование словаря с несколькими
-/// ключами и значениями разных типов.
 #[test]
 fn test_roundtrip_dictionary() {
     let mut items = std::collections::HashMap::new();
@@ -57,8 +49,6 @@ fn test_roundtrip_dictionary() {
     assert_eq!(original, decoded);
 }
 
-/// Тест проверяет обработку пустого словаря — должен кодироваться и
-/// декодироваться корректно.
 #[test]
 fn test_roundtrip_empty_dictionary() {
     let original = ZspFrame::Map(HashMap::new());
@@ -70,8 +60,6 @@ fn test_roundtrip_empty_dictionary() {
     assert_eq!(original, decoded);
 }
 
-/// Тест проверяет поведение при неполном словаре — ожидается `Ok(None)`
-/// (недостаточно данных для разбора).
 #[test]
 fn test_roundtrip_incomplete_dictionary() {
     let mut decoder = ZspDecoder::new();
@@ -81,8 +69,6 @@ fn test_roundtrip_incomplete_dictionary() {
     assert!(matches!(result, Ok(None))); // Ожидаем Ok(None)
 }
 
-/// Тест проверяет, что структура с вложенными фреймами разных типов
-/// кодируется и декодируется без потерь.
 #[test]
 fn test_roundtrip_mixed_types() {
     let original = ZspFrame::Array(vec![
@@ -101,8 +87,6 @@ fn test_roundtrip_mixed_types() {
     assert_eq!(original, decoded);
 }
 
-/// Тест проверяет, что при передаче некорректных данных декодер
-/// возвращает ошибку.
 #[test]
 fn test_roundtrip_invalid_data() {
     let data = b"Invalid data that should fail decoding".to_vec();

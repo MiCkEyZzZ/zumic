@@ -12,10 +12,13 @@ pub const DUMP_VERSION: u8 = FormatVersion::V3 as u8;
 pub enum FormatVersion {
     /// Legacy данные без явной версии (до введения версионирования)
     Legacy = 0,
+
     /// Версия 1 - базовая реализация с версионированием
     V1 = 1,
+
     /// Версия 2 - с улучшенным сжатием и новыми типами данных
     V2 = 2,
+
     /// Версия 3 - с varint encoding для размеров (экономия 20-30%)
     V3,
 }
@@ -34,36 +37,36 @@ pub struct VersionUtils;
 
 impl FormatVersion {
     /// Возвращает текущую версию формата по умолчанию.
+    #[must_use]
     pub const fn current() -> Self {
         FormatVersion::V3
     }
 
     /// Проверяем, использует ли версия varint encoding для размеров.
+    #[must_use]
     pub const fn uses_varint(&self) -> bool {
         matches!(self, FormatVersion::V3)
     }
 
     /// Проверяет, может ли данная версия читать указанную версию.
-    pub fn can_read(
+    #[must_use]
+    pub const fn can_read(
         &self,
         target: FormatVersion,
     ) -> bool {
-        use FormatVersion::*;
-        match (self, target) {
-            (Legacy, Legacy) => true,
-            (Legacy, _) => false,
-            (V1, Legacy) => true,
-            (V1, V1) => true,
-            (V1, V2 | V3) => false,
-            (V2, Legacy) => true,
-            (V2, V1) => true,
-            (V2, V2) => true,
-            (V2, V3) => false,
-            (V3, _) => true,
+        match self {
+            FormatVersion::Legacy => matches!(target, FormatVersion::Legacy),
+            FormatVersion::V1 => matches!(target, FormatVersion::Legacy | FormatVersion::V1),
+            FormatVersion::V2 => matches!(
+                target,
+                FormatVersion::Legacy | FormatVersion::V1 | FormatVersion::V2
+            ),
+            FormatVersion::V3 => true,
         }
     }
 
     /// Проверяет, может ли данная версия писать в указанную версию.
+    #[must_use]
     pub fn can_write(
         &self,
         target: FormatVersion,
@@ -72,6 +75,7 @@ impl FormatVersion {
     }
 
     /// Возвращает список всех поддерживаемых версий.
+    #[must_use]
     pub fn supported_versions() -> Vec<FormatVersion> {
         vec![
             FormatVersion::Legacy,
@@ -82,7 +86,8 @@ impl FormatVersion {
     }
 
     /// Возвращает человекочитаемое описание версии.
-    pub fn description(&self) -> &'static str {
+    #[must_use]
+    pub const fn description(&self) -> &'static str {
         match self {
             FormatVersion::Legacy => "Legacy format (before versioning)",
             FormatVersion::V1 => "Version 1 (basic versioning)",
@@ -92,12 +97,14 @@ impl FormatVersion {
     }
 
     /// Проверяет, является ли версия устаревшей.
-    pub fn is_deprecated(&self) -> bool {
+    #[must_use]
+    pub const fn is_deprecated(&self) -> bool {
         matches!(self, FormatVersion::Legacy | FormatVersion::V1)
     }
 
     /// Возвращает рекомендуемую версию для миграции.
-    pub fn recommended_upgrade(&self) -> Option<FormatVersion> {
+    #[must_use]
+    pub const fn recommended_upgrade(&self) -> Option<FormatVersion> {
         match self {
             FormatVersion::Legacy => Some(FormatVersion::V1),
             FormatVersion::V1 => Some(FormatVersion::V2),
@@ -109,6 +116,7 @@ impl FormatVersion {
 
 impl CompatibilityInfo {
     /// Проверяет совместимость между версией читателя и версией дампа
+    #[must_use]
     pub fn check(
         reader_version: FormatVersion,
         dump_version: FormatVersion,
@@ -161,6 +169,8 @@ impl CompatibilityInfo {
 
 impl VersionUtils {
     /// Определяет версию по содержимому дампа.
+    ///
+    /// # Errors
     pub fn detect_version(data: &[u8]) -> Result<FormatVersion, ZdbVersionError> {
         if data.len() < 4 {
             return Err(ZdbVersionError::UnsupportedVersion {
@@ -193,6 +203,8 @@ impl VersionUtils {
     }
 
     /// Валидирует совместимость версий с подробной диагностикой.
+    ///
+    /// # Errors
     pub fn validate_compatibility(
         reader_version: FormatVersion,
         dump_version: FormatVersion,
@@ -212,26 +224,25 @@ impl VersionUtils {
     }
 
     /// Возвращает список изменений между версиями.
+    #[must_use]
     pub fn version_changes(
         from: FormatVersion,
         to: FormatVersion,
     ) -> Vec<String> {
         let mut changes = Vec::new();
 
-        use FormatVersion::*;
-
-        if from < V1 && to >= V1 {
+        if from < FormatVersion::V1 && to >= FormatVersion::V1 {
             changes.push("Added explicit version header".to_string());
             changes.push("Improved error handling".to_string());
         }
 
-        if from < V2 && to >= V2 {
+        if from < FormatVersion::V2 && to >= FormatVersion::V2 {
             changes.push("Enhanced compression algorithm".to_string());
             changes.push("Added new data types support".to_string());
             changes.push("Improved streaming performance".to_string());
         }
 
-        if from < V3 && to >= V3 {
+        if from < FormatVersion::V3 && to >= FormatVersion::V3 {
             changes.push("Varint encoding for all size (LEB128)".to_string());
             changes.push("20-30% space saving on typical data".to_string());
             changes.push("1 byte for sizes <128 (vs 4 bytes)".to_string());
@@ -317,6 +328,7 @@ mod tests {
         assert_eq!(FormatVersion::try_from(3).unwrap(), FormatVersion::V3);
 
         let err = FormatVersion::try_from(99).unwrap_err();
+
         assert!(matches!(
             err,
             ZdbVersionError::UnsupportedVersion { found: 99, .. }
@@ -329,7 +341,6 @@ mod tests {
         assert!(FormatVersion::V1.is_deprecated());
         assert!(!FormatVersion::V2.is_deprecated());
         assert!(!FormatVersion::V3.is_deprecated());
-
         assert_eq!(
             FormatVersion::Legacy.recommended_upgrade(),
             Some(FormatVersion::V1)
@@ -351,10 +362,8 @@ mod tests {
         assert!(FormatVersion::V3.can_read(FormatVersion::V1));
         assert!(FormatVersion::V3.can_read(FormatVersion::V2));
         assert!(FormatVersion::V3.can_read(FormatVersion::V3));
-
         assert!(!FormatVersion::V1.can_read(FormatVersion::V3));
         assert!(!FormatVersion::V2.can_read(FormatVersion::V3));
-
         assert!(FormatVersion::V1.can_write(FormatVersion::V1));
         assert!(FormatVersion::V1.can_write(FormatVersion::V2));
         assert!(!FormatVersion::V2.can_write(FormatVersion::V1));
@@ -363,6 +372,7 @@ mod tests {
     #[test]
     fn test_compatibility_info_warnings() {
         let info = CompatibilityInfo::check(FormatVersion::V2, FormatVersion::V3);
+
         assert!(!info.can_read);
         assert!(info
             .warnings
@@ -388,7 +398,6 @@ mod tests {
             FormatVersion::V3.description(),
             "Version 3 (varint encoding, 20-30% smaller)"
         );
-
         assert_eq!(format!("{}", FormatVersion::Legacy), "Legacy");
         assert_eq!(format!("{}", FormatVersion::V1), "V1");
         assert_eq!(format!("{}", FormatVersion::V2), "V2");
@@ -398,12 +407,15 @@ mod tests {
     #[test]
     fn test_version_changes() {
         let changes = VersionUtils::version_changes(FormatVersion::Legacy, FormatVersion::V1);
+
         assert!(changes.contains(&"Added explicit version header".to_string()));
 
         let changes = VersionUtils::version_changes(FormatVersion::V1, FormatVersion::V2);
+
         assert!(changes.contains(&"Enhanced compression algorithm".to_string()));
 
         let changes = VersionUtils::version_changes(FormatVersion::V2, FormatVersion::V3);
+
         assert!(changes.iter().any(|c| c.contains("Varint encoding")));
         assert!(changes.iter().any(|c| c.contains("20-30%")));
     }
@@ -412,24 +424,29 @@ mod tests {
     fn test_detect_version() {
         let data = b"ZDB\x01some data";
         let version = VersionUtils::detect_version(data).unwrap();
+
         assert_eq!(version, FormatVersion::V1);
 
         let bad_data = b"BAD\x01";
+
         assert!(VersionUtils::detect_version(bad_data).is_err());
     }
 
     #[test]
     fn test_validate_compatibility() {
         let result = VersionUtils::validate_compatibility(FormatVersion::V1, FormatVersion::V1);
+
         assert!(result.is_ok());
 
         let result = VersionUtils::validate_compatibility(FormatVersion::V1, FormatVersion::V2);
+
         assert!(result.is_err());
     }
 
     #[test]
     fn test_supported_versions() {
         let versions = FormatVersion::supported_versions();
+
         assert_eq!(versions.len(), 4);
         assert!(versions.contains(&FormatVersion::Legacy));
         assert!(versions.contains(&FormatVersion::V1));
@@ -446,6 +463,7 @@ mod tests {
             key: None,
         };
         let msg = format!("{err}");
+
         assert!(msg.contains("version") || msg.contains("Unsupported"));
         assert!(msg.contains("99"));
 
@@ -456,6 +474,7 @@ mod tests {
             key: None,
         };
         let io_err: std::io::Error = ZdbError::from(version_err).into();
+
         assert_eq!(io_err.kind(), std::io::ErrorKind::Unsupported);
     }
 }

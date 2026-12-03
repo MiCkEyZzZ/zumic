@@ -76,6 +76,7 @@ mod tests {
     fn test_layer_is_send_sync() {
         // проверка на уровне типов — если код компилируется, тест пройден
         type LayerBox = Box<dyn tracing_subscriber::layer::Layer<Registry> + Send + Sync>;
+
         assert_send_sync::<LayerBox>();
     }
 }

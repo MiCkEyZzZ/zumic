@@ -23,26 +23,36 @@ pub struct VacantEntry<'a, K, V, S = RandomState> {
 }
 
 impl<'a, K, V> OccupiedEntry<'a, K, V> {
+    /// # Panics
+    #[must_use]
     #[inline]
     pub fn key(&self) -> &K {
         &self.slot.as_ref().unwrap().key
     }
 
+    /// # Panics
+    #[must_use]
     #[inline]
     pub fn get(&self) -> &V {
         &self.slot.as_ref().unwrap().val
     }
 
+    /// # Panics
+    #[must_use]
     #[inline]
     pub fn get_mut(&mut self) -> &mut V {
         &mut self.slot.as_mut().unwrap().val
     }
 
+    /// # Panics
+    #[must_use]
     #[inline]
     pub fn into_mut(self) -> &'a mut V {
         &mut self.slot.as_mut().unwrap().val
     }
 
+    /// # Panics
+    #[must_use]
     #[inline]
     pub fn insert(
         &mut self,
@@ -51,6 +61,8 @@ impl<'a, K, V> OccupiedEntry<'a, K, V> {
         std::mem::replace(&mut self.slot.as_mut().unwrap().val, val)
     }
 
+    /// # Panics
+    #[must_use]
     #[inline]
     pub fn remove(self) -> V {
         let mut node = self.slot.take().unwrap();
@@ -76,6 +88,7 @@ where
         self.key
     }
 
+    /// # Panics
     pub fn insert(
         self,
         val: V,
@@ -190,13 +203,14 @@ mod tests {
 
         let v = d.entry("foo").or_insert(999);
 
-        assert_eq!(*v, 100) // не перезаписывает
+        assert_eq!(*v, 100); // не перезаписывает
     }
 
     #[test]
     fn test_entry_or_insert_with_called_once() {
         let mut d: Dict<&str, Vec<i32>> = Dict::new();
         let mut calls = 0u32;
+
         d.entry("k").or_insert_with(|| {
             calls += 1;
             vec![1, 2]
@@ -205,6 +219,7 @@ mod tests {
             calls += 1;
             vec![3, 4]
         });
+
         assert_eq!(calls, 1);
         assert_eq!(d.get(&"k"), Some(&vec![1, 2]));
     }
@@ -312,7 +327,7 @@ mod tests {
             panic!("expected Occupied");
         }
 
-        assert_eq!(d.get(&"k").map(|s| s.as_str()), Some("new"));
+        assert_eq!(d.get(&"k").map(String::as_str), Some("new"));
     }
 
     #[test]

@@ -11,30 +11,41 @@ use crate::{Dict, QuickList, Sds, SmartHash, Value};
 pub enum ZspFrame<'a> {
     /// ZSP: Simple String - +OK\r\n
     SimpleString(Cow<'a, str>),
+
     /// ZSP: Error - -ERR message\r\n
     FrameError(String),
+
     /// ZSP: Integer - :123\r\n
     Integer(i64),
+
     /// ZSP: Double - ,3.14\r\n
     Float(f64),
+
     /// ZSP: Boolean - #t\r\n или #f\r\n
     Bool(bool),
+
     /// ZSP: Binary String - $5\r\nhello\r\n
     /// None означает $-1\r\n
     BulkString(Option<Vec<u8>>),
+
     /// ZSP: Array - *2\r\n+item1\r\n+item2\r\n
     Array(Vec<ZspFrame<'a>>),
+
     /// ZSP: Map (Dictionary) - %2\r\n$3\r\nkey\r\n$5\r\nvalue\r\n
     Map(HashMap<Cow<'a, str>, ZspFrame<'a>>),
+
     /// ZSP: Set - ~3\r\n+member1\r\n+member2\r\n+member3\r\n
     Set(HashSet<ZspFrame<'a>>),
+
     /// ZSP: Push - >3\r\n+message\r\n+channel\r\n$7\r\npayload\r\n
     /// Используется для server-initiated messages (pub/sub)
     Push(Vec<ZspFrame<'a>>),
-    /// ZSP РАСШИРЕНИЕ: ZSet -
+
+    /// ZSP РАСШИРЕНИЕ: [`ZSet`] -
     /// ^2\r\n$7\r\nmember1\r\n,1.5\r\n$7\r\nmember2\r\n,2.5\r\n Sorted Set
     /// с парами (member, score)
     ZSet(Vec<(String, f64)>),
+
     /// ZSP: Null - _\r\n
     Null,
 }
@@ -131,6 +142,8 @@ impl std::hash::Hash for ZspFrame<'_> {
 
 /// Преобразует `Sds` в фрейм ZSP. Пытается интерпретировать
 /// как строку UTF-8.
+///
+/// # Errors
 pub fn convert_sds_to_frame<'a>(sds: Sds) -> Result<ZspFrame<'a>, String> {
     let bytes = sds.as_ref();
     match std::str::from_utf8(bytes) {
@@ -147,7 +160,9 @@ pub fn convert_sds_to_frame<'a>(sds: Sds) -> Result<ZspFrame<'a>, String> {
 }
 
 /// Преобразует `QuickList<Sds>` в фрейм ZSP Array, оборачивая
-/// каждый элемент в BinaryString.
+/// каждый элемент в [`BinaryString`].
+///
+/// # Errors
 pub fn convert_quicklist<'a>(list: QuickList<Sds>) -> Result<ZspFrame<'a>, String> {
     let mut frames = Vec::with_capacity(list.len());
     for item in list.iter() {
@@ -157,6 +172,8 @@ pub fn convert_quicklist<'a>(list: QuickList<Sds>) -> Result<ZspFrame<'a>, Strin
 }
 
 /// Преобразует `HashSet<Sds>` в RESP3 Set.
+///
+/// # Errors
 pub fn convert_hashset_to_set<'a>(set: HashSet<Sds>) -> Result<ZspFrame<'a>, String> {
     let mut frames = HashSet::with_capacity(set.len());
     for item in set {
@@ -166,7 +183,9 @@ pub fn convert_hashset_to_set<'a>(set: HashSet<Sds>) -> Result<ZspFrame<'a>, Str
 }
 
 /// Преобразует `HashSet<Sds>` в фрейм ZSP Array, пытаясь
-/// представить каждый `Sds` как InlineString или BinaryString.
+/// представить каждый `Sds` как [`InlineString`] или [`BinaryString`].
+///
+/// # Errors
 pub fn convert_hashset<'a>(set: HashSet<Sds>) -> Result<ZspFrame<'a>, String> {
     let mut frames = Vec::with_capacity(set.len());
     for item in set {
@@ -177,6 +196,8 @@ pub fn convert_hashset<'a>(set: HashSet<Sds>) -> Result<ZspFrame<'a>, String> {
 
 /// Преобразует `SmartHash` (аналог HashMap<Sds, Sds | Value>) в
 /// фрейм словаря ZSP.
+///
+/// # Errors
 #[inline]
 pub fn convert_smart_hash<'a>(mut smart: SmartHash) -> Result<ZspFrame<'a>, String> {
     let mut map = HashMap::with_capacity(smart.len());
@@ -191,6 +212,8 @@ pub fn convert_smart_hash<'a>(mut smart: SmartHash) -> Result<ZspFrame<'a>, Stri
 
 /// Преобразует ZSet, представленный как `Dict<Sds, f64>`, во
 /// фрейм ZSet (Vec<(String, f64)>).
+///
+/// # Errors
 #[inline]
 pub fn convert_zset<'a>(dict: Dict<Sds, f64>) -> Result<ZspFrame<'a>, String> {
     let mut pairs = Vec::with_capacity(dict.len());
@@ -248,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn handle_sds_utf8_and_binary() {
+    fn test_handle_sds_utf8_and_binary() {
         let utf8 = Sds::from_str("hello");
         let frame = convert_sds_to_frame(utf8).unwrap();
 
@@ -277,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_quicklist_to_array() {
+    fn test_convert_quicklist_to_array() {
         let mut ql = QuickList::new(16);
 
         ql.push_back(Sds::from_str("a"));
@@ -304,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_hashset_order_independent() {
+    fn test_convert_hashset_order_independent() {
         let mut hs = HashSet::new();
 
         hs.insert(Sds::from_str("x"));
@@ -331,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn try_from_value_various() {
+    fn test_try_from_value_various() {
         assert_eq!(
             ZspFrame::try_from(Value::Int(10)).unwrap(),
             ZspFrame::Integer(10)
@@ -340,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_zset_to_frame() {
+    fn test_convert_zset_to_frame() {
         let mut zs = Dict::new();
 
         zs.insert(Sds::from_str("foo"), 1.1);
@@ -361,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn try_from_value_str_valid_and_invalid_utf8() {
+    fn test_try_from_value_str_valid_and_invalid_utf8() {
         let valid = Sds::from_str("abc");
         let invalid = Sds::from_vec(vec![0xFF, 0xFE]);
 
@@ -384,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_empty_hashset() {
+    fn test_convert_empty_hashset() {
         let hs = HashSet::new();
         let zsp = convert_hashset(hs).unwrap();
 
@@ -392,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_empty_hashmap() {
+    fn test_convert_empty_hashmap() {
         let hm: HashMap<Sds, Sds> = HashMap::new();
         let zsp = convert_smart_hash(SmartHash::from_iter(hm)).unwrap();
 
@@ -401,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_hashmap_with_invalid_utf8_key() {
+    fn test_convert_hashmap_with_invalid_utf8_key() {
         let mut hm = HashMap::new();
 
         hm.insert(Sds::from_vec(vec![0xFF]), Sds::from_str("val"));
@@ -412,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_zset_with_invalid_utf8_key() {
+    fn test_convert_zset_with_invalid_utf8_key() {
         let mut zs = Dict::new();
         zs.insert(Sds::from_vec(vec![0xFF]), 1.0);
 
@@ -422,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn arcbytes_into_binarytring() {
+    fn test_arcbytes_into_binarytring() {
         let arc = Sds::from_str("hello");
         let frame: ZspFrame<'_> = arc.clone().into();
 

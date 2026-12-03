@@ -5,7 +5,7 @@ use crate::database::BIT_COUNT_TABLE;
 pub enum BitcountStrategy {
     /// Таблица поиска (базовый вариант, всегда доступен)
     LookupTable,
-    /// Инструкция POPCNT (x86_64 с SSE4.2)
+    /// Инструкция POPCNT (`x86_64` с SSE4.2)
     Popcnt,
     /// AVX2 SIMD (256-битные векторы)
     Avx2,
@@ -22,6 +22,7 @@ pub struct CpuFeatures {
 
 impl CpuFeatures {
     /// Определяет доступные возможности процессора во время выполнения.
+    #[must_use]
     pub fn detect() -> Self {
         #[cfg(target_arch = "x86_64")]
         {
@@ -41,7 +42,8 @@ impl CpuFeatures {
     }
 
     /// Возвращает наиболее подходящую доступную стратегию подсчёта битов.
-    pub fn best_strategy(&self) -> BitcountStrategy {
+    #[must_use]
+    pub const fn best_strategy(&self) -> BitcountStrategy {
         if self.has_avx2 {
             BitcountStrategy::Avx2
         } else if self.has_popcnt {
@@ -53,6 +55,7 @@ impl CpuFeatures {
 }
 
 /// Базовый подсчёт битов с использованием таблицы поиска.
+#[must_use]
 #[inline]
 pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
     bytes
@@ -62,6 +65,7 @@ pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
 }
 
 /// Безопасная оболочка для подсчёта битов с использованием POPCNT.
+#[must_use]
 #[inline]
 pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
@@ -80,6 +84,7 @@ pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
 }
 
 /// Безопасная обёртка для подсчёта битов с использованием AVX2.
+#[must_use]
 pub fn bitcount_avx2(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
@@ -97,6 +102,7 @@ pub fn bitcount_avx2(bytes: &[u8]) -> usize {
 }
 
 /// Автоматический выбор и выполнение оптимальной стратегии подсчёта битов.
+#[must_use]
 #[inline]
 pub fn bitcount_auto(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
@@ -117,6 +123,7 @@ pub fn bitcount_auto(bytes: &[u8]) -> usize {
 }
 
 /// Подсчёт битов с явным выбором стратегии.
+#[must_use]
 pub fn bitcount_with_strategy(
     bytes: &[u8],
     strategy: BitcountStrategy,
@@ -128,7 +135,7 @@ pub fn bitcount_with_strategy(
     }
 }
 
-/// Подсчёт битов с использованием инструкции POPCNT (x86_64).
+/// Подсчёт битов с использованием инструкции POPCNT (`x86_64`).
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "popcnt")]
 unsafe fn bitcount_popcnt_impl(bytes: &[u8]) -> usize {
@@ -181,25 +188,21 @@ unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
             _mm256_srli_epi16, _mm_extract_epi64,
         };
 
-        let vec = unsafe { _mm256_loadu_si256(ptr as *const __m256i) };
-
+        let vec = unsafe { _mm256_loadu_si256(ptr.cast::<__m256i>()) };
         // Разделяем на младшие и старшие половинки байта
         let lo = _mm256_and_si256(vec, low_mask);
         let hi = _mm256_and_si256(_mm256_srli_epi16(vec, 4), low_mask);
-
         // Получаем количество единиц для каждой половинки через lookup
         let popcnt_lo = _mm256_shuffle_epi8(lookup, lo);
         let popcnt_hi = _mm256_shuffle_epi8(lookup, hi);
-
         // Складываем результаты
         let sum = _mm256_add_epi8(popcnt_lo, popcnt_hi);
-
         // Горизонтальная сумма с использованием SAD (сумма абсолютных разностей)
         let sad = _mm256_sad_epu8(sum, _mm256_setzero_si256());
-
         // Извлекаем и аккумулируем количество единиц
         let lower = _mm256_extracti128_si256(sad, 0);
         let upper = _mm256_extracti128_si256(sad, 1);
+
         count += _mm_extract_epi64(lower, 0) as usize;
         count += _mm_extract_epi64(lower, 1) as usize;
         count += _mm_extract_epi64(upper, 0) as usize;
@@ -236,6 +239,7 @@ mod tests {
     #[test]
     fn test_cpu_features() {
         let features = CpuFeatures::detect();
+
         println!("CPU Features: {features:?}");
         println!("Best strategy: {:?}", features.best_strategy());
 

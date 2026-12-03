@@ -6,7 +6,8 @@ use crate::{
     Value,
 };
 
-/// Сериализует ответ команды в формат ZspFrame.
+/// Сериализует ответ команды в формат [`ZspFrame`].
+#[must_use]
 pub fn serialize_response<'a>(response: Response) -> ZspFrame<'a> {
     match response {
         Response::Ok => ZspFrame::SimpleString("OK".into()),
@@ -66,7 +67,7 @@ fn serialize_pubsub_message<'a>(
     ZspFrame::Array(components)
 }
 
-/// Преобразует тип Value в ZspFrame.
+/// Преобразует тип Value в [`ZspFrame`].
 fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
     match value {
         Value::Str(s) => ZspFrame::BulkString(Some(s.to_vec())),

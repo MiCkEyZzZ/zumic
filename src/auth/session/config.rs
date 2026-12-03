@@ -25,6 +25,7 @@ impl SessionConfig {
 }
 
 impl SessionConfigBuilder {
+    #[must_use]
     pub fn ttl(
         mut self,
         ttl: Duration,
@@ -33,6 +34,7 @@ impl SessionConfigBuilder {
         self
     }
 
+    #[must_use]
     pub fn max_sessions_per_user(
         mut self,
         max: usize,
@@ -41,11 +43,13 @@ impl SessionConfigBuilder {
         self
     }
 
+    #[must_use]
     pub fn unlimited_sessions(mut self) -> Self {
         self.max_session_per_user = Some(None);
         self
     }
 
+    #[must_use]
     pub fn validate_ip(
         mut self,
         validate: bool,
@@ -54,6 +58,7 @@ impl SessionConfigBuilder {
         self
     }
 
+    #[must_use]
     pub fn validate_user_agent(
         mut self,
         validate: bool,
@@ -62,6 +67,7 @@ impl SessionConfigBuilder {
         self
     }
 
+    #[must_use]
     pub fn cleanup_interval(
         mut self,
         interval: Duration,
@@ -70,6 +76,7 @@ impl SessionConfigBuilder {
         self
     }
 
+    #[must_use]
     pub fn build(self) -> SessionConfig {
         let default = SessionConfig::default();
         SessionConfig {
@@ -109,6 +116,7 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = SessionConfig::default();
+
         assert_eq!(config.ttl, Duration::from_secs(3600));
         assert_eq!(config.max_sessions_per_user, Some(5));
         assert!(config.validate_ip);

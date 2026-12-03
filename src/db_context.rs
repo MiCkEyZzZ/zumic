@@ -1,3 +1,9 @@
+//! A small convenience wrapper around a storage engine.
+//!
+//! `DbContext` owns a [`StorageEngine`] and exposes a narrow set of commands
+//! through a simple API. It is useful for tests and embedders that want to work
+//! with an isolated in-memory database without going through the network layer.
+
 use crate::{InMemoryStore, Sds, StorageEngine, StoreResult, Value};
 
 pub struct DbContext {
@@ -6,12 +12,15 @@ pub struct DbContext {
 
 impl DbContext {
     /// Создаёт новый контекст на основе движка памяти.
+    #[must_use]
     pub fn new_inmemory() -> Self {
         Self {
             engine: StorageEngine::Memory(InMemoryStore::new()),
         }
     }
     /// Делегирует `SET key value`.
+    ///
+    /// # Errors
     pub fn set(
         &mut self,
         key: Sds,
@@ -20,6 +29,8 @@ impl DbContext {
         self.engine.set(&key, value)
     }
     /// Делегируем `GET key`.
+    ///
+    /// # Errors
     pub fn get(
         &self,
         key: Sds,
@@ -27,6 +38,8 @@ impl DbContext {
         self.engine.get(&key)
     }
     /// Делегируем `DEL key`.
+    ///
+    /// # Errors
     pub fn del(
         &mut self,
         key: Sds,
@@ -34,6 +47,8 @@ impl DbContext {
         self.engine.del(&key)
     }
     /// Добавляет элементы в множество `SADD`
+    ///
+    /// # Errors
     pub fn sadd(
         &mut self,
         key: &Sds,
@@ -42,6 +57,8 @@ impl DbContext {
         self.engine.sadd(key, members)
     }
     /// Удаляет элементы из множества `SREM`
+    ///
+    /// # Errors
     pub fn srem(
         &mut self,
         key: &Sds,
@@ -50,6 +67,8 @@ impl DbContext {
         self.engine.srem(key, members)
     }
     /// Проверяет, есть ли элемент в множестве `SISMEMBER`
+    ///
+    /// # Errors
     pub fn sismember(
         &self,
         key: &Sds,
@@ -58,6 +77,8 @@ impl DbContext {
         self.engine.sismember(key, member)
     }
     /// Возвращает все элементы множества `SMEMBERS`
+    ///
+    /// # Errors
     pub fn smembers(
         &self,
         key: &Sds,
@@ -65,6 +86,8 @@ impl DbContext {
         self.engine.smembers(key)
     }
     /// Возвращает количество элементов во множестве `SCARD`
+    ///
+    /// # Errors
     pub fn scard(
         &self,
         key: &Sds,
@@ -72,6 +95,8 @@ impl DbContext {
         self.engine.scard(key)
     }
     /// Возвращает случайный элемент из множества `SRANDMEMBER`
+    ///
+    /// # Errors
     pub fn srandmember(
         &mut self,
         key: &Sds,
@@ -80,6 +105,8 @@ impl DbContext {
         self.engine.srandmember(key, count)
     }
     /// Удаляет и возвращает случайный элемент из множества `SPOP`
+    ///
+    /// # Errors
     pub fn spop(
         &mut self,
         key: &Sds,

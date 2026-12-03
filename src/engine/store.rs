@@ -1,5 +1,3 @@
-use std::io::{self};
-
 use super::{InMemoryStore, InPersistentStore};
 use crate::{
     config::settings::{StorageConfig, StorageType},
@@ -21,15 +19,18 @@ pub struct GeoCoord {
 pub enum StorageEngine {
     /// Хранилище в памяти
     Memory(InMemoryStore),
+
     /// Кластерное хранилище (распределённое)
     Cluster(InClusterStore),
+
     /// Персистентное хранилище на диске
     Persistent(InPersistentStore),
 }
 
 impl StorageEngine {
     /// Устанавливает значение по ключу в выбранном движке хранения.
-    /// Если значение уже существует, оно будет перезаписано.
+    ///
+    /// # Errors
     pub fn set(
         &self,
         key: &Sds,
@@ -43,7 +44,8 @@ impl StorageEngine {
     }
 
     /// Получает значение по ключу.
-    /// Если ключ отсутствует, возвращает `None`.
+    ///
+    /// # Errors
     pub fn get(
         &self,
         key: &Sds,
@@ -57,8 +59,7 @@ impl StorageEngine {
 
     /// Удаляет ключ из хранилища.
     ///
-    /// Возвращает `true`, если ключ был удалён, `false` если ключ не
-    /// существовал.
+    /// # Errors
     pub fn del(
         &self,
         key: &Sds,
@@ -70,6 +71,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn incr(
         &self,
         key: &Sds,
@@ -81,6 +83,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn incrby(
         &self,
         key: &Sds,
@@ -93,6 +96,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn decr(
         &self,
         key: &Sds,
@@ -104,6 +108,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn decrby(
         &self,
         key: &Sds,
@@ -117,6 +122,8 @@ impl StorageEngine {
     }
 
     /// Устанавливает несколько пар ключ-значение за одну операцию.
+    ///
+    /// # Errors
     pub fn mset(
         &self,
         entries: Vec<(&Sds, Value)>,
@@ -129,7 +136,8 @@ impl StorageEngine {
     }
 
     /// Получает значения для списка ключей.
-    /// Для отсутствующих ключей возвращает `None`.
+    ///
+    /// # Errors
     pub fn mget(
         &self,
         keys: &[&Sds],
@@ -143,7 +151,7 @@ impl StorageEngine {
 
     /// Переименовывает ключ `from` в `to`.
     ///
-    /// Возвращает ошибку, если ключ `from` не существует.
+    /// # Errors
     pub fn rename(
         &self,
         from: &Sds,
@@ -159,8 +167,7 @@ impl StorageEngine {
     /// Переименовывает ключ `from` в `to` только если ключ `to` ещё не
     /// существует.
     ///
-    /// Возвращает `true` если переименование прошло успешно,
-    /// `false` если ключ `to` уже существует.
+    /// # Errors
     pub fn renamenx(
         &self,
         from: &Sds,
@@ -174,6 +181,8 @@ impl StorageEngine {
     }
 
     /// Очищает всю базу данных, удаляя все ключи.
+    ///
+    /// # Errors
     pub fn flushdb(&self) -> StoreResult<()> {
         match self {
             StorageEngine::Memory(store) => store.flushdb(),
@@ -183,11 +192,10 @@ impl StorageEngine {
     }
 
     /// Инициализирует движок хранения на основе конфигурации.
-    ///
-    /// Возвращает ошибку ввода-вывода в случае неудачи.
-    pub fn initialize(config: &StorageConfig) -> io::Result<Self> {
+    #[must_use]
+    pub fn initialize(config: &StorageConfig) -> Self {
         match &config.storage_type {
-            StorageType::Memory => Ok(Self::Memory(InMemoryStore::new())),
+            StorageType::Memory => Self::Memory(InMemoryStore::new()),
             StorageType::Cluster => todo!("Cluster store initialization"),
             StorageType::Persistent => todo!("Persistent store initialization"),
         }
@@ -215,8 +223,7 @@ impl StorageEngine {
     /// Добавляет точку `(lon, lat)` с именем `member` в гео-набор под ключом
     /// `key`.
     ///
-    /// Возвращает `Ok(true)`, если `member` был добавлен впервые,
-    /// и `Ok(false)`, если он уже присутствовал.
+    /// # Errors
     pub fn geo_add(
         &self,
         key: &Sds,
@@ -234,7 +241,7 @@ impl StorageEngine {
     /// Возвращает расстояние между `member1` и `member2` в единицах `unit`:
     /// `"m"` (метры), `"km"`, `"mi"`, `"ft"`.
     ///
-    /// Если один из членов отсутствует — возвращает `Ok(None)`.
+    /// # Errors
     pub fn geo_dist(
         &self,
         key: &Sds,
@@ -251,6 +258,8 @@ impl StorageEngine {
 
     /// Возвращает координаты `(lon, lat)` для данного `member`,
     /// или `Ok(None)`, если его нет.
+    ///
+    /// # Errors
     pub fn geo_pos(
         &self,
         key: &Sds,
@@ -265,9 +274,7 @@ impl StorageEngine {
 
     /// Ищет всех членов в радиусе `radius` от точки `(lon, lat)`.
     ///
-    /// `unit` может быть `"m"`, `"km"`, `"mi"`, `"ft"`.
-    ///
-    /// Возвращает массив кортежей `(member, distance, GeoPoint)`.
+    /// # Errors
     pub fn geo_radius_by_member(
         &self,
         key: &Sds,
@@ -287,7 +294,7 @@ impl StorageEngine {
     /// То же, что `geo_radius`, но центр задаётся координатами уже
     /// существующего `member`.
     ///
-    /// Если `member` не найден — возвращает пустой вектор.
+    /// # Errors
     pub fn geo_radius(
         &self,
         key: &Sds,
@@ -303,6 +310,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn sadd(
         &self,
         key: &Sds,
@@ -315,6 +323,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn smembers(
         &self,
         key: &Sds,
@@ -326,6 +335,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn scard(
         &self,
         key: &Sds,
@@ -337,6 +347,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn sismember(
         &self,
         key: &Sds,
@@ -349,6 +360,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn srem(
         &self,
         key: &Sds,
@@ -361,6 +373,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn srandmember(
         &self,
         key: &Sds,
@@ -373,6 +386,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn spop(
         &self,
         key: &Sds,
@@ -385,6 +399,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn dbsize(&self) -> StoreResult<usize> {
         match self {
             StorageEngine::Memory(store) => store.dbsize(),
@@ -393,6 +408,7 @@ impl StorageEngine {
         }
     }
 
+    /// # Errors
     pub fn save(&self) -> StoreResult<()> {
         match self {
             StorageEngine::Memory(store) => store.save(),
@@ -419,8 +435,11 @@ mod tests {
         let engine = StorageEngine::Memory(InMemoryStore::new());
         let k = key("kin");
         let v = Value::Str(Sds::from_str("dzadza"));
+
         engine.set(&k, v.clone()).unwrap();
+
         let got = engine.get(&k).unwrap();
+
         assert_eq!(got, Some(v));
     }
 
@@ -429,6 +448,7 @@ mod tests {
         let engine = StorageEngine::Memory(InMemoryStore::new());
         let k = key("not_found");
         let got = engine.get(&k).unwrap();
+
         assert_eq!(got, None);
     }
 
@@ -437,10 +457,13 @@ mod tests {
         let engine = StorageEngine::Memory(InMemoryStore::new());
         let k = key("hello");
         let v = Value::Str(Sds::from_str("world"));
+
         engine.set(&k, v).unwrap();
         engine.del(&k).unwrap();
+
         let got = engine.get(&k).unwrap();
-        assert_eq!(got, None)
+
+        assert_eq!(got, None);
     }
 
     #[test]
@@ -449,6 +472,7 @@ mod tests {
         let k = key("ghost");
         // Удаление не должно вызывать паники или ошибки.
         let result = engine.del(&k);
+
         assert!(result.is_ok());
     }
 
@@ -462,7 +486,9 @@ mod tests {
         let v2 = Value::Str(Sds::from_str("dza2"));
         // Собирать Vec<(&Sds, значение)>
         let entries = vec![(&k1, v1.clone()), (&k2, v2.clone())];
+
         engine.mset(entries).unwrap();
+
         // Проверяю, что должно было быть сделано
         assert_eq!(engine.get(&k1).unwrap(), Some(v1));
         assert_eq!(engine.get(&k2).unwrap(), Some(v2));
@@ -475,9 +501,12 @@ mod tests {
         let k2 = key("kin2");
         let v1 = Value::Str(Sds::from_str("dza1"));
         let v2 = Value::Str(Sds::from_str("dza2"));
+
         engine.set(&k1, v1.clone()).unwrap();
         engine.set(&k2, v2.clone()).unwrap();
+
         let got = engine.mget(&[&k1, &k2]).unwrap();
+
         assert_eq!(got, vec![Some(v1), Some(v2)]);
     }
 
@@ -487,9 +516,12 @@ mod tests {
         let k1 = key("old_key");
         let k2 = key("new_key");
         let v = Value::Str(Sds::from_str("value"));
+
         engine.set(&k1, v.clone()).unwrap();
         engine.rename(&k1, &k2).unwrap();
+
         let got = engine.get(&k2).unwrap();
+
         assert_eq!(got, Some(v));
     }
 
@@ -500,6 +532,7 @@ mod tests {
         let k2 = key("new_key");
         // При попытке переименовать несуществующий ключ должна быть возвращена ошибка.
         let result = engine.rename(&k1, &k2);
+
         assert!(result.is_err());
     }
 
@@ -509,21 +542,29 @@ mod tests {
         let k1 = key("old_key");
         let k2 = key("new_key");
         let v = Value::Str(Sds::from_str("value"));
+
         engine.set(&k1, v.clone()).unwrap();
+
         let result = engine.renamenx(&k1, &k2).unwrap();
+
         assert!(result);
+
         // Убедитесь, что старый ключ удален, а новый присутствует.
         let got = engine.get(&k2).unwrap();
+
         assert_eq!(got, Some(v));
+
         // // Повторная попытка переименования должна завершиться неудачей, поскольку
         // новый ключ уже существует.
         let result = engine.renamenx(&k1, &k2).unwrap();
+
         assert!(!result);
     }
 
     #[test]
     fn test_engine_flushdb() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
+
         engine
             .set(&key("a"), Value::Str(Sds::from_str("x")))
             .unwrap();
@@ -531,8 +572,10 @@ mod tests {
             .set(&key("b"), Value::Str(Sds::from_str("y")))
             .unwrap();
         engine.flushdb().unwrap();
+
         let a = engine.get(&key("a")).unwrap();
         let b = engine.get(&key("b")).unwrap();
+
         assert_eq!(a, None);
         assert_eq!(b, None);
     }
@@ -543,13 +586,15 @@ mod tests {
             storage_type: StorageType::Memory,
         };
         let engine = StorageEngine::initialize(&config);
-        assert!(engine.is_ok());
+
+        assert!(matches!(engine, StorageEngine::Memory(_)));
     }
 
     #[test]
     fn test_engine_get_store() {
         let engine = StorageEngine::Memory(InMemoryStore::new());
         let store = engine.get_store();
+
         assert!(store.mget(&[]).is_ok());
     }
 
@@ -557,8 +602,11 @@ mod tests {
     fn test_engine_get_store_mut() {
         let mut engine = StorageEngine::Memory(InMemoryStore::new());
         let store_mut = engine.get_store_mut();
+
         assert!(store_mut.set(&key("x"), Value::Int(42)).is_ok());
+
         let got = store_mut.get(&key("x")).unwrap();
+
         assert_eq!(got, Some(Value::Int(42)));
     }
 
@@ -567,11 +615,13 @@ mod tests {
         let engine = StorageEngine::Memory(InMemoryStore::new());
         let paris_key = key("cities");
         let paris = key("paris");
-
         // Добавляем координаты.
         let added = engine.geo_add(&paris_key, 2.3522, 48.8566, &paris).unwrap();
+
         assert!(added, "Первое добавление должно вернуть true");
+
         let added_again = engine.geo_add(&paris_key, 2.3522, 48.8566, &paris).unwrap();
+
         assert!(
             !added_again,
             "Повторное добавление того же члена должно вернуть false"
@@ -579,6 +629,7 @@ mod tests {
 
         // Позиция
         let pos = engine.geo_pos(&paris_key, &paris).unwrap().unwrap();
+
         assert!((pos.lon - 2.3522).abs() < 1e-6);
         assert!((pos.lat - 48.8566).abs() < 1e-6);
     }
@@ -595,10 +646,12 @@ mod tests {
 
         // Расстояние в километрах
         let d_km = engine.geo_dist(&cities_key, &a, &b, "km").unwrap().unwrap();
+
         assert!((d_km - 878.0).abs() < 10.0);
 
         // Расстояние в метрах
         let d_m = engine.geo_dist(&cities_key, &a, &b, "m").unwrap().unwrap();
+
         assert!((d_m - 878_000.0).abs() < 20_000.0);
     }
 

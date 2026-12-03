@@ -1,23 +1,18 @@
-//! Генераторы для property-based тестирования всех типов Value
-//!
-//! Каждый генератор создаёт стратегии для генерации случайных, но валидных
-//! данных определённого типа с акцентом на edge cases.
-
 use std::{cmp, ops::RangeInclusive};
 
 use ordered_float::OrderedFloat;
 use proptest::{prelude::*, string::string_regex};
 use zumic::{Bitmap, Dict, Hll, Sds, SkipList, SmartHash, StreamEntry, StreamId, Value};
 
-/// Размеры для тестирования - от очень маленьких до больших
+// Размеры для тестирования - от очень маленьких до больших
 const SMALL_SIZE: RangeInclusive<usize> = 0..=10;
 const MEDIUM_SIZE: RangeInclusive<usize> = 10..=100;
 const LARGE_SIZE: RangeInclusive<usize> = 100..=1000;
 
-/// MIN_COMPRESSION_SIZE из compression.rs
+// MIN_COMPRESSION_SIZE из compression.rs
 pub const MIN_COMPRESSION_SIZE: usize = 64;
 
-/// Генерация для Sds строк.
+// Генерация для Sds строк.
 pub fn sds_strategy() -> impl Strategy<Value = Sds> {
     // Формируем динамический regex безопасно (saturating_sub чтобы не уйти в
     // underflow)
@@ -48,7 +43,7 @@ pub fn sds_strategy() -> impl Strategy<Value = Sds> {
     ]
 }
 
-/// Генератор для базовых типов Value.
+// Генератор для базовых типов Value.
 pub fn basic_value_strategy() -> impl Strategy<Value = Value> {
     prop_oneof![
         // Null
@@ -83,18 +78,18 @@ pub fn basic_value_strategy() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Генератор для массивов (Array)
+// Генератор для массивов (Array)
 #[allow(dead_code)]
 pub fn array_strategy() -> impl Strategy<Value = Value> {
     prop::collection::vec(basic_value_strategy(), SMALL_SIZE).prop_map(Value::Array)
 }
 
-/// Генератор для множеств (Set)
+// Генератор для множеств (Set)
 pub fn set_strategy() -> impl Strategy<Value = Value> {
     prop::collection::hash_set(sds_strategy(), SMALL_SIZE).prop_map(Value::Set)
 }
 
-/// Генератор для хеш-таблиц (Hash)
+// Генератор для хеш-таблиц (Hash)
 #[allow(dead_code)]
 pub fn hash_strategy() -> impl Strategy<Value = Value> {
     // Предполагаем что у вас есть SmartHash::new() и метод insert
@@ -108,7 +103,7 @@ pub fn hash_strategy() -> impl Strategy<Value = Value> {
     })
 }
 
-/// Генератор для ZSet - особое внимание к edge cases со scores
+// Генератор для ZSet - особое внимание к edge cases со scores
 #[allow(dead_code)]
 pub fn zset_strategy() -> impl Strategy<Value = Value> {
     // Генерируем пары (score, key) с особыми случаями
@@ -135,7 +130,7 @@ pub fn zset_strategy() -> impl Strategy<Value = Value> {
     })
 }
 
-/// Генератор для HyperLogLog — использует публичный API Hll::new() и .add().
+// Генератор для HyperLogLog — использует публичный API Hll::new() и .add().
 #[allow(dead_code)]
 pub fn hll_strategy() -> impl Strategy<Value = Value> {
     use proptest::{collection::vec, prelude::any};
@@ -163,7 +158,7 @@ pub fn hll_strategy() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Генератор для Bitmap с различными размерами
+// Генератор для Bitmap с различными размерами
 #[allow(dead_code)]
 pub fn bitmap_strategy() -> impl Strategy<Value = Value> {
     prop_oneof![
@@ -187,7 +182,7 @@ pub fn bitmap_strategy() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Генератор для SStream (самый сложный тип)
+// Генератор для SStream (самый сложный тип)
 #[allow(dead_code)]
 pub fn sstream_strategy() -> impl Strategy<Value = Value> {
     // Генератор для ID записи в потоке
@@ -208,7 +203,7 @@ pub fn sstream_strategy() -> impl Strategy<Value = Value> {
     prop::collection::vec(stream_entry_strategy, SMALL_SIZE).prop_map(Value::SStream)
 }
 
-/// Главный генератор - объединяет все типы Value
+// Главный генератор - объединяет все типы Value
 pub fn any_value_strategy() -> impl Strategy<Value = Value> {
     // Рекурсивный генератор с ограничением глубины
     let leaf = prop_oneof![
@@ -236,7 +231,7 @@ pub fn any_value_strategy() -> impl Strategy<Value = Value> {
     )
 }
 
-/// Специальный генератор для значений около границы сжатия
+// Специальный генератор для значений около границы сжатия
 pub fn compression_boundary_strategy() -> impl Strategy<Value = Value> {
     // защищаемся от underflow
     let n_minus = MIN_COMPRESSION_SIZE.saturating_sub(1);
@@ -263,7 +258,7 @@ pub fn compression_boundary_strategy() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Генератор для больших коллекций
+// Генератор для больших коллекций
 pub fn large_collection_strategy() -> impl Strategy<Value = Value> {
     let min = *LARGE_SIZE.start();
     let max = *LARGE_SIZE.end();
@@ -275,7 +270,7 @@ pub fn large_collection_strategy() -> impl Strategy<Value = Value> {
     ]
 }
 
-/// Специальный генератор для числовых edge cases
+// Специальный генератор для числовых edge cases
 pub fn numeric_edge_case_strategy() -> impl Strategy<Value = Value> {
     prop_oneof![
         // Целые числа - граничные случаи

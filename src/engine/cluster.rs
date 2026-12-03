@@ -16,12 +16,16 @@ use crate::{
 pub struct InClusterStore {
     /// Список всех shard'ов (каждый реализует `Storage`).
     shards: Vec<Arc<dyn Storage>>,
+
     /// Менеджер распределения ключей по shard'ам.
     slot_manager: Arc<SlotManager>,
+
     /// Хэндл фонового треда-ребалансера.
     rebalancer_handle: Option<thread::JoinHandle<()>>,
+
     /// Флаг остановки фонового ребалансера.
     shutdown_flag: Arc<Mutex<bool>>,
+
     /// Примитивные метрики операций по кластеру.
     operation_metrics: Arc<RwLock<OperationMetrics>>,
 }
@@ -33,19 +37,25 @@ pub struct InClusterStore {
 pub struct OperationMetrics {
     /// Общее количество операций (set/get/del/...).
     pub total_operations: u64,
+
     /// Количество операций, затронувших более одного shard'а.
     pub cross_shard_operations: u64,
+
     /// Количество миграций слотов.
     pub migration_operations: u64,
+
     /// Количество неудачных операций (ошибки маршрутизации и т.п.).
     pub failed_operations: u64,
+
     /// Среднее время ответа (мс). Пока вычисляется упрощённо.
     pub average_response_time_ms: f64,
+
     /// Время последнего сброса метрик.
     pub last_reset: Instant,
 }
 
 impl InClusterStore {
+    #[must_use]
     pub fn new(shards: Vec<Arc<dyn Storage>>) -> Self {
         let shard_count = shards.len();
         let slot_manager = Arc::new(SlotManager::new(shard_count));
@@ -65,6 +75,7 @@ impl InClusterStore {
         }
     }
 
+    #[must_use]
     pub fn new_with_slot_manager(
         shards: Vec<Arc<dyn Storage>>,
         slot_manager: Arc<SlotManager>,
@@ -129,16 +140,16 @@ impl InClusterStore {
         &self,
         shard_id: ShardId,
     ) -> Result<Arc<dyn Storage>, StoreError> {
-        match self.shards.get(shard_id).cloned() {
-            Some(s) => Ok(s),
-            None => {
-                self.record_failed_operation();
-                Err(StoreError::WrongShard)
-            }
+        if let Some(shard) = self.shards.get(shard_id).cloned() {
+            Ok(shard)
+        } else {
+            self.record_failed_operation();
+
+            Err(StoreError::WrongShard)
         }
     }
 
-    fn sds_to_str<'a>(s: &'a Sds) -> std::borrow::Cow<'a, str> {
+    fn sds_to_str(s: &Sds) -> std::borrow::Cow<'_, str> {
         std::string::String::from_utf8_lossy(s.as_bytes())
     }
 
@@ -162,6 +173,7 @@ impl InClusterStore {
         m.failed_operations += 1;
     }
 
+    #[must_use]
     pub fn get_slot_manager(&self) -> &Arc<SlotManager> {
         &self.slot_manager
     }
@@ -270,7 +282,7 @@ impl Storage for InClusterStore {
 
         let groups_count = groups.len();
 
-        for (shard_id, vec) in groups.into_iter() {
+        for (shard_id, vec) in groups {
             let shard = self.shard_by_id(shard_id)?;
             shard.mset(vec)?;
         }
@@ -306,10 +318,11 @@ impl Storage for InClusterStore {
 
         let mut results: Vec<Option<Value>> = vec![None; keys.len()];
 
-        for (shard_id, list) in groups.iter() {
+        for (shard_id, list) in &groups {
             let shard = self.shard_by_id(*shard_id)?;
             let shard_keys: Vec<&Sds> = list.iter().map(|(_, k)| *k).collect();
             let shard_results = shard.mget(&shard_keys)?;
+
             for ((idx, _), res) in list.iter().zip(shard_results) {
                 results[*idx] = res;
             }
@@ -388,9 +401,11 @@ impl Storage for InClusterStore {
         member: &Sds,
     ) -> StoreResult<bool> {
         self.record_operation(key);
+
         let key_str = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(key_str.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.geo_add(key, lon, lat, member)
     }
 
@@ -402,9 +417,11 @@ impl Storage for InClusterStore {
         unit: &str,
     ) -> StoreResult<Option<f64>> {
         self.record_operation(key);
+
         let key_str = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(key_str.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.geo_dist(key, member1, member2, unit)
     }
 
@@ -414,9 +431,11 @@ impl Storage for InClusterStore {
         member: &Sds,
     ) -> StoreResult<Option<GeoPoint>> {
         self.record_operation(key);
+
         let key_str = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(key_str.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.geo_pos(key, member)
     }
 
@@ -429,9 +448,11 @@ impl Storage for InClusterStore {
         unit: &str,
     ) -> StoreResult<Vec<(String, f64, GeoPoint)>> {
         self.record_operation(key);
+
         let key_str = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(key_str.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.geo_radius(key, lon, lat, radius, unit)
     }
 
@@ -443,9 +464,11 @@ impl Storage for InClusterStore {
         unit: &str,
     ) -> StoreResult<Vec<(String, f64, GeoPoint)>> {
         self.record_operation(key);
+
         let key_str = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(key_str.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.geo_radius_by_member(key, member, radius, unit)
     }
 
@@ -455,9 +478,11 @@ impl Storage for InClusterStore {
         members: &[Sds],
     ) -> StoreResult<usize> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.sadd(key, members)
     }
 
@@ -466,9 +491,11 @@ impl Storage for InClusterStore {
         key: &Sds,
     ) -> StoreResult<Vec<Sds>> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.smembers(key)
     }
 
@@ -477,9 +504,11 @@ impl Storage for InClusterStore {
         key: &Sds,
     ) -> StoreResult<usize> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.scard(key)
     }
 
@@ -489,9 +518,11 @@ impl Storage for InClusterStore {
         member: &Sds,
     ) -> StoreResult<bool> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.sismember(key, member)
     }
 
@@ -501,9 +532,11 @@ impl Storage for InClusterStore {
         members: &[Sds],
     ) -> StoreResult<usize> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.srem(key, members)
     }
 
@@ -513,9 +546,11 @@ impl Storage for InClusterStore {
         count: isize,
     ) -> StoreResult<Vec<Sds>> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.srandmember(key, count)
     }
 
@@ -525,14 +560,17 @@ impl Storage for InClusterStore {
         count: isize,
     ) -> StoreResult<Vec<Sds>> {
         self.record_operation(key);
+
         let ks = Self::sds_to_str(key);
         let shard_id = self.slot_manager.get_key_shard(ks.as_ref());
         let shard = self.shard_by_id(shard_id)?;
+
         shard.spop(key, count)
     }
 
     fn dbsize(&self) -> StoreResult<usize> {
         let mut total: usize = 0;
+
         for shard in &self.shards {
             match shard.dbsize() {
                 Ok(n) => total = total.saturating_add(n),
@@ -542,19 +580,20 @@ impl Storage for InClusterStore {
                 }
             }
         }
+
         Ok(total)
     }
 
     fn save(&self) -> StoreResult<()> {
         let mut any_saved = false;
+
         for shard in &self.shards {
             match shard.save() {
-                Ok(_) => {
+                Ok(()) => {
                     any_saved = true;
                 }
                 Err(StoreError::UnsupportedOperation(_)) => {
                     // shard не поддерживает persist — просто пропускаем
-                    continue;
                 }
                 Err(e) => {
                     self.record_failed_operation();
@@ -622,13 +661,12 @@ mod tests {
     #[test]
     fn test_set_get_del() {
         let cluster = make_cluster(2);
-
         let key = Sds::from_str("foo");
         let val = Value::Str(Sds::from_str("bar"));
 
         cluster.set(&key, val.clone()).unwrap();
-        assert_eq!(cluster.get(&key).unwrap(), Some(val.clone()));
 
+        assert_eq!(cluster.get(&key).unwrap(), Some(val.clone()));
         assert!(cluster.del(&key).unwrap());
         assert_eq!(cluster.get(&key).unwrap(), None);
     }
@@ -636,7 +674,6 @@ mod tests {
     #[test]
     fn test_mset_mget_cross_shard() {
         let cluster = make_cluster(4);
-
         let k1 = Sds::from_str("key1");
         let k2 = Sds::from_str("key2");
         let v1 = Value::Str(Sds::from_str("v1"));
@@ -645,25 +682,26 @@ mod tests {
         cluster
             .mset(vec![(&k1, v1.clone()), (&k2, v2.clone())])
             .unwrap();
+
         let res = cluster.mget(&[&k1, &k2]).unwrap();
 
         assert_eq!(res, vec![Some(v1), Some(v2)]);
 
         // Проверяем, что cross_shard учёлся
         let metrics = cluster.operation_metrics.read().unwrap().clone();
+
         assert!(metrics.cross_shard_operations >= 1);
     }
 
     #[test]
     fn test_rename_and_renamenx() {
         let cluster = make_cluster(1);
-
         let k1 = Sds::from_str("a");
         let k2 = Sds::from_str("b");
 
         cluster.set(&k1, Value::Str(Sds::from_str("v"))).unwrap();
-
         cluster.rename(&k1, &k2).unwrap();
+
         assert_eq!(
             cluster.get(&k2).unwrap(),
             Some(Value::Str(Sds::from_str("v")))
@@ -671,8 +709,11 @@ mod tests {
         assert_eq!(cluster.get(&k1).unwrap(), None);
 
         let k3 = Sds::from_str("c");
+
         cluster.set(&k3, Value::Str(Sds::from_str("c"))).unwrap();
+
         let res = cluster.renamenx(&k2, &k3);
+
         assert!(res.is_err() || !res.unwrap());
     }
 
@@ -684,12 +725,14 @@ mod tests {
         cluster
             .set(&key, Value::Str(Sds::from_str("data")))
             .unwrap();
+
         assert_eq!(
             cluster.get(&key).unwrap(),
             Some(Value::Str(Sds::from_str("data")))
         );
 
         cluster.flushdb().unwrap();
+
         assert_eq!(cluster.get(&key).unwrap(), None);
     }
 
@@ -700,17 +743,21 @@ mod tests {
         let member = Sds::from_str("rome");
 
         assert!(cluster.geo_add(&key, 12.5, 41.9, &member).unwrap());
+
         let pos = cluster.geo_pos(&key, &member).unwrap().unwrap();
+
         assert!((pos.lon - 12.5).abs() < 1e-6);
         assert!((pos.lat - 41.9).abs() < 1e-6);
 
         let member2 = Sds::from_str("milan");
+
         cluster.geo_add(&key, 9.19, 45.46, &member2).unwrap();
 
         let dist = cluster
             .geo_dist(&key, &member, &member2, "km")
             .unwrap()
             .unwrap();
+
         assert!(dist > 400.0); // реальное расстояние ~ 480км
     }
 }

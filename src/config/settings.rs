@@ -24,17 +24,19 @@ pub enum StorageType {
     ///
     /// Максимальная производительность, но без персистентности.
     Memory,
+
     /// Данные сохраняются на диск (AOF / снапшоты).
     ///
     /// Баланс между производительностью и надёжностью.
     Persistent,
+
     /// Распределённое кластерное хранилище.
     ///
     /// Предназначено для горизонтального масштабирования.
     Cluster,
 }
 
-/// Конфигурация движка хранения (StorageEngine).
+/// Конфигурация движка хранения [`StorageEngine`].
 ///
 /// Это производная структура, которая формируется на основе глобальных
 /// настроек [`Settings`] и используется внутри слоя хранения.
@@ -46,6 +48,7 @@ pub struct StorageConfig {
 
 impl StorageConfig {
     /// Создаёт конфигурацию хранилища на основе глобальных настроек приложения.
+    #[must_use]
     pub fn new(settings: &Settings) -> Self {
         StorageConfig {
             storage_type: settings.storage_type.clone(),
@@ -66,12 +69,12 @@ fn default_listen() -> SocketAddr {
 }
 
 /// Максимальное число соединений по умолчанию.
-fn default_max_connections() -> i64 {
+const fn default_max_connections() -> i64 {
     100
 }
 
 /// Тип хранилища по умолчанию.
-fn default_storage() -> StorageType {
+const fn default_storage() -> StorageType {
     StorageType::Memory
 }
 
@@ -95,12 +98,12 @@ where
 }
 
 /// Строковое представление типа хранилища по умолчанию.
-fn default_storage_str() -> &'static str {
+const fn default_storage_str() -> &'static str {
     "memory"
 }
 
 /// Строковое представление уровня логирования по умолчанию.
-fn default_log_level_str() -> &'static str {
+const fn default_log_level_str() -> &'static str {
     "info"
 }
 
@@ -132,7 +135,7 @@ pub struct Settings {
     #[serde(default = "default_storage")]
     pub storage_type: StorageType,
 
-    /// Максимальное число соединений с одного IP (защита от DoS).
+    /// Максимальное число соединений с одного IP (защита от `DoS`).
     #[serde(default)]
     pub max_connections_per_ip: Option<usize>,
 
@@ -192,7 +195,7 @@ impl Settings {
     /// - применяет обратную совместимость `log_level → logging.level`;
     /// - выполняет валидацию конфигурации логирования.
     ///
-    /// ## Ошибки
+    /// # Errors
     /// Возвращает [`ConfigError`], если:
     /// - конфигурация некорректна,
     /// - значения имеют неверный формат,
@@ -282,6 +285,7 @@ mod tests {
     #[test]
     fn test_socket_addr_deserialization() {
         let s = "127.0.0.1:8080".parse::<SocketAddr>().unwrap();
+
         assert_eq!(s.to_string(), "127.0.0.1:8080");
     }
 
@@ -291,6 +295,7 @@ mod tests {
 
         let temp_dir = TempDir::new().unwrap();
         let profile_path = temp_dir.path().join("test_cluster.toml");
+
         fs::write(
             &profile_path,
             r#"
@@ -311,7 +316,6 @@ mod tests {
             .set_default("log_level", default_log_level_str())
             .unwrap()
             .add_source(File::with_name(&profile_path.to_string_lossy()).required(true));
-
         let settings: Settings = builder.build().unwrap().try_deserialize().unwrap();
 
         assert_eq!(
@@ -368,7 +372,6 @@ mod tests {
             .unwrap()
             .set_default("storage_type", default_storage_str())
             .unwrap();
-
         let mut settings: Settings = builder.build().unwrap().try_deserialize().unwrap();
 
         // Имитируем логику из Settings::load()
@@ -395,7 +398,6 @@ mod tests {
             .unwrap()
             .set_override("logging.level", "warn")
             .unwrap();
-
         let settings: Settings = builder.build().unwrap().try_deserialize().unwrap();
 
         assert_eq!(settings.logging.level, "warn");
@@ -406,8 +408,11 @@ mod tests {
         clear_zumic_env();
 
         let mut settings = load_minimal_settings().unwrap();
+
         settings.logging.level = "info".into();
+
         let res = settings.logging.validate();
+
         assert!(res.is_ok());
     }
 }

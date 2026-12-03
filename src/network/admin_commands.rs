@@ -15,7 +15,8 @@ impl AdminCommands {
     ///
     /// # Возвращает
     /// - `Self` — инициализированный обработчик команд
-    pub fn new(registry: Arc<ConnectionRegistry>) -> Self {
+    #[must_use]
+    pub const fn new(registry: Arc<ConnectionRegistry>) -> Self {
         Self { registry }
     }
 
@@ -26,6 +27,7 @@ impl AdminCommands {
     /// # Возвращает
     /// - `String` — текстовый ответ: количество элементов и последовательность
     ///   bulk-строк с информацией о каждом соединении.
+    #[must_use]
     pub fn handle_client_list(&self) -> String {
         let snapshots = self.registry.all_snapshots();
 
@@ -66,6 +68,7 @@ impl AdminCommands {
     /// # Возвращает
     /// - `String` — bulk-ответ с деталями
     /// - `-ERR` строка при отсутствии соединения
+    #[must_use]
     pub fn handle_client_info(
         &self,
         connection_id: u32,
@@ -106,6 +109,7 @@ impl AdminCommands {
     /// # Возвращает
     /// - `String` — bulk с именем, `"$-1\r\n"` если имя отсутствует
     /// - `-ERR` если соединения нет
+    #[must_use]
     pub fn handle_client_getname(
         &self,
         connection_id: u32,
@@ -127,6 +131,7 @@ impl AdminCommands {
     /// # Возвращает
     /// - `String` — bulk-строка с числами активных соединений, команд, байтов и
     ///   ошибок
+    #[must_use]
     pub fn handle_server_stats(&self) -> String {
         let stats = self.registry.global_stats();
 
@@ -150,6 +155,7 @@ impl AdminCommands {
     ///
     /// # Возвращает
     /// - `String` — integer-ответ `:<count>\r\n`
+    #[must_use]
     pub fn handle_client_count(&self) -> String {
         let count = self.registry.active_count();
         format!(":{count}\r\n")
@@ -163,6 +169,7 @@ impl AdminCommands {
     /// # Возвращает
     /// - `String` — ZSP-массив с bulk-строками по каждому соединению
     /// - `*0` если пусто
+    #[must_use]
     pub fn handle_client_by_ip(
         &self,
         ip: &str,
@@ -202,6 +209,7 @@ impl AdminCommands {
     /// - `Option<String>` — `Some(response)` если команда распознана и
     ///   обработана,
     /// - `None` если команда не относится к административным.
+    #[must_use]
     pub fn execute(
         &self,
         parts: &[&str],

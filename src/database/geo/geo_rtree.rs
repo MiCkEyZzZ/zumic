@@ -2,51 +2,77 @@ use std::{cmp::Ordering, collections::BinaryHeap};
 
 use crate::{database::haversine_distance, GeoEntry, GeoPoint};
 
-/// Минимальное количество элементов в узле (обычно M/2).
+/// Minimum number of entries maintained by a node under the usual R-tree
+/// occupancy constraint.
 #[allow(dead_code)]
 const MIN_ENTRIES: usize = 2;
-/// Максимальное количество элементов в узле.
+
+/// Maximum number of entries or child nodes allowed in an R-tree node.
 const MAX_ENTRIES: usize = 8;
 
-/// Узел R-tree (внутренний или листовой).
+/// A node in the R-tree, either a leaf containing geographic entries or an
+/// internal node containing child nodes.
 #[allow(clippy::vec_box)]
 #[derive(Debug, Clone)]
 enum RTreeNode {
+    /// A leaf node containing geographic entries
     Leaf {
+        /// Entries stored directly in this leaf
         entries: Vec<GeoEntry>,
+
+        /// Bounding rectangle enclosing all entries in this leaf
         bbox: BoundingBox,
     },
+
+    /// An internal node containing child nodes
     Internal {
+        /// Child nodes whose bounding rectangles are enclosed by `bbox`
         children: Vec<Box<RTreeNode>>,
+
+        /// Bounding rectangle enclosing all descendants of this node
         bbox: BoundingBox,
     },
 }
 
-/// Прямоугольная область (bounding box) на карте.
+/// An axis-aligned geographic bounding rectangle expressed in longitude and
+/// latitude coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundingBox {
+    /// Minimum longitude (western boundary), in degrees
     pub min_lon: f64,
+
+    /// Maximum longitude (eastern boundary), in degrees
     pub max_lon: f64,
+
+    /// Minimum latitude (southern boundary), in degrees
     pub min_lat: f64,
+
+    /// Maximum latitude (northern boundary), in degrees
     pub max_lat: f64,
 }
 
-/// R-tree для spatial indexing географических точек.
+/// An R-tree spatial index for geographic entries.
 #[derive(Debug)]
 pub struct RTree {
     root: Option<Box<RTreeNode>>,
     size: usize,
 }
 
-/// Статистика R-tree.
+/// Structural statistics collected from an R-tree.
 #[derive(Debug, Clone, Copy)]
 pub struct TreeStats {
+    /// Maximum number of nodes from the root to a leaf
     pub depth: usize,
+
+    /// Total number of nodes, including both internal and leaf nodes
     pub node_count: usize,
+
+    /// Number of leaf nodes
     pub leaf_count: usize,
 }
 
-/// Элемент priority queue для k-NN search.
+/// A priority-queue item used by the branch-and-bound k-nearest-neighbor
+/// search.
 #[derive(Debug)]
 struct PqItem<'a> {
     dist: f64,
@@ -54,7 +80,7 @@ struct PqItem<'a> {
     entry: Option<&'a GeoEntry>,
 }
 
-/// Элемент результата для k-NN (max-heap по дистанции).
+/// A candidate returned by the k-nearest-neighbor search.
 #[derive(Debug, Clone)]
 struct ResultItem {
     entry: GeoEntry,
@@ -62,8 +88,9 @@ struct ResultItem {
 }
 
 impl BoundingBox {
-    /// Создаёт bounding box из одной точки.
-    pub fn from_point(point: GeoPoint) -> Self {
+    /// Creates a zero-area bounding box containing exactly the given point.
+    #[must_use]
+    pub const fn from_point(point: GeoPoint) -> Self {
         Self {
             min_lon: point.lon,
             max_lon: point.lon,
@@ -72,8 +99,9 @@ impl BoundingBox {
         }
     }
 
-    /// Создаёт bounding box из двух углов.
-    pub fn new(
+    /// Creates a bounding box from its minimum and maximum coordinates.
+    #[must_use]
+    pub const fn new(
         min_lon: f64,
         max_lon: f64,
         min_lat: f64,
@@ -87,8 +115,8 @@ impl BoundingBox {
         }
     }
 
-    /// Расширяет bbox, чтобы включить другой bbox.
-    pub fn expand(
+    /// Expands this bounding box to enclose another bounding box.
+    pub const fn expand(
         &mut self,
         other: &BoundingBox,
     ) {
@@ -98,12 +126,14 @@ impl BoundingBox {
         self.max_lat = self.max_lat.max(other.max_lat);
     }
 
-    /// Вычисляет площадь bounding box (в градусах²).
+    /// Returns the planar area of the bounding box in square degrees.
+    #[must_use]
     pub fn area(&self) -> f64 {
         (self.max_lon - self.min_lon) * (self.max_lat - self.min_lat)
     }
 
-    /// Проверяет, пересекаются ли два bbox.
+    /// Checks whether this bounding box intersects another bounding box.
+    #[must_use]
     pub fn intersects(
         &self,
         other: &BoundingBox,
@@ -114,7 +144,8 @@ impl BoundingBox {
             && self.max_lat >= other.min_lat
     }
 
-    /// Проверяет, содержит ли bbox точку.
+    /// Checks whether this bounding box contains a geographic point.
+    #[must_use]
     pub fn contains_point(
         &self,
         point: GeoPoint,
@@ -125,7 +156,9 @@ impl BoundingBox {
             && point.lat <= self.max_lat
     }
 
-    /// Вычисляет минимальное расстояние от точки до bbox (в градусах).
+    /// Computes the minimum Euclidean distance from a point to this bounding
+    /// box in longitude/latitude coordinate space.
+    #[must_use]
     pub fn min_distance_to_point(
         &self,
         point: GeoPoint,
@@ -149,7 +182,8 @@ impl BoundingBox {
         (dx * dx + dy * dy).sqrt()
     }
 
-    /// Вычисляет центр bbox.
+    /// Returns the geographic-coordinate midpoint of this bounding box.
+    #[must_use]
     pub fn center(&self) -> GeoPoint {
         GeoPoint {
             lon: (self.min_lon + self.max_lon) * 0.5,
@@ -159,7 +193,8 @@ impl BoundingBox {
 }
 
 impl RTreeNode {
-    /// Создаёт пустой листовой узел.
+    /// Creates an empty leaf node with capacity for the configured maximum
+    /// number of entries.
     fn new_leaf() -> Self {
         RTreeNode::Leaf {
             entries: Vec::with_capacity(MAX_ENTRIES),
@@ -167,7 +202,8 @@ impl RTreeNode {
         }
     }
 
-    /// Создаёт пустой внутренний узел.
+    /// Creates an empty internal node with capacity for the configured
+    /// maximum number of children.
     fn new_internal() -> Self {
         RTreeNode::Internal {
             children: Vec::with_capacity(MAX_ENTRIES),
@@ -175,21 +211,20 @@ impl RTreeNode {
         }
     }
 
-    /// Возвращает bounding box узла.
-    fn bbox(&self) -> &BoundingBox {
+    /// Returns the minimum bounding rectangle stored by this node.
+    const fn bbox(&self) -> &BoundingBox {
         match self {
-            RTreeNode::Leaf { bbox, .. } => bbox,
-            RTreeNode::Internal { bbox, .. } => bbox,
+            RTreeNode::Leaf { bbox, .. } | RTreeNode::Internal { bbox, .. } => bbox,
         }
     }
 
-    /// Является ли узел листом.
+    /// Reports whether this node is a leaf.
     #[allow(dead_code)]
-    fn is_leaf(&self) -> bool {
+    const fn is_leaf(&self) -> bool {
         matches!(self, RTreeNode::Leaf { .. })
     }
 
-    /// Обновляет bounding box узла на основе дочерних элементов.
+    /// Recomputes this node's bounding rectangle from its entries or children.
     fn update_bbox(&mut self) {
         match self {
             RTreeNode::Leaf { entries, bbox } => {
@@ -207,6 +242,7 @@ impl RTreeNode {
                     *bbox = BoundingBox::new(0.0, 0.0, 0.0, 0.0);
                 } else {
                     *bbox = *children[0].bbox();
+
                     for child in children.iter().skip(1) {
                         bbox.expand(child.bbox());
                     }
@@ -217,16 +253,17 @@ impl RTreeNode {
 }
 
 impl RTree {
-    /// Создаёт пустое дерево.
-    pub fn new() -> Self {
+    /// Creates an empty R-tree.
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             root: None,
             size: 0,
         }
     }
 
-    /// Bulk loading: строит дерево из отсортированных элементов.
-    /// Эффективнее последовательных insert для больших datasets.
+    /// Builds an R-tree from a collection of entries using Sort-Tile-Recursive
+    #[must_use]
     pub fn bulk_load(mut entries: Vec<GeoEntry>) -> Self {
         if entries.is_empty() {
             return Self::new();
@@ -251,7 +288,8 @@ impl RTree {
         }
     }
 
-    /// Рекурсивное построение дерева методом STR.
+    /// Recursively constructs a tree from entries using the STR grouping
+    /// strategy.
     fn build_str_tree(
         entries: Vec<GeoEntry>,
         _level: usize,
@@ -259,6 +297,7 @@ impl RTree {
         if entries.len() <= MAX_ENTRIES {
             // Листовой узел
             let mut node = RTreeNode::new_leaf();
+
             if let RTreeNode::Leaf {
                 entries: ref mut e, ..
             } = node
@@ -266,23 +305,26 @@ impl RTree {
                 *e = entries;
             }
             node.update_bbox();
+
             return Box::new(node);
         }
 
         // Разбиваем на страйпы по latitude
         let slice_count = ((entries.len() as f64).sqrt().ceil() as usize).max(2);
         let slice_size = entries.len().div_ceil(slice_count);
-
         let mut slices: Vec<Vec<GeoEntry>> = Vec::new();
         let mut current_slice = Vec::new();
 
         for entry in entries {
             current_slice.push(entry);
+
             if current_slice.len() >= slice_size {
                 slices.push(current_slice);
+
                 current_slice = Vec::new();
             }
         }
+
         if !current_slice.is_empty() {
             slices.push(current_slice);
         }
@@ -299,11 +341,13 @@ impl RTree {
 
         // Создаём дочерние узлы
         let mut children = Vec::new();
+
         for slice in slices {
             children.push(Self::build_str_tree(slice, _level + 1));
         }
 
         let mut node = RTreeNode::new_internal();
+
         if let RTreeNode::Internal {
             children: ref mut c,
             ..
@@ -311,31 +355,43 @@ impl RTree {
         {
             *c = children;
         }
+
         node.update_bbox();
+
         Box::new(node)
     }
 
-    /// Вставляет элемент в дерево.
+    /// Inserts an entry into the tree, splitting nodes as required.
+    ///
+    ///  # Panics
+    ///
+    /// This method relies on the internal invariant that a non-empty tree has
+    /// a root node and that recursive insertion selects an existing child.
     pub fn insert(
         &mut self,
         entry: GeoEntry,
     ) {
         if self.root.is_none() {
             let mut leaf = RTreeNode::new_leaf();
+
             if let RTreeNode::Leaf {
                 entries: ref mut e, ..
             } = leaf
             {
                 e.push(entry);
             }
+
             leaf.update_bbox();
+
             self.root = Some(Box::new(leaf));
             self.size = 1;
+
             return;
         }
 
         let split_node = {
             let root = self.root.as_mut().unwrap();
+
             Self::insert_recursive(root, entry)
         };
 
@@ -343,6 +399,7 @@ impl RTree {
             // Root split: создаём новый root
             let old_root = self.root.take().unwrap();
             let mut new_root = RTreeNode::new_internal();
+
             if let RTreeNode::Internal {
                 children: ref mut c,
                 ..
@@ -351,14 +408,17 @@ impl RTree {
                 c.push(old_root);
                 c.push(new_node);
             }
+
             new_root.update_bbox();
+
             self.root = Some(Box::new(new_root));
         }
 
         self.size += 1;
     }
 
-    /// Рекурсивная вставка с возможным split.
+    /// Inserts an entry into a subtree and returns a sibling node if the
+    /// insertion causes the current node to split.
     fn insert_recursive(
         node: &mut RTreeNode,
         entry: GeoEntry,
@@ -383,7 +443,9 @@ impl RTree {
                     if let RTreeNode::Leaf { entries, .. } = node {
                         *entries = all_entries;
                     }
+
                     node.update_bbox();
+
                     return None;
                 }
 
@@ -403,6 +465,7 @@ impl RTree {
                 for e in all_entries.into_iter() {
                     // вычисляем bbox для групп
                     let mut bbox1 = BoundingBox::from_point(group1[0].point);
+
                     for ge in &group1 {
                         bbox1.expand(&BoundingBox::from_point(ge.point));
                     }
@@ -413,8 +476,11 @@ impl RTree {
                     }
 
                     let mut expanded1 = bbox1;
+
                     expanded1.expand(&BoundingBox::from_point(e.point));
+
                     let mut expanded2 = bbox2;
+
                     expanded2.expand(&BoundingBox::from_point(e.point));
 
                     let enlargement1 = expanded1.area() - bbox1.area();
@@ -431,15 +497,18 @@ impl RTree {
                 if let RTreeNode::Leaf { entries, .. } = node {
                     *entries = group1;
                 }
+
                 node.update_bbox();
 
                 let mut new_node = RTreeNode::new_leaf();
+
                 if let RTreeNode::Leaf {
                     entries: ref mut e, ..
                 } = new_node
                 {
                     *e = group2;
                 }
+
                 new_node.update_bbox();
 
                 Some(Box::new(new_node))
@@ -469,12 +538,15 @@ impl RTree {
                     if let RTreeNode::Internal { children, .. } = node {
                         *children = old_children;
                     }
+
                     node.update_bbox();
+
                     return None;
                 }
 
                 // Split internal: извлекаем два seed'а (удаляем больший индекс первым)
                 let (seed1, seed2) = Self::pick_seeds_internal(&old_children);
+
                 let (first_child, second_child) = if seed1 > seed2 {
                     (old_children.remove(seed1), old_children.remove(seed2))
                 } else {
@@ -486,18 +558,23 @@ impl RTree {
 
                 for child in old_children.into_iter() {
                     let mut bbox1 = *group1[0].bbox();
+
                     for c in &group1 {
                         bbox1.expand(c.bbox());
                     }
 
                     let mut bbox2 = *group2[0].bbox();
+
                     for c in &group2 {
                         bbox2.expand(c.bbox());
                     }
 
                     let mut expanded1 = bbox1;
+
                     expanded1.expand(child.bbox());
+
                     let mut expanded2 = bbox2;
+
                     expanded2.expand(child.bbox());
 
                     let enlargement1 = expanded1.area() - bbox1.area();
@@ -514,9 +591,11 @@ impl RTree {
                 if let RTreeNode::Internal { children, .. } = node {
                     *children = group1;
                 }
+
                 node.update_bbox();
 
                 let mut new_node = RTreeNode::new_internal();
+
                 if let RTreeNode::Internal {
                     children: ref mut c,
                     ..
@@ -531,8 +610,8 @@ impl RTree {
         }
     }
 
-    /// Выбирает лучший дочерний узел для вставки (минимальное увеличение
-    /// площади).
+    /// Selects the child subtree that requires the smallest bounding-box area
+    /// enlargement to include the supplied entry.
     fn choose_subtree(
         children: &[Box<RTreeNode>],
         entry: &GeoEntry,
@@ -543,7 +622,9 @@ impl RTree {
 
         for (i, child) in children.iter().enumerate() {
             let mut expanded = *child.bbox();
+
             expanded.expand(&entry_bbox);
+
             let enlargement = expanded.area() - child.bbox().area();
 
             if enlargement < min_enlargement {
@@ -555,13 +636,13 @@ impl RTree {
         best_idx
     }
 
-    /// Split листового узла на два.
+    /// Splits a leaf node into two nodes using the quadratic seed-selection
+    /// strategy.
     #[allow(dead_code)]
     fn split_leaf(node: &mut RTreeNode) -> Box<RTreeNode> {
         if let RTreeNode::Leaf { entries, .. } = node {
             // Quadratic split: выбираем две самые далёкие точки
             let (seed1, seed2) = Self::pick_seeds_leaf(entries);
-
             let mut group1 = vec![entries[seed1].clone()];
             let mut group2 = vec![entries[seed2].clone()];
 
@@ -572,18 +653,23 @@ impl RTree {
 
                 // Добавляем в группу с минимальным увеличением площади
                 let mut bbox1 = BoundingBox::from_point(group1[0].point);
+
                 for e in &group1 {
                     bbox1.expand(&BoundingBox::from_point(e.point));
                 }
 
                 let mut bbox2 = BoundingBox::from_point(group2[0].point);
+
                 for e in &group2 {
                     bbox2.expand(&BoundingBox::from_point(e.point));
                 }
 
                 let mut expanded1 = bbox1;
+
                 expanded1.expand(&BoundingBox::from_point(entry.point));
+
                 let mut expanded2 = bbox2;
+
                 expanded2.expand(&BoundingBox::from_point(entry.point));
 
                 let enlargement1 = expanded1.area() - bbox1.area();
@@ -600,12 +686,14 @@ impl RTree {
             node.update_bbox();
 
             let mut new_node = RTreeNode::new_leaf();
+
             if let RTreeNode::Leaf {
                 entries: ref mut e, ..
             } = new_node
             {
                 *e = group2;
             }
+
             new_node.update_bbox();
 
             Box::new(new_node)
@@ -614,12 +702,12 @@ impl RTree {
         }
     }
 
-    /// Split внутреннего узла.
+    /// Splits an internal node into two nodes using the quadratic
+    /// seed-selection strategy.
     #[allow(dead_code)]
     fn split_internal(node: &mut RTreeNode) -> Box<RTreeNode> {
         if let RTreeNode::Internal { children, .. } = node {
             let (seed1, seed2) = Self::pick_seeds_internal(children);
-
             let mut group1 = vec![children[seed1].clone()];
             let mut group2 = vec![children[seed2].clone()];
 
@@ -629,18 +717,23 @@ impl RTree {
                 }
 
                 let mut bbox1 = *group1[0].bbox();
+
                 for c in &group1 {
                     bbox1.expand(c.bbox());
                 }
 
                 let mut bbox2 = *group2[0].bbox();
+
                 for c in &group2 {
                     bbox2.expand(c.bbox());
                 }
 
                 let mut expanded1 = bbox1;
+
                 expanded1.expand(child.bbox());
+
                 let mut expanded2 = bbox2;
+
                 expanded2.expand(child.bbox());
 
                 let enlargement1 = expanded1.area() - bbox1.area();
@@ -654,9 +747,11 @@ impl RTree {
             }
 
             *children = group1;
+
             node.update_bbox();
 
             let mut new_node = RTreeNode::new_internal();
+
             if let RTreeNode::Internal {
                 children: ref mut c,
                 ..
@@ -672,7 +767,8 @@ impl RTree {
         }
     }
 
-    /// Выбирает две самые далёкие записи для split.
+    /// Selects the pair of entries with the greatest Euclidean separation in
+    /// longitude/latitude coordinate space.
     fn pick_seeds_leaf(entries: &[GeoEntry]) -> (usize, usize) {
         let mut max_dist = 0.0;
         let mut seed1 = 0;
@@ -692,7 +788,8 @@ impl RTree {
         (seed1, seed2)
     }
 
-    /// Выбирает два самых далёких дочерних узла для split.
+    /// Selects the pair of child nodes whose bounding-box centers have the
+    /// greatest Euclidean separation in longitude/latitude coordinate space.
     fn pick_seeds_internal(children: &[Box<RTreeNode>]) -> (usize, usize) {
         let mut max_dist = 0.0;
         let mut seed1 = 0;
@@ -714,7 +811,8 @@ impl RTree {
         (seed1, seed2)
     }
 
-    /// Простое евклидово расстояние (в градусах) для выбора seeds.
+    /// Computes planar Euclidean distance between two points in
+    /// longitude/latitude coordinate space.
     fn point_distance(
         p1: GeoPoint,
         p2: GeoPoint,
@@ -724,7 +822,8 @@ impl RTree {
         (dx * dx + dy * dy).sqrt()
     }
 
-    /// Range query: все точки в bounding box.
+    /// Returns all entries whose points lie within the supplied bounding box.
+    #[must_use]
     pub fn range_query(
         &self,
         bbox: &BoundingBox,
@@ -736,6 +835,8 @@ impl RTree {
         results
     }
 
+    /// Recursively searches a subtree for entries contained by a query
+    /// bounding box.
     fn range_query_recursive(
         node: &RTreeNode,
         query_bbox: &BoundingBox,
@@ -761,8 +862,13 @@ impl RTree {
         }
     }
 
-    /// k-NN search: k ближайших соседей к точке.
-    /// k-NN search: k ближайших соседей к точке.
+    /// Finds up to `k` entries nearest to a query point.
+    ///
+    /// # Panics
+    ///
+    /// The implementation assumes that queue invariants hold whenever it
+    /// accesses the current worst result.
+    #[must_use]
     pub fn knn(
         &self,
         point: GeoPoint,
@@ -846,17 +952,20 @@ impl RTree {
         vec
     }
 
-    /// Возвращает количество точек в дереве.
-    pub fn len(&self) -> usize {
+    /// Returns the number of entries stored in the tree.
+    #[must_use]
+    pub const fn len(&self) -> usize {
         self.size
     }
 
-    /// Проверяет, пусто ли дерево.
-    pub fn is_empty(&self) -> bool {
+    /// Checks whether the tree contains no entries.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
         self.size == 0
     }
 
-    /// Статистика дерева (глубина, количество узлов).
+    /// Computes structural statistics for the tree.
+    #[must_use]
     pub fn stats(&self) -> TreeStats {
         if let Some(ref root) = self.root {
             Self::compute_stats(root.as_ref(), 0)
@@ -869,6 +978,7 @@ impl RTree {
         }
     }
 
+    /// Recursively computes structural statistics for a subtree.
     fn compute_stats(
         node: &RTreeNode,
         level: usize,
@@ -991,9 +1101,11 @@ mod tests {
     #[test]
     fn test_bbox_operations() {
         let mut bbox = BoundingBox::from_point(GeoPoint { lon: 0.0, lat: 0.0 });
+
         assert_eq!(bbox.area(), 0.0);
 
         bbox.expand(&BoundingBox::new(1.0, 2.0, 1.0, 2.0));
+
         assert_eq!(bbox.min_lon, 0.0);
         assert_eq!(bbox.max_lon, 2.0);
         assert_eq!(bbox.area(), 4.0);
@@ -1002,11 +1114,13 @@ mod tests {
     #[test]
     fn test_insert_and_range_query() {
         let mut tree = RTree::new();
+
         tree.insert(make_entry("A", 0.0, 0.0));
         tree.insert(make_entry("B", 1.0, 1.0));
         tree.insert(make_entry("C", 2.0, 2.0));
 
         let results = tree.range_query(&BoundingBox::new(-0.5, 1.5, -0.5, 1.5));
+
         assert_eq!(results.len(), 2);
     }
 
@@ -1019,21 +1133,25 @@ mod tests {
             make_entry("D", 3.0, 3.0),
         ];
         let tree = RTree::bulk_load(entries);
+
         assert_eq!(tree.len(), 4);
 
         let stats = tree.stats();
+
         assert!(stats.depth <= 3);
     }
 
     #[test]
     fn test_knn() {
         let mut tree = RTree::new();
+
         tree.insert(make_entry("A", 0.0, 0.0));
         tree.insert(make_entry("B", 1.0, 0.0));
         tree.insert(make_entry("C", 2.0, 0.0));
         tree.insert(make_entry("D", 3.0, 0.0));
 
         let results = tree.knn(GeoPoint { lon: 0.5, lat: 0.0 }, 2);
+
         assert_eq!(results.len(), 2);
         assert_eq!(results[0].0.member, "A");
         assert_eq!(results[1].0.member, "B");
@@ -1042,14 +1160,18 @@ mod tests {
     #[test]
     fn test_large_dataset() {
         let mut tree = RTree::new();
+
         for i in 0..1000 {
             let lon = (i % 100) as f64 * 0.1;
             let lat = (i / 100) as f64 * 0.1;
+
             tree.insert(make_entry(&format!("P{i}"), lon, lat));
         }
 
         assert_eq!(tree.len(), 1000);
+
         let stats = tree.stats();
+
         assert!(stats.depth < 10);
     }
 }

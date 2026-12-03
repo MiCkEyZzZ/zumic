@@ -1,7 +1,3 @@
-//! Стресс-тесты для проверки производительности и
-//! стабильности под нагрузкой. Запускаются отдельно
-//! от обычных property tests.
-
 use std::{
     io::Cursor,
     time::{Duration, Instant},
@@ -25,7 +21,6 @@ proptest! {
             .. Config::default()
         })]
 
-    /// Стресс-тест: 10 тыс. случаиных roundtrips должны завершиться быстро.
     #[test]
     fn stress_roundtrip_performance(values in vec(any_value_strategy(), 1..=10)) {
         let start = Instant::now();
@@ -54,7 +49,6 @@ proptest! {
         );
     }
 
-    /// Стресс-тест памяти: большие структуры не должны вызывать OOM
     #[test]
     fn stress_memory_usage(value in large_collection_strategy()) {
         // Проверяем что можем кодировать/декодировать большие структуры
@@ -74,7 +68,6 @@ proptest! {
         prop_assert_eq!(value, decoded);
     }
 
-    /// Стресс-тест для глубоко вложенных структур
     #[test]
     fn stress_deep_nesting(value in deeply_nested_strategy()) {
         // Этот тест может найти stack overflow в рекурсивном коде
@@ -87,7 +80,7 @@ proptest! {
     }
 }
 
-/// Вспомогательная функция для оценки размера Value в памяти
+// Вспомогательная функция для оценки размера Value в памяти
 fn estimate_value_size(value: &Value) -> usize {
     match value {
         Value::Null | Value::Bool(_) => 1,
@@ -116,7 +109,6 @@ fn estimate_value_size(value: &Value) -> usize {
     }
 }
 
-/// Отдельные unit тесты для специфичных стресс-случаев
 #[cfg(test)]
 mod stress_unit_tests {
     use zumic::Sds;
@@ -217,7 +209,6 @@ mod stress_unit_tests {
     }
 }
 
-/// Benchmark тесты (требует `cargo +nightly bench`)
 #[cfg(test)]
 mod benchmarks {
     use std::time::{Duration, Instant};

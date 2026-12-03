@@ -26,10 +26,13 @@ pub enum PayloadType {
 pub enum MessageTypeFilter {
     /// Только определённые типы payload
     PayloadType(Vec<PayloadType>),
+
     /// Только сообщения с метаданными
     WithMetadata,
+
     /// Только сообщения без метаданных
     WithoutMetadata,
+
     /// Комбинированный фильтр
     Combined(Box<MessageTypeFilter>, Box<MessageTypeFilter>),
 }
@@ -39,10 +42,13 @@ pub enum MessageTypeFilter {
 pub enum LagHandling {
     /// Игнорировать отставание (по умолчанию)
     Ignore,
+
     /// Возвращать ошибку при отставании
     Error,
+
     /// Логировать отставание, но продолжать работу
     Log,
+
     /// Пропускать отстающие сообщения
     Skip,
 }
@@ -52,14 +58,19 @@ pub enum LagHandling {
 pub struct Subscriber {
     /// Основной приёмник сообщений
     receiver: broadcast::Receiver<Message>,
+
     /// Канал, на который подписан подписчик
     channel: Arc<str>,
+
     /// Опции подписки.
     options: SubscriptionOptions,
+
     /// Буфер для хранения сообщений (если включён)
     message_buffer: Option<VecDeque<Message>>,
+
     /// Статистика подписчика
     stats: SubscriberStats,
+
     /// Фильтры сообщений
     filters: MessageFilters,
 }
@@ -76,18 +87,25 @@ pub struct MultiSubscriber {
 pub struct SubscriptionOptions {
     /// Размер буфера канала
     pub buffer_size: Option<usize>,
+
     /// Включить локальный буфер сообщений
     pub enable_message_buffer: bool,
+
     /// Размер локального буфера
     pub message_buffer_size: usize,
+
     /// Автоматически десериализовать JSON сообщения
     pub auto_deserialize_json: bool,
+
     /// Фильтр по типу сообщений
     pub message_type_filter: Option<MessageTypeFilter>,
+
     /// Максимальное время ожидания сообщения
     pub recv_timeout: Option<Duration>,
+
     /// Обработка отставания (lagging)
     pub lag_handling: LagHandling,
+
     /// Включить сжатие больших сообщений
     pub enable_compression: bool,
 }
@@ -97,16 +115,22 @@ pub struct SubscriptionOptions {
 pub struct SubscriberStats {
     /// Общее количество полученных сообщений
     pub messages_received: u64,
+
     /// Количество байт полученных данных
     pub bytes_received: u64,
+
     /// Количество отфильтрованных сообщений
     pub messages_filtered: u64,
+
     /// Количество сообщений, пропущенных из-за отставания
     pub lagged_messages: u64,
+
     /// Время создания подписчика
     pub created_at: Instant,
+
     /// Время последнего полученного сообщения
     pub last_message_at: Option<Instant>,
+
     /// Количество ошибок десериализации
     pub deserialization_errors: u64,
 }
@@ -116,10 +140,13 @@ pub struct SubscriberStats {
 pub struct MessageFilters {
     /// Фильтр по размеру сообщения
     pub size_filter: Option<SizeFilter>,
+
     /// Фильтр по метаданным
     pub metadata_filter: Option<MetadataFilter>,
+
     /// Фильтр по содержимому
     pub content_filter: Option<ContentFilter>,
+
     /// Пользовательский фильтр
     pub custom_filter: Option<CustomFilter>,
 }
@@ -128,6 +155,7 @@ pub struct MessageFilters {
 #[derive(Debug, Clone)]
 pub struct SizeFilter {
     pub min_size: Option<usize>,
+
     pub max_size: Option<usize>,
 }
 
@@ -136,8 +164,10 @@ pub struct SizeFilter {
 pub struct MetadataFilter {
     /// Обязательные заголовки
     pub required_headers: Vec<String>,
+
     /// Фильтр по ID сообщения (glob pattern)
     pub message_id_pattern: Option<GlobSet>,
+
     /// Фильтр по временному диапазону
     pub time_range: Option<(u64, u64)>, // (from_timestamp, to_timestamp)
 }
@@ -147,8 +177,10 @@ pub struct MetadataFilter {
 pub struct ContentFilter {
     /// Разрешённые типы payload
     pub allowed_payload_types: Vec<PayloadType>,
+
     /// Паттерны для строкового содержимого
     pub string_patterns: Option<GlobSet>,
+
     /// Фильтр JSON по ключам
     pub json_key_filter: Option<Vec<String>>,
 }
@@ -158,10 +190,13 @@ pub struct ContentFilter {
 pub struct MessageResult {
     /// Полученное сообщение
     pub message: Message,
+
     /// Было ли сообщение отфильтровано до получения
     pub filtered: bool,
+
     /// Время получения
     pub received_at: Instant,
+
     /// Размер сообщения в байтах
     pub size: usize,
 }
@@ -229,10 +264,11 @@ impl Subscriber {
                         let processed_message = self.process_message(message)?;
                         self.update_stats(&processed_message, false);
                         return Ok(processed_message);
-                    } else {
-                        self.stats.messages_filtered += 1;
-                        continue;
                     }
+
+                    self.stats.messages_filtered += 1;
+
+                    continue;
                 }
                 Err(broadcast::error::TryRecvError::Lagged(count)) => {
                     self.handle_lagging(count)?;
@@ -244,14 +280,16 @@ impl Subscriber {
     }
 
     /// Получает несколько сообщений за раз.
+    ///
+    /// # Errors
     pub async fn recv_batch(
         &mut self,
         max_messages: usize,
     ) -> Result<Vec<Message>, RecvError> {
         let mut messages = Vec::with_capacity(max_messages);
-
         // Получаем первое сообщение (блокирующий вызов)
         let first_message = self.recv().await?;
+
         messages.push(first_message);
 
         // Пытаемся получить остальные сообщения неблокирующим способом
@@ -267,6 +305,8 @@ impl Subscriber {
     }
 
     /// Получает и десериализует сообщение
+    ///
+    /// # Errors
     pub async fn recv_and_deserialize<T>(&mut self) -> Result<T, RecvError>
     where
         T: for<'de> Deserialize<'de>,
@@ -280,6 +320,8 @@ impl Subscriber {
     }
 
     /// Ожидает сообщение с определённым условием.
+    ///
+    /// # Errors
     pub async fn recv_with_condition<F>(
         &mut self,
         condition: F,
@@ -289,6 +331,7 @@ impl Subscriber {
     {
         loop {
             let message = self.recv().await?;
+
             if condition(&message) {
                 return Ok(message);
             }
@@ -303,16 +346,19 @@ impl Subscriber {
     }
 
     /// Устанавливает фильтр по размеру сообщения.
-    pub fn with_size_filter(
+    #[must_use]
+    pub const fn with_size_filter(
         mut self,
         min_size: Option<usize>,
         max_size: Option<usize>,
     ) -> Self {
         self.filters.size_filter = Some(SizeFilter { min_size, max_size });
+
         self
     }
 
     /// Устанавливает фильтр по типу payload.
+    #[must_use]
     pub fn with_payload_type_filter(
         mut self,
         allowed_types: Vec<PayloadType>,
@@ -329,10 +375,13 @@ impl Subscriber {
                 });
             }
         }
+
         self
     }
 
     /// Устанавливает фильтр по строковым паттернам.
+    ///
+    /// # Errors
     pub fn with_string_pattern_filter(
         mut self,
         patterns: Vec<&str>,
@@ -361,6 +410,7 @@ impl Subscriber {
     }
 
     /// Устанавливает пользовательский фильтр.
+    #[must_use]
     pub fn with_custom_filter<F>(
         mut self,
         filter: F,
@@ -369,20 +419,24 @@ impl Subscriber {
         F: Fn(&Message) -> bool + Send + Sync + 'static,
     {
         self.filters.custom_filter = Some(Arc::new(filter));
+
         self
     }
 
     /// Возвращает статистику подписчика
-    pub fn stats(&self) -> &SubscriberStats {
+    #[must_use]
+    pub const fn stats(&self) -> &SubscriberStats {
         &self.stats
     }
 
     /// Возвращает канал подписки
+    #[must_use]
     pub fn channel(&self) -> &str {
         &self.channel
     }
 
     /// Возвращает кол-во сообщений в локальном буфере
+    #[must_use]
     pub fn buffered_message_count(&self) -> usize {
         self.message_buffer.as_ref().map(|b| b.len()).unwrap_or(0)
     }
@@ -414,13 +468,15 @@ impl Subscriber {
                         let processed_message = self.process_message(message)?;
                         self.update_stats(&processed_message, false);
                         return Ok(processed_message);
-                    } else {
-                        self.stats.messages_filtered += 1;
-                        continue;
                     }
+
+                    self.stats.messages_filtered += 1;
+
+                    continue;
                 }
                 Err(broadcast::error::RecvError::Lagged(count)) => {
                     self.handle_lagging(count)?;
+
                     continue;
                 }
                 Err(e) => return Err(e.into()),
@@ -693,7 +749,8 @@ impl Subscriber {
 
 impl MultiSubscriber {
     /// Создаёт подписчика на несколько каналов.
-    pub fn new(subscribers: Vec<Subscriber>) -> Self {
+    #[must_use]
+    pub const fn new(subscribers: Vec<Subscriber>) -> Self {
         Self {
             subscribers,
             round_robin_index: 0,
@@ -701,6 +758,8 @@ impl MultiSubscriber {
     }
 
     /// Получает сообщение от любого из каналов (round-robin)
+    ///
+    /// # Errors
     pub async fn recv_any(&mut self) -> Result<(usize, Message), RecvError> {
         if self.subscribers.is_empty() {
             return Err(RecvError::ChannelNotFound("No subscribers".to_string()));
@@ -731,6 +790,8 @@ impl MultiSubscriber {
     }
 
     /// Получает сообщения от всех каналов
+    ///
+    /// # Errors
     pub async fn recv_all(&mut self) -> Result<Vec<(usize, Message)>, RecvError> {
         let mut messages = Vec::new();
 
@@ -752,16 +813,19 @@ impl MultiSubscriber {
     }
 
     /// Возвращаем кол-во подписчиков.
-    pub fn subscriber_count(&self) -> usize {
+    #[must_use]
+    pub const fn subscriber_count(&self) -> usize {
         self.subscribers.len()
     }
 
     /// Возвращаем каналы всех подписчиков.
+    #[must_use]
     pub fn channels(&self) -> Vec<&str> {
         self.subscribers.iter().map(|s| s.channel()).collect()
     }
 
     /// Возвращаем общую статистику по всем подписчикам.
+    #[must_use]
     pub fn total_stats(&self) -> SubscriberStats {
         let mut total_stats = SubscriberStats::default();
         let mut earliest_created = Instant::now();
@@ -860,7 +924,7 @@ mod tests {
     };
 
     /// Helper: создаёт брокера и подписчика на канал "chan".
-    async fn setup_one() -> (Broker, Subscriber) {
+    fn setup_one() -> (Broker, Subscriber) {
         let broker = Broker::new();
         let sub = broker.subscribe("chan").expect("subscribe failed");
         (broker, sub)
@@ -868,16 +932,19 @@ mod tests {
 
     #[tokio::test]
     async fn test_subscription_channel_name() {
-        let (broker, sub) = setup_one().await;
+        let (broker, sub) = setup_one();
+
         assert_eq!(sub.channel(), "chan");
+
         // channel name is stable after broker goes out of scope
         drop(broker);
+
         assert_eq!(sub.channel(), "chan");
     }
 
     #[tokio::test]
     async fn test_receive_message_via_subscription() {
-        let (broker, mut sub) = setup_one().await;
+        let (broker, mut sub) = setup_one();
 
         broker
             .publish("chan", MessagePayload::Bytes(Bytes::from_static(b"hello")))
@@ -929,8 +996,10 @@ mod tests {
             .unwrap();
 
         let res = sub.try_recv();
+
         assert!(res.is_ok());
         let msg = res.unwrap();
+
         assert_eq!(msg.channel.as_ref(), "test_channel");
         assert_eq!(msg.payload, MessagePayload::Bytes(Bytes::from("immediate")));
     }
@@ -942,7 +1011,6 @@ mod tests {
             lag_handling: LagHandling::Error,
             ..Default::default()
         };
-
         let broker = Broker::new();
         let mut sub = broker.subscribe_with_options("overflow", opts).unwrap();
 
@@ -976,7 +1044,6 @@ mod tests {
             ..Default::default()
         };
         let broker = Broker::with_config(cfg);
-
         let sub_opts = SubscriptionOptions {
             enable_compression: true,
             ..Default::default()
@@ -988,6 +1055,7 @@ mod tests {
             .unwrap();
 
         let msg = sub.recv().await.unwrap();
+
         // ожидаем, что payload декомпрессирован (не Serialized с gzip)
         if let MessagePayload::Serialized { content_type, .. } = msg.payload {
             panic!("unexpected serialized: {content_type}");
@@ -1031,7 +1099,6 @@ mod tests {
         let broker = Broker::new();
         let sub_a = broker.subscribe("a").unwrap();
         let sub_b = broker.subscribe("b").unwrap();
-
         let mut ms = MultiSubscriber::new(vec![sub_a, sub_b]);
 
         // publish to both channels
@@ -1044,9 +1111,12 @@ mod tests {
 
         // recv_all should get at least one (maybe two depending timing)
         let all = ms.recv_all().await.unwrap();
+
         assert!(!all.is_empty());
+
         // channels vector should reflect subscribers
         let channels = ms.channels();
+
         assert_eq!(channels.len(), 2);
     }
 }

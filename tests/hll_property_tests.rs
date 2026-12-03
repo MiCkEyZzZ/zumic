@@ -1,33 +1,24 @@
-//! Property-based tests для HyperLogLog
-//!
-//! Эти тесты генерируют тысячи случайных HLL структур и проверяют
-//! что математические свойства выполняются во всех случаях.
-
 use proptest::prelude::*;
 use zumic::{
     database::{DEFAULT_PRECISION, DEFAULT_SPARSE_THRESHOLD},
     Hll,
 };
 
-/// Basic proptest setting - number of iterations and other parameters.
+// Basic proptest setting - number of iterations and other parameters.
 const PROPTEST_CASES: u32 = 1000;
 const PROPTEST_MAX_SHRINK_ITERS: u32 = 10000;
 
-// ============================================================================
-// ГЕНЕРАТОРЫ
-// ============================================================================
-
-/// Генератор случайных элементов для добавления в HLL
+// Генератор случайных элементов для добавления в HLL
 fn element_strategy() -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(any::<u8>(), 1..100)
 }
 
-/// Генератор вектора элементов
+// Генератор вектора элементов
 fn element_vec_strategy() -> impl Strategy<Value = Vec<Vec<u8>>> {
     prop::collection::vec(element_strategy(), 0..500)
 }
 
-/// Генератор HLL с малым количеством элементов (sparse)
+// Генератор HLL с малым количеством элементов (sparse)
 fn sparse_hll_strategy() -> impl Strategy<Value = Hll> {
     element_vec_strategy().prop_map(|elements| {
         let mut hll = Hll::new();
@@ -39,7 +30,7 @@ fn sparse_hll_strategy() -> impl Strategy<Value = Hll> {
     })
 }
 
-/// Генератор HLL с большим количеством элементов (dense)
+// Генератор HLL с большим количеством элементов (dense)
 fn dense_hll_strategy() -> impl Strategy<Value = Hll> {
     element_vec_strategy().prop_map(|elements| {
         let mut hll = Hll::with_threshold(100); // Низкий порог для быстрой конверсии
@@ -50,22 +41,22 @@ fn dense_hll_strategy() -> impl Strategy<Value = Hll> {
     })
 }
 
-/// Генератор произвольного HLL (может быть sparse или dense)
+// Генератор произвольного HLL (может быть sparse или dense)
 fn any_hll_strategy() -> impl Strategy<Value = Hll> {
     prop_oneof![sparse_hll_strategy(), dense_hll_strategy(),]
 }
 
-/// Генератор пары HLL для тестирования merge
+// Генератор пары HLL для тестирования merge
 fn hll_pair_strategy() -> impl Strategy<Value = (Hll, Hll)> {
     (any_hll_strategy(), any_hll_strategy())
 }
 
-/// Генератор тройки HLL для тестирования ассоциативности
+// Генератор тройки HLL для тестирования ассоциативности
 fn hll_triple_strategy() -> impl Strategy<Value = (Hll, Hll, Hll)> {
     (any_hll_strategy(), any_hll_strategy(), any_hll_strategy())
 }
 
-/// Генератор HLL с заданным порогом
+// Генератор HLL с заданным порогом
 fn hll_with_threshold_strategy() -> impl Strategy<Value = Hll> {
     (100usize..10000, element_vec_strategy()).prop_map(|(threshold, elements)| {
         let mut hll = Hll::with_threshold(threshold);
@@ -76,10 +67,6 @@ fn hll_with_threshold_strategy() -> impl Strategy<Value = Hll> {
     })
 }
 
-// ============================================================================
-// PROPERTY TESTS
-// ============================================================================
-
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: PROPTEST_CASES,
@@ -87,11 +74,6 @@ proptest! {
         .. ProptestConfig::default()
     })]
 
-    // ------------------------------------------------------------------------
-    // ИДЕМПОТЕНТНОСТЬ: add(x) == add(x, x, x, ...)
-    // ------------------------------------------------------------------------
-
-    /// Добавление одного и того же элемента N раз не должно менять кардинальность
     #[test]
     fn add_idempotence(element in element_strategy(), n in 1usize..100) {
         let mut hll1: Hll<DEFAULT_PRECISION> = Hll::new();
@@ -114,7 +96,6 @@ proptest! {
         );
     }
 
-    /// Порог sparse→dense не должен влиять на семантику merge
     #[test]
     fn threshold_does_not_affect_merge_semantics(
         hll1 in hll_with_threshold_strategy(),
@@ -135,7 +116,6 @@ proptest! {
         );
     }
 
-    /// Идемпотентность для массива элементов
     #[test]
     fn add_multiple_idempotence(elements in element_vec_strategy()) {
         let mut hll1: Hll<DEFAULT_PRECISION> = Hll::new();
@@ -162,11 +142,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // КОММУТАТИВНОСТЬ: merge(A, B) == merge(B, A)
-    // ------------------------------------------------------------------------
-
-    /// Порядок merge не должен влиять на результат
     #[test]
     fn merge_commutativity((hll_a, hll_b) in hll_pair_strategy()) {
         let mut ab = hll_a.clone();
@@ -184,7 +159,6 @@ proptest! {
         );
     }
 
-    /// Коммутативность для sparse HLL
     #[test]
     fn sparse_merge_commutativity(
         elements_a in prop::collection::vec(element_strategy(), 10..50),
@@ -218,11 +192,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // АССОЦИАТИВНОСТЬ: merge(merge(A,B), C) == merge(A, merge(B,C))
-    // ------------------------------------------------------------------------
-
-    /// Группировка merge не должна влиять на результат
     #[test]
     fn merge_associativity((hll_a, hll_b, hll_c) in hll_triple_strategy()) {
         // (A ∪ B) ∪ C
@@ -245,11 +214,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // МОНОТОННОСТЬ: добавление элементов увеличивает/сохраняет кардинальность
-    // ------------------------------------------------------------------------
-
-    /// Кардинальность не должна уменьшаться при добавлении элементов
     #[test]
     fn cardinality_monotonicity(elements in element_vec_strategy()) {
         let mut hll: Hll<DEFAULT_PRECISION> = Hll::new();
@@ -268,7 +232,6 @@ proptest! {
         }
     }
 
-    /// Merge не должен уменьшать кардинальность
     #[test]
     fn merge_monotonicity((hll_a, hll_b) in hll_pair_strategy()) {
         let est_a = hll_a.estimate_cardinality();
@@ -284,11 +247,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // ТОЧНОСТЬ: оценка должна быть близка к истинному значению
-    // ------------------------------------------------------------------------
-
-    /// Точность для известного количества уникальных элементов
     #[test]
     fn cardinality_accuracy(n in 10usize..1000) {
         let mut hll: Hll<DEFAULT_PRECISION> = Hll::new();
@@ -310,11 +268,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // СЕРИАЛИЗАЦИЯ: roundtrip должен сохранять кардинальность
-    // ------------------------------------------------------------------------
-
-    /// Сериализация и десериализация не должна менять кардинальность
     #[test]
     fn serialization_preserves_cardinality(hll in any_hll_strategy()) {
         let original_estimate = hll.estimate_cardinality();
@@ -342,7 +295,6 @@ proptest! {
         );
     }
 
-    /// Сериализация sparse HLL
     #[test]
     fn sparse_serialization_roundtrip(hll in sparse_hll_strategy()) {
         prop_assert!(hll.is_sparse(), "Expected sparse HLL");
@@ -364,7 +316,6 @@ proptest! {
         );
     }
 
-    /// Сериализация dense HLL
     #[test]
     fn dense_serialization_roundtrip(hll in dense_hll_strategy()) {
         let original_estimate = hll.estimate_cardinality();
@@ -388,11 +339,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // КОНВЕРСИЯ: sparse→dense должна сохранять кардинальность
-    // ------------------------------------------------------------------------
-
-    /// Конверсия sparse→dense не должна менять кардинальность
     #[test]
     fn sparse_to_dense_conversion_preserves_cardinality(
         elements in prop::collection::vec(element_strategy(), 50..200)
@@ -418,7 +364,6 @@ proptest! {
         );
     }
 
-    /// Автоматическая конверсия при превышении порога
     #[test]
     fn automatic_conversion_at_threshold(threshold in 100usize..1000) {
         let mut hll: Hll<DEFAULT_PRECISION> = Hll::with_threshold(threshold);
@@ -435,11 +380,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // THRESHOLD: различные пороги должны работать корректно
-    // ------------------------------------------------------------------------
-
-    /// HLL с разными порогами должны давать одинаковую кардинальность
     #[test]
     fn threshold_independence(
         elements in element_vec_strategy(),
@@ -463,11 +403,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // ПУСТЫЕ И ГРАНИЧНЫЕ СЛУЧАИ
-    // ------------------------------------------------------------------------
-
-    /// Пустой HLL должен давать кардинальность 0
     #[test]
     fn empty_hll_zero_cardinality(_unit in any::<()>()) {
         let hll: Hll<DEFAULT_PRECISION> = Hll::new();
@@ -480,7 +415,6 @@ proptest! {
         );
     }
 
-    /// Один элемент должен давать кардинальность ≈1
     #[test]
     fn single_element_cardinality(element in element_strategy()) {
         let mut hll: Hll<DEFAULT_PRECISION> = Hll::new();
@@ -495,11 +429,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // MERGE С САМИМ СОБОЙ
-    // ------------------------------------------------------------------------
-
-    /// Merge HLL с самим собой не должен менять кардинальность
     #[test]
     fn merge_with_self_idempotence(hll in any_hll_strategy()) {
         let original_estimate = hll.estimate_cardinality();
@@ -515,11 +444,6 @@ proptest! {
         );
     }
 
-    // ------------------------------------------------------------------------
-    // СТАТИСТИКА
-    // ------------------------------------------------------------------------
-
-    /// Статистика должна быть согласованной
     #[test]
     fn stats_consistency(hll in any_hll_strategy()) {
         let stats = hll.stats();
@@ -548,10 +472,6 @@ proptest! {
         }
     }
 }
-
-// ============================================================================
-// ДОПОЛНИТЕЛЬНЫЕ UNIT ТЕСТЫ ДЛЯ EDGE CASES
-// ============================================================================
 
 #[cfg(test)]
 mod edge_cases {

@@ -11,7 +11,8 @@ use crate::logging::slow_log::{SlowQueryEntry, SLOW_LOG_CONFIG, SLOW_LOG_METRICS
 pub struct SlowQueryLayer;
 
 impl SlowQueryLayer {
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self
     }
 }
@@ -127,16 +128,17 @@ mod tests {
     }
 
     /// Вспомогательная функция: захватывает lock и настраивает конфиг
-    /// Использует unwrap_or_else для обработки PoisonError
+    /// Использует [`unwrap_or_else`] для обработки [`PoisonError`]
     fn setup_test(
         threshold_ms: u64,
         sample_rate: f64,
     ) -> std::sync::MutexGuard<'static, ()> {
         let guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-
         let mut config = SLOW_LOG_CONFIG.write();
+
         config.threshold = Duration::from_millis(threshold_ms);
         config.sample_rate = sample_rate;
+
         drop(config);
 
         guard
@@ -146,7 +148,6 @@ mod tests {
     fn test_fast_query_not_logged() {
         let _guard = setup_test(100, 1.0);
         let subscriber = setup_test_subscriber();
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
 
         tracing::subscriber::with_default(subscriber, || {
@@ -155,10 +156,12 @@ mod tests {
                 "command_execution"
             );
             let _enter = span.enter();
+
             std::thread::sleep(Duration::from_millis(10));
         });
 
         let final_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
+
         assert_eq!(
             initial_count, final_count,
             "Fast query should not be logged as slow"
@@ -169,7 +172,6 @@ mod tests {
     fn test_slow_query_is_logged() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
 
         tracing::subscriber::with_default(subscriber, || {
@@ -178,10 +180,12 @@ mod tests {
                 "command_execution"
             );
             let _enter = span.enter();
+
             std::thread::sleep(Duration::from_millis(50));
         });
 
         let final_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
+
         assert!(final_count > initial_count, "Slow query should be logged");
     }
 
@@ -189,7 +193,6 @@ mod tests {
     fn test_non_command_spans_ignored() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
 
         tracing::subscriber::with_default(subscriber, || {
@@ -198,10 +201,12 @@ mod tests {
                 "network_operation"
             );
             let _enter = span.enter();
+
             std::thread::sleep(Duration::from_millis(50));
         });
 
         let final_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
+
         assert_eq!(
             initial_count, final_count,
             "Non-command spans should be ignored"
@@ -212,7 +217,6 @@ mod tests {
     fn test_sampling_reduces_logged_queries() {
         let _guard = setup_test(10, 0.0);
         let subscriber = setup_test_subscriber();
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
         let initial_sampled = SLOW_LOG_METRICS.get_stats().sampled_queries;
 
@@ -223,7 +227,9 @@ mod tests {
                     "command_execution"
                 );
                 let _enter = span.enter();
+
                 std::thread::sleep(Duration::from_millis(20));
+
                 drop(_enter);
             }
         });
@@ -245,7 +251,6 @@ mod tests {
     fn test_different_commands_tracked_separately() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
 
         tracing::subscriber::with_default(subscriber, || {
@@ -256,12 +261,15 @@ mod tests {
                     command = cmd
                 );
                 let _enter = span.enter();
+
                 std::thread::sleep(Duration::from_millis(20));
+
                 drop(_enter);
             }
         });
 
         let stats = SLOW_LOG_METRICS.get_stats();
+
         assert!(
             stats.total_slow_queries >= initial_count + 3,
             "Should have logged at least 3 slow queries"
@@ -272,9 +280,7 @@ mod tests {
     fn test_concurrent_spans() {
         let _guard = setup_test(10, 1.0);
         let subscriber = Arc::new(setup_test_subscriber());
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
-
         let handles: Vec<_> = (0..5)
             .map(|i| {
                 let sub = subscriber.clone();
@@ -286,6 +292,7 @@ mod tests {
                             thread = i
                         );
                         let _enter = span.enter();
+
                         std::thread::sleep(Duration::from_millis(60));
                     });
                 })
@@ -297,6 +304,7 @@ mod tests {
         }
 
         let final_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
+
         assert!(
             final_count >= initial_count + 5,
             "Should have logged 5 concurrent slow queries"
@@ -307,7 +315,6 @@ mod tests {
     fn test_nested_spans() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
-
         let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
 
         tracing::subscriber::with_default(subscriber, || {
@@ -325,11 +332,13 @@ mod tests {
                     "command_execution"
                 );
                 let _inner_enter = inner.enter();
+
                 std::thread::sleep(Duration::from_millis(20));
             }
         });
 
         let final_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
+
         assert!(
             final_count >= initial_count + 2,
             "Both nested spans should be logged"
@@ -344,6 +353,7 @@ mod tests {
         // Используем from_nanos для очень маленького threshold
         {
             let mut config = SLOW_LOG_CONFIG.write();
+
             config.threshold = Duration::from_nanos(1);
         }
 
@@ -358,6 +368,7 @@ mod tests {
         });
 
         let final_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
+
         assert!(
             final_count > initial_count,
             "With near-zero threshold, all queries should be slow"
@@ -370,9 +381,7 @@ mod tests {
         let result = tokio::task::spawn_blocking(|| {
             let _guard = setup_test(10, 1.0);
             let subscriber = setup_test_subscriber();
-
             let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
-
             // Создаём tokio runtime внутри блокирующей задачи
             let rt = tokio::runtime::Runtime::new().unwrap();
 

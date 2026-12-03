@@ -16,8 +16,10 @@ use crate::{
 pub struct ServerConfig {
     /// Адрес и порт для прослушивания входящих соединений.
     pub listen_address: std::net::SocketAddr,
+
     /// Конфигурация соединений (таймауты, лимиты, буферы).
     pub connection_config: ConnectionConfig,
+
     /// Таймаут для graceful shutdown, сек.
     pub shutdown_timeout: Duration,
 }
@@ -25,9 +27,13 @@ pub struct ServerConfig {
 /// Основной сервер для обработки TCP соединений.
 pub struct Server {
     config: ServerConfig,
+
     connection_manager: Arc<ConnectionManager>,
+
     engine: Arc<StorageEngine>,
+
     shutdown_tx: Option<oneshot::Sender<()>>,
+
     server_handle: Option<JoinHandle<Result<()>>>,
 }
 
@@ -56,7 +62,9 @@ impl Server {
     }
 
     /// Запускает сервер и начинает принимать входящие соединения.
-    /// Ожидает LocalSet / current-thread runtime.
+    /// Ожидает [`LocalSet`] / current-thread runtime.
+    ///
+    /// # Errors
     pub async fn start(&mut self) -> Result<()> {
         let listener = TcpListener::bind(self.config.listen_address)
             .await
@@ -77,6 +85,8 @@ impl Server {
 
     /// Graceful остановка сервера.
     /// Ждет завершения активных соединений до указанного таймаута.
+    ///
+    /// # Errors
     pub async fn shutdown(&mut self) -> Result<()> {
         info!("Initiating server shutdown...");
 
@@ -98,6 +108,7 @@ impl Server {
     }
 
     /// Получение текущей статистики по соединениям.
+    #[must_use]
     pub fn connection_stats(&self) -> ConnectionStats {
         ConnectionStats {
             active_connections: self.connection_manager.active_connections(),
@@ -275,6 +286,8 @@ impl Default for ServerConfig {
 
 /// Устаревшая функция для совместимости, обрабатывает соединение вручную.
 /// TODO: удалить после внедрения полноценного Server.
+///
+/// # Errors
 #[deprecated(note = "Use Server struct instead")]
 pub async fn handle_connection(
     socket: tokio::net::TcpStream,
@@ -368,7 +381,7 @@ mod tests {
     use crate::InMemoryStore;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn server_accepts_connection_and_handles_ping_quit() -> Result<()> {
+    async fn test_server_accepts_connection_and_handles_ping_quit() -> Result<()> {
         // Конфиг — будем вручную создавать listener и передавать в run_server
         let conn_cfg = ConnectionConfig {
             read_timeout: Duration::from_secs(5),
@@ -446,7 +459,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn server_shutdown_via_channel() -> Result<()> {
+    async fn test_server_shutdown_via_channel() -> Result<()> {
         let conn_cfg = ConnectionConfig::default();
         let engine = Arc::new(StorageEngine::Memory(InMemoryStore::new()));
         let manager = Arc::new(ConnectionManager::new(conn_cfg.clone()));

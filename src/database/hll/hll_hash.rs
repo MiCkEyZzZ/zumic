@@ -35,41 +35,52 @@ pub struct SipHasher {
 pub struct HashMetrics {
     /// Среднее время хещирования
     pub avg_hash_time_ns: f64,
+
     /// задержка p50
     pub p50_ns: f64,
+
     /// задержка p95
     pub p95_ns: f64,
+
     /// Пропускная способность (элементов в секунду)
     pub throughput_ops_sec: f64,
+
     /// Стандартное отклонение распредления индексов регистров
     pub register_index_stddev: f64,
+
     /// Среднее относительная ошибка HLL
     pub avg_relative_error: f64,
+
     /// Максимальная относительная ошибка HLL
     pub max_relative_error: f64,
 }
 
 impl MurmurHasher {
+    #[must_use]
     pub fn new(seed: u64) -> Self {
         Self { seed }
     }
 
+    #[must_use]
     pub fn with_default_seed() -> Self {
         Self::new(0)
     }
 }
 
 impl XxHasher {
+    #[must_use]
     pub fn new(seed: u64) -> Self {
         Self { seed }
     }
 
+    #[must_use]
     pub fn with_default_seed() -> Self {
         Self::new(0)
     }
 }
 
 impl SipHasher {
+    #[must_use]
     pub fn new(
         key0: u64,
         key1: u64,
@@ -77,6 +88,7 @@ impl SipHasher {
         Self { key0, key1 }
     }
 
+    #[must_use]
     pub fn with_default_key() -> Self {
         Self::new(0, 0)
     }
@@ -143,13 +155,13 @@ impl HllHasher for SipHasher {
     }
 }
 
+/// # Panics
 pub fn benchmark_hasher<H: HllHasher, const P: usize>(
     hasher: &H,
     num_samples: usize,
 ) -> HashMetrics {
     let mut times = Vec::with_capacity(num_samples);
     let mut hll = HllDense::<P>::new();
-
     let m = 1 << P;
     let mut index_counts = vec![0usize; m];
     let mut errors = Vec::with_capacity(num_samples);
@@ -158,9 +170,9 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
     for i in 0..num_samples {
         let data = format!("item_{i}");
         let bytes = data.as_bytes();
-
         let start = Instant::now();
         let hash = hasher.hash_bytes(bytes);
+
         times.push(start.elapsed().as_nanos() as f64);
 
         // HLL
@@ -175,8 +187,10 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
 
         // относительная ошибка
         true_cardinality += 1;
+
         let est = hll.estimate();
         let rel_error = ((est as f64 - true_cardinality as f64) / true_cardinality as f64).abs();
+
         errors.push(rel_error);
     }
 
@@ -187,7 +201,6 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
     let p95_idx = ((num_samples as f64 * 0.95).ceil() as usize).min(num_samples - 1);
     let p95 = times[p95_idx];
     let throughput_ops_sec = 1_000_000_000.0 / avg_time;
-
     // Стандартное отклонение распределения индексов регистров
     let mean = num_samples as f64 / m as f64;
     let var = index_counts
@@ -199,7 +212,6 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
         .sum::<f64>()
         / m as f64;
     let register_index_stddev = var.sqrt();
-
     let avg_relative_error = errors.iter().sum::<f64>() / errors.len() as f64;
     let max_relative_error = errors.iter().cloned().reduce(f64::max).unwrap_or(0.0);
 
@@ -273,16 +285,15 @@ mod tests {
         const P: usize = 10;
         let hasher = SipHasher::default();
         let metrics = benchmark_hasher::<_, P>(&hasher, 10000);
-
         // Стандартное отклонение должно быть меньше ~2 * среднее
         let expected_mean = 10000.0 / (1 << P) as f64;
+
         assert!(metrics.register_index_stddev < expected_mean * 2.0);
     }
 
     #[test]
     fn test_murmur_hasher() {
         let hasher = MurmurHasher::default();
-
         let hash1 = hasher.hash_bytes(b"foo");
         let hash2 = hasher.hash_bytes(b"foo");
         let hash3 = hasher.hash_bytes(b"bar");
@@ -295,11 +306,9 @@ mod tests {
     #[test]
     fn test_murmur_high_bits_vary() {
         let h = MurmurHasher::default();
-
         // две строки, отличающиеся в «высоких» частях
         let a = b"\x80\x00\x00\x00low";
         let b = b"\x00\x00\x00\x00low";
-
         let ha = h.hash_bytes(a);
         let hb = h.hash_bytes(b);
 
@@ -312,7 +321,6 @@ mod tests {
     #[test]
     fn test_xxhash() {
         let hasher = XxHasher::default();
-
         let hash1 = hasher.hash_bytes(b"foo");
         let hash2 = hasher.hash_bytes(b"foo");
         let hash3 = hasher.hash_bytes(b"bar");
@@ -325,7 +333,6 @@ mod tests {
     #[test]
     fn test_siphash() {
         let hasher = SipHasher::default();
-
         let hash1 = hasher.hash_bytes(b"foo");
         let hash2 = hasher.hash_bytes(b"foo");
         let hash3 = hasher.hash_bytes(b"bar");
@@ -340,9 +347,7 @@ mod tests {
         let h1 = SipHasher::new(0, 0);
         let h2 = SipHasher::new(1, 0);
         let h3 = SipHasher::new(0, 1);
-
         let data = b"hello world";
-
         let r1 = h1.hash_bytes(data);
         let r2 = h2.hash_bytes(data);
         let r3 = h3.hash_bytes(data);
@@ -355,7 +360,6 @@ mod tests {
     #[test]
     fn test_siphash_empty_input() {
         let hasher = SipHasher::default();
-
         let h1 = hasher.hash_bytes(b"");
         let h2 = hasher.hash_bytes(b"");
 
@@ -370,6 +374,7 @@ mod tests {
             let data = vec![42u8; len];
             let h1 = hasher.hash_bytes(&data);
             let h2 = hasher.hash_bytes(&data);
+
             assert_eq!(h1, h2);
         }
     }
@@ -378,7 +383,6 @@ mod tests {
     fn test_murmur_seed() {
         let hasher1 = MurmurHasher::new(0);
         let hasher2 = MurmurHasher::new(42);
-
         let hash1 = hasher1.hash_bytes(b"foo");
         let hash2 = hasher2.hash_bytes(b"foo");
 
@@ -396,6 +400,7 @@ mod tests {
         for i in 0..10000 {
             let data = format!("item_{i}");
             let hash = hasher.hash_bytes(data.as_bytes());
+
             hashes.push(hash);
         }
 
@@ -414,7 +419,6 @@ mod tests {
     #[test]
     fn test_single_byte() {
         let hasher = MurmurHasher::default();
-
         let hash1 = hasher.hash_bytes(&[0]);
         let hash2 = hasher.hash_bytes(&[1]);
         let hash3 = hasher.hash_bytes(&[255]);
@@ -427,7 +431,6 @@ mod tests {
     #[test]
     fn test_empty_input_determinism() {
         let hasher = MurmurHasher::default();
-
         let h1 = hasher.hash_bytes(b"");
         let h2 = hasher.hash_bytes(b"");
 
@@ -440,6 +443,7 @@ mod tests {
 
         for len in 0..100 {
             let data = vec![42u8; len];
+
             assert_eq!(hasher.hash_bytes(&data), hasher.hash_bytes(&data));
         }
     }

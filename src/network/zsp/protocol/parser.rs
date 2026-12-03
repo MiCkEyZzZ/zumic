@@ -5,7 +5,7 @@ use crate::{
     SetNxCommand, StoreCommand, Value,
 };
 
-/// RawCommand → ExeCommand
+/// [`RawCommand`] → [`ExeCommand`]
 trait IntoExecutable {
     fn into_executable(self) -> Result<StoreCommand, ParseError>;
 }
@@ -53,12 +53,14 @@ impl IntoExecutable for ZSPCommand {
 
 /// Main entry point: parsing a frame and converting it into an
 /// executable command.
+///
+/// # Errors
 pub fn parse_command(frame: ZspFrame) -> Result<StoreCommand, ParseError> {
     let raw_cmd = parse_raw_command(frame)?;
     raw_cmd.into_executable()
 }
 
-/// Intermediate step: ZspFrame → RawCommand
+/// Intermediate step: [`ZspFrame`] → [`RawCommand`]
 fn parse_raw_command(frame: ZspFrame) -> Result<ZSPCommand, ParseError> {
     match frame {
         ZspFrame::Array(items) if !items.is_empty() => {
@@ -77,8 +79,8 @@ fn parse_raw_command(frame: ZspFrame) -> Result<ZSPCommand, ParseError> {
     }
 }
 
-/// Parsing command string and arguments from ZspFrame array →
-/// RawCommand
+/// Parsing command string and arguments from [`ZspFrame`] array →
+/// [`RawCommand`]
 fn parse_from_str_command(
     cmd: &str,
     items: &[ZspFrame],

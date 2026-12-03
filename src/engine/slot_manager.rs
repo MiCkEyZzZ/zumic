@@ -12,16 +12,21 @@ use crate::{Result as SmResult, SlotManagerError};
 
 /// Идентификатор шарда (node) в кластере.
 pub type ShardId = usize;
+
 /// Идентификатор слота (0..16383).
 pub type SlotId = u16;
 
 /// Количество слотов (фиксировано, совместимо с Redis).
 const TOTAL_SLOTS: u16 = 16384;
+
 /// Коэффициент для принятия решения о ребалансинге:
-/// если max_load / min_load > REBALANCE_THRESHOLD → рассматриваем ребаланс.
+/// если `max_load` / `min_load` > `REBALANCE_THRESHOLD` → рассматриваем
+/// ребаланс.
 const REBALANCE_THRESHOLD: f64 = 1.5;
+
 /// Порог доступа к слоту, выше которого слот считается "hot".
 const HOT_KEY_THRESHOLD: u64 = 100;
+
 /// Максимальное количество слотов, планируемых к миграции за одну операцию.
 const MIGRATION_BATCH_SIZE: usize = 64;
 
@@ -42,13 +47,6 @@ pub enum SlotState {
 
 /// Агрегированные метрики нагрузки, которые можно заполнять
 /// периодическим агрегатором (background worker).
-///
-/// Поля:
-/// - `operations_per_second` — приблизительные операции/секунду по каждому
-///   шарду;
-/// - `hot_keys` — map "ключ -> счётчик" (на текущий момент простая реализация);
-/// - `slot_access_count` — агрегированное число обращений по слоту;
-/// - `last_updated` — момент последнего обновления агрегата.
 #[derive(Debug, Clone)]
 pub struct LoadMetrics {
     pub operations_per_second: HashMap<ShardId, u64>,
@@ -58,8 +56,6 @@ pub struct LoadMetrics {
 }
 
 /// Задача миграции для одного слота.
-/// Хранит прогресс миграции и список ключей, если он заполняется во время
-/// сканирования шарда.
 #[derive(Debug)]
 pub struct MigrationTask {
     pub slot: SlotId,
@@ -72,15 +68,6 @@ pub struct MigrationTask {
 }
 
 /// Управляет присвоениями слотов, очередью миграций и метриками.
-///
-/// Поля (основные):
-/// - `slot_assignments` — вектор длинной TOTAL_SLOTS, состояние каждого слота.
-/// - `slot_map_version` — атомарная версия map'ы (инкрементируется при
-///   изменениях).
-/// - `shard_ops` — вектор атомиков по шардам (hot-path счётчики операций).
-/// - `slot_access` — вектор атомиков по слотам (hot-path счётчики доступа).
-/// - `load_metrics` — агрегированные метрики (для UI, operator API и тестов).
-/// - `active_migrations` / `migration_queue` — управление миграциями.
 #[derive(Debug)]
 pub struct SlotManager {
     slot_assignments: Arc<RwLock<Vec<SlotState>>>,
@@ -112,8 +99,9 @@ pub struct ConsistentHashRing {
 
 impl ConsistentHashRing {
     /// Создание кольца с `shard_count` узлами и `virtual_nodes_per_shard`
-    /// виртуальными нодами. Использует `DefaultHasher` (SipHash или
+    /// виртуальными нодами. Использует `DefaultHasher` ([`SipHash`] или
     /// реализация std).
+    #[must_use]
     pub fn new(
         shard_count: usize,
         virtual_nodes_per_shard: usize,
@@ -129,7 +117,8 @@ impl ConsistentHashRing {
             }
         }
 
-        let mut sorted_hashes: Vec<u64> = nodes.keys().cloned().collect();
+        let mut sorted_hashes: Vec<u64> = nodes.keys().copied().collect();
+
         sorted_hashes.sort_unstable();
 
         Self {
@@ -140,16 +129,18 @@ impl ConsistentHashRing {
     }
 
     /// Поиск шарда по строковому ключу.
-    ///
-    /// Примечание: это упрощённая реализация; для больших колец имеет смысл
-    /// избегать выделения/сортировки при каждом изменении, а также
-    /// использовать более быстрый hasher.
+    // Примечание: это упрощённая реализация; для больших колец имеет смысл
+    // избегать выделения/сортировки при каждом изменении, а также
+    // использовать более быстрый hasher.
+    #[must_use]
     pub fn get_shard(
         &self,
         key: &str,
     ) -> ShardId {
         let mut hasher = DefaultHasher::new();
+
         key.hash(&mut hasher);
+
         let key_hash = hasher.finish();
 
         match self.sorted_hashes.binary_search(&key_hash) {
@@ -172,12 +163,18 @@ impl ConsistentHashRing {
     ) {
         for virtual_node in 0..self.virtual_nodes_per_shard {
             let mut hasher = DefaultHasher::new();
+
             format!("shard-{shard_id}-vnode-{virtual_node}").hash(&mut hasher);
+
             let hash = hasher.finish();
+
             self.nodes.insert(hash, shard_id);
         }
-        let mut v: Vec<u64> = self.nodes.keys().cloned().collect();
+
+        let mut v: Vec<u64> = self.nodes.keys().copied().collect();
+
         v.sort_unstable();
+
         self.sorted_hashes = v;
     }
 
@@ -187,23 +184,20 @@ impl ConsistentHashRing {
         shard_id: ShardId,
     ) {
         self.nodes.retain(|_, &mut id| id != shard_id);
-        let mut v: Vec<u64> = self.nodes.keys().cloned().collect();
+
+        let mut v: Vec<u64> = self.nodes.keys().copied().collect();
         v.sort_unstable();
         self.sorted_hashes = v;
     }
 }
 
 impl SlotManager {
-    /// Создание SlotManager с `shard_count` шардов и начальным round-robin
+    /// Создание [`SlotManager`] с `shard_count` шардов и начальным round-robin
     /// распределением 16384 слотов между ними.
-    ///
-    /// Производительность:
-    /// - `record_operation` — lock-free (атомики), подходит для высокочастотных
-    ///   путей.
-    /// - Операции управления slot_map используют `RwLock` (корректно для редких
-    ///   изменений).
+    #[must_use]
     pub fn new(shard_count: usize) -> Self {
         let mut vec_assignments = vec![SlotState::Stable(0); TOTAL_SLOTS as usize];
+
         for slot in 0..TOTAL_SLOTS {
             let shard_id = (slot as usize) % shard_count;
             vec_assignments[slot as usize] = SlotState::Stable(shard_id);
@@ -243,16 +237,19 @@ impl SlotManager {
 
     /// Получение `ShardId`, обслуживающий конкретный слот.
     ///
-    /// Возвращает `None`, если `slot` выходит за пределы TOTAL_SLOTS.
+    /// # Panics
+    #[must_use]
     pub fn get_slot_shard(
         &self,
         slot: SlotId,
     ) -> Option<ShardId> {
         let assignments = self.slot_assignments.read().unwrap();
         let idx = slot as usize;
+
         if idx >= assignments.len() {
             return None;
         }
+
         match &assignments[idx] {
             SlotState::Stable(s) => Some(*s),
             SlotState::Migrating { from, .. } => Some(*from),
@@ -261,7 +258,7 @@ impl SlotManager {
     }
 
     /// Для ключа (строка в протоколе Redis) вычисляет шард.
-    /// Берёт слот через `calculate_slot` и затем `get_slot_shard`.
+    #[must_use]
     pub fn get_key_shard(
         &self,
         key: &str,
@@ -273,6 +270,7 @@ impl SlotManager {
     /// Вычисляет слот по ключу с поддержкой hash-tag синтаксиса `{tag}`:
     /// если ключ содержит `{...}`, то хешируется только содержимое внутри
     /// фигурных скобок.
+    #[must_use]
     pub fn calculate_slot(
         &self,
         key: &str,
@@ -280,10 +278,11 @@ impl SlotManager {
         let hash_key = if let Some(start) = key.find('{') {
             if let Some(end) = key[start + 1..].find('}') {
                 let tag = &key[start + 1..start + 1 + end];
-                if !tag.is_empty() {
-                    tag
-                } else {
+
+                if tag.is_empty() {
                     key
+                } else {
+                    tag
                 }
             } else {
                 key
@@ -296,10 +295,6 @@ impl SlotManager {
     }
 
     /// Записывает факт операции по ключу — hot-path: только атомики.
-    ///
-    /// Важно: это не обновляет агрегированный `load_metrics` напрямую — он
-    /// должен быть заполнен периодическим агрегатором (background worker),
-    /// чтобы не тратить CPU в hot-path.
     pub fn record_operation(
         &self,
         key: &str,
@@ -321,13 +316,8 @@ impl SlotManager {
 
     /// Возвращает `true`, если по текущим метрикам стоит инициировать ребаланс.
     ///
-    /// Правила:
-    /// - Если присутствуют агрегированные метрики
-    ///   (`load_metrics.operations_per_second`), они имеют приоритет.
-    /// - Иначе используется быстрый fallback на атомики `shard_ops`.
-    /// - Также учитывается интервал `rebalance_interval` — если недавно делался
-    ///   ребаланс, пропускаем (кроме случая, когда у нас есть явные
-    ///   агрегированные метрики).
+    /// # Panics
+    #[must_use]
     pub fn should_rebalance(&self) -> bool {
         // Если недавно уже делали ребаланс и нет агрегированных метрик - отбой.
         let last_rebalance = *self.last_rebalance.lock().unwrap();
@@ -379,17 +369,8 @@ impl SlotManager {
 
     /// Планирует (и ставит в очередь) миграции слотов для ребалансинга.
     ///
-    /// Возвращает список спланированных пар (slot, from_shard, to_shard).
-    ///
-    /// Алгоритм:
-    /// 1. Сначала пытается использовать агрегированные `load_metrics` (если они
-    ///    непустые).
-    /// 2. Если агрегированных метрик нет — использует атомики `shard_ops` и
-    ///    `slot_access`.
-    ///
-    /// Примечание: реальное копирование данных между шардами не реализовано
-    /// здесь — этот модуль только планирует и отслеживает состояние слотов
-    /// и задач миграции.
+    /// # Panics
+    #[must_use]
     pub fn trigger_rebalance(&self) -> Vec<(SlotId, ShardId, ShardId)> {
         // Предпочитаем агрегированные метрики, если они есть (оператор / тесты /
         // агрегатор)
@@ -480,13 +461,13 @@ impl SlotManager {
 
         let mut overloaded: Vec<(ShardId, u64)> = shard_loads
             .iter()
-            .cloned()
+            .copied()
             .filter(|(_, load)| (*load as f64) > avg_load * REBALANCE_THRESHOLD)
             .collect();
 
         let mut underloaded: Vec<(ShardId, u64)> = shard_loads
             .iter()
-            .cloned()
+            .copied()
             .filter(|(_, load)| (*load as f64) < avg_load / REBALANCE_THRESHOLD)
             .collect();
 
@@ -520,9 +501,11 @@ impl SlotManager {
 
         if !migrations.is_empty() {
             let mut queue = self.migration_queue.lock().unwrap();
+
             for m in &migrations {
                 queue.push_back(*m);
             }
+
             *self.last_rebalance.lock().unwrap() = Instant::now();
         }
 
@@ -532,7 +515,7 @@ impl SlotManager {
     /// Создаёт задачу миграции: переводит слот в состояние `Migrating` и
     /// регистрирует задачу.
     ///
-    /// Возвращает типизированную ошибку `SlotManagerError` через `SmResult`.
+    /// # Errors
     pub fn start_slot_migration(
         &self,
         slot: SlotId,
@@ -579,7 +562,10 @@ impl SlotManager {
         Ok(())
     }
 
-    /// Завершает миграцию: переводит слот в Stable(to_shard) и удаляет задачу.
+    /// Завершает миграцию: переводит слот в `Stable(to_shard)` и удаляет
+    /// задачу.
+    ///
+    /// # Errors
     pub fn complete_slot_migration(
         &self,
         slot: SlotId,
@@ -612,6 +598,8 @@ impl SlotManager {
     }
 
     /// Откатывает миграцию — возвращает слот в `Stable(from_shard)`.
+    ///
+    /// # Errors
     pub fn rollback_migration(
         &self,
         slot: SlotId,
@@ -644,6 +632,9 @@ impl SlotManager {
     }
 
     /// Возвращает список горячих ключей (по агрегированным метрикам).
+    ///
+    /// # Panics
+    #[must_use]
     pub fn get_hot_keys(&self) -> Vec<(String, u64)> {
         let metrics = self.load_metrics.read().unwrap();
         let mut hot_keys: Vec<_> = metrics
@@ -658,6 +649,7 @@ impl SlotManager {
     }
 
     /// Вероятностное распределение нагрузки по шардам (использует атомики).
+    #[must_use]
     pub fn get_load_distribution(&self) -> HashMap<ShardId, f64> {
         let mut distribution = HashMap::new();
         let mut total = 0u64;
@@ -678,6 +670,9 @@ impl SlotManager {
     }
 
     /// Информация о прогрессе активных миграций.
+    ///
+    /// # Panics
+    #[must_use]
     pub fn get_migration_status(&self) -> Vec<(SlotId, ShardId, ShardId, f64)> {
         let active_migrations = self.active_migrations.lock().unwrap();
         active_migrations
@@ -694,6 +689,8 @@ impl SlotManager {
     }
 
     /// Сброс метрик (и атомиков).
+    ///
+    /// # Panics
     pub fn reset_metrics(&self) {
         // Reset aggregated load_metrics
         let mut metrics = self.load_metrics.write().unwrap();
@@ -710,6 +707,7 @@ impl SlotManager {
         }
     }
 
+    #[must_use]
     pub fn get_slot_map_version(&self) -> u64 {
         self.slot_map_version.load(Ordering::SeqCst)
     }
@@ -746,9 +744,11 @@ fn crc16(data: &[u8]) -> u16 {
     ];
 
     let mut crc = 0u16;
+
     for &byte in data {
-        crc = (crc << 8) ^ CRC16_TAB[((crc >> 8) ^ byte as u16) as usize];
+        crc = (crc << 8) ^ CRC16_TAB[((crc >> 8) ^ u16::from(byte)) as usize];
     }
+
     crc
 }
 
@@ -764,10 +764,12 @@ mod tests {
     fn test_slot_calculation() {
         let manager = SlotManager::new(3);
         let slot = manager.calculate_slot("mykey");
+
         assert!(slot < TOTAL_SLOTS);
 
         let slot1 = manager.calculate_slot("user:{123}:profile");
         let slot2 = manager.calculate_slot("user:{123}:settings");
+
         assert_eq!(slot1, slot2); // Should map to same slot due to hash tag
     }
 
@@ -792,6 +794,7 @@ mod tests {
         assert!(manager.start_slot_migration(slot, 0, 1).is_ok());
 
         let assignments = manager.slot_assignments.read().unwrap();
+
         match &assignments[slot as usize] {
             SlotState::Migrating { from, to, .. } => {
                 assert_eq!(*from, 0);
@@ -801,6 +804,7 @@ mod tests {
         }
 
         drop(assignments);
+
         assert!(manager.complete_slot_migration(slot).is_ok());
         assert_eq!(manager.get_slot_shard(slot), Some(1));
     }

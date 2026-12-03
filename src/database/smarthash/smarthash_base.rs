@@ -32,8 +32,9 @@ pub struct SmartHash {
 }
 
 impl SmartHash {
-    /// Создаёт пустой SmartHash (начинаем в Zip‑режиме).
-    pub fn new() -> Self {
+    /// Создаёт пустой `SmartHash` (начинаем в Zip‑режиме).
+    #[must_use]
+    pub const fn new() -> Self {
         SmartHash {
             repr: Repr::Zip(Vec::new()),
             pending_downgrade: false,
@@ -41,6 +42,7 @@ impl SmartHash {
     }
 
     /// Возвращает количество элементов в структуре.
+    #[must_use]
     pub fn len(&self) -> usize {
         match &self.repr {
             Repr::Zip(v) => v.len(),
@@ -49,11 +51,13 @@ impl SmartHash {
     }
 
     /// Возвращает `true`, если структура не содержит элементов.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Проверяет наличие ключа.
+    #[must_use]
     pub fn contains(
         &self,
         key: &Sds,
@@ -108,6 +112,7 @@ impl SmartHash {
 
     /// Возвращает ссылку на значение, соответствующее заданному
     /// ключу, если оно существует.
+    #[must_use]
     pub fn get(
         &self,
         key: &Sds,
@@ -154,6 +159,7 @@ impl SmartHash {
     }
 
     /// HGETALL: в виде Vec<(String, String)>
+    #[must_use]
     pub fn get_all(&self) -> Vec<(String, String)> {
         self.entries()
             .into_iter()
@@ -185,6 +191,7 @@ impl SmartHash {
     }
 
     /// Список всех ключей (ненумерованный порядок).
+    #[must_use]
     pub fn keys(&self) -> Vec<Sds> {
         match &self.repr {
             Repr::Zip(v) => v.iter().map(|(k, _)| k.clone()).collect(),
@@ -193,6 +200,7 @@ impl SmartHash {
     }
 
     /// Список всех значений.
+    #[must_use]
     pub fn values(&self) -> Vec<Sds> {
         match &self.repr {
             Repr::Zip(v) => v.iter().map(|(_, v)| v.clone()).collect(),
@@ -201,6 +209,7 @@ impl SmartHash {
     }
 
     /// Список всех пар (key, value).
+    #[must_use]
     pub fn entries(&self) -> Vec<(Sds, Sds)> {
         match &self.repr {
             Repr::Zip(v) => v.clone(),
@@ -282,6 +291,7 @@ mod tests {
         let value = Sds::from_str("value1");
 
         smart_hash.insert(key.clone(), value.clone());
+
         assert_eq!(smart_hash.get(&key), Some(&value));
     }
 
@@ -290,7 +300,9 @@ mod tests {
         let mut sh = SmartHash::new();
         let k = Sds::from_str("kin");
         let v = Sds::from_str("za");
+
         sh.insert(k.clone(), v);
+
         assert!(sh.remove(&k));
         assert!(!sh.contains(&k));
         assert!(sh.is_empty());
@@ -299,11 +311,13 @@ mod tests {
     #[test]
     fn test_auto_convert_to_map_and_lazy_downgrade() {
         let mut sh = SmartHash::new();
+
         // переполним Zip → Map
         for i in 0..(THRESHOLD + 1) {
             let k = Sds::from_str(&i.to_string());
             sh.insert(k, Sds::from_str("v"));
         }
+
         assert!(matches!(sh.repr, Repr::Map(_)));
 
         // удалим всё
@@ -311,11 +325,13 @@ mod tests {
             let k = Sds::from_str(&i.to_string());
             assert!(sh.remove(&k));
         }
+
         // ещё не downgraded
         assert!(sh.pending_downgrade);
 
         // на первой же hset произойдёт downgrade
         sh.insert(Sds::from_str("x"), Sds::from_str("y"));
+
         assert!(!sh.pending_downgrade);
         assert!(matches!(sh.repr, Repr::Zip(_)));
     }
@@ -328,36 +344,54 @@ mod tests {
             (Sds::from_str("b"), Sds::from_str("2")),
             (Sds::from_str("c"), Sds::from_str("3")),
         ];
+
         sh.extend(pairs.clone());
+
         let mut got: Vec<_> = sh.iter().collect();
         let mut expected: Vec<_> = pairs.iter().map(|(k, v)| (k, v)).collect();
+
         got.sort_by_key(|(a, _)| *a);
         expected.sort_by_key(|(a, _)| *a);
+
         assert_eq!(got, expected);
     }
 
     #[test]
     fn test_len_and_clear() {
         let mut sh = SmartHash::new();
+
         assert_eq!(sh.len(), 0);
+
         sh.insert(Sds::from_str("a"), Sds::from_str("1"));
+
         assert_eq!(sh.len(), 1);
+
         sh.clear();
+
         assert_eq!(sh.len(), 0);
     }
 
     #[test]
     fn test_keys_values_entries_hget_all() {
         let mut sh = SmartHash::new();
+
         sh.insert(Sds::from_str("x"), Sds::from_str("10"));
         sh.insert(Sds::from_str("y"), Sds::from_str("20"));
+
         let keys = sh.keys();
+
         assert!(keys.contains(&Sds::from_str("x")));
+
         let values = sh.values();
+
         assert!(values.contains(&Sds::from_str("20")));
+
         let entries = sh.entries();
+
         assert!(entries.iter().any(|(k, _)| k == &Sds::from_str("y")));
+
         let frame = sh.get_all();
+
         assert!(frame.iter().any(|(k, v)| k == "x" && v == "10"));
     }
 
@@ -369,14 +403,21 @@ mod tests {
             (Sds::from_str("y"), Sds::from_str("20")),
             (Sds::from_str("z"), Sds::from_str("30")),
         ];
+
         // Использование расширения
         sh.extend(pairs.clone());
+
         let mut got: Vec<_> = sh.iter().collect();
+
         // Сортировать по ключу для стабильности
         got.sort_by_key(|(a, _)| *a);
+
         let mut expected = pairs.clone();
+
         expected.sort_by(|(a, _), (b, _)| a.cmp(b));
+
         let expected_refs: Vec<_> = expected.iter().map(|(k, v)| (k, v)).collect();
+
         assert_eq!(got, expected_refs);
     }
 
@@ -387,7 +428,9 @@ mod tests {
             (Sds::from_str("k2"), Sds::from_str("v2")),
         ];
         let sh: SmartHash = pairs.clone().into_iter().collect();
+
         assert_eq!(sh.len(), 2);
+
         for (k, v) in pairs {
             assert_eq!(sh.get(&k), Some(&v));
         }

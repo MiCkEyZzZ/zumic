@@ -7,7 +7,7 @@ use owo_colors::OwoColorize;
 use sysinfo::System;
 
 /// Полный баннер с информацией о сервере.
-pub const ASCII_FULL: &str = r#"
+pub const ASCII_FULL: &str = r"
     Zumic {version}
     ----------------------------------------------
     Mode:             {mode}
@@ -21,12 +21,12 @@ pub const ASCII_FULL: &str = r#"
     Memory:           {mem_value} {mem_unit}
     Git:              {git}
     Build:            {git} ({build_time})
-"#;
+";
 
 /// Компактный баннер для вывода.
-pub const ASCII_COMPACT: &str = r#"
+pub const ASCII_COMPACT: &str = r"
 Zumic {version} — {mode} — {listen}:{port} — PID {pid}
-"#;
+";
 
 /// Вывод баннера сервера с информацией о конфигурации
 ///

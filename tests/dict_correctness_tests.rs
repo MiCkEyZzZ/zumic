@@ -171,14 +171,12 @@ fn test_single_element_lifecycle() {
     assert!(d.insert("foo", 1u32));
     assert_eq!(d.len(), 1);
     assert!(!d.is_empty());
-
     assert_eq!(d.get(&"foo"), Some(&1));
     assert_eq!(d.get(&"bar"), None);
 
     *d.get_mut(&"foo").unwrap() = 2;
 
     assert_eq!(d.get(&"foo"), Some(&2));
-
     assert!(d.remove(&"foo"));
     assert_eq!(d.len(), 0);
     assert!(d.is_empty());

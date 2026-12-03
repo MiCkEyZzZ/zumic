@@ -49,9 +49,7 @@ pub trait CommandExecute: std::fmt::Debug {
     /// # Параметры
     /// - `store` — ссылка на хранилище, над которым выполняется команда.
     ///
-    /// # Возвращает
-    /// - `Ok(Value)` — результат выполнения команды (например, полученное
-    ///   значение, количество, статус и т.д.).
+    /// # Errors
     /// - `Err(StoreError)` — если произошла ошибка при выполнении (например,
     ///   неверный тип, отсутствие ключа, сбой хранилища).
     fn execute(
@@ -186,8 +184,10 @@ pub enum Command {
 }
 
 impl Command {
+    #[allow(clippy::too_many_lines)]
     /// Возвращает имя команды.
-    pub fn name(&self) -> &'static str {
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
         match self {
             Command::Set(_) => "SET",
             Command::Get(_) => "GET",
@@ -295,7 +295,9 @@ impl Command {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     /// Возвращает ключ команды (если есть).
+    #[must_use]
     pub fn key(&self) -> Option<&[u8]> {
         match self {
             Command::Set(cmd) => Some(cmd.key.as_bytes()),
@@ -406,13 +408,13 @@ impl Command {
 }
 
 impl CommandExecute for Command {
+    #[allow(clippy::too_many_lines)]
     fn execute(
         &self,
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let start = Instant::now();
         let command_name = self.name();
-
         // Создаём tracker
         let mut tracker = SlowQueryTracker::new(command_name);
 
@@ -560,13 +562,14 @@ impl CommandExecute for Command {
 }
 
 impl CommandExecutor {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             client_addr: None,
             slot_id: None,
         }
     }
 
+    #[must_use]
     pub fn with_client_addr(
         mut self,
         addr: String,
@@ -575,6 +578,7 @@ impl CommandExecutor {
         self
     }
 
+    #[must_use]
     pub fn with_slot_id(
         mut self,
         slot_id: u16,
@@ -584,6 +588,8 @@ impl CommandExecutor {
     }
 
     /// Выполняет команду с slow query tracking и контекстом.
+    ///
+    /// # Errors
     pub fn execute(
         &self,
         command: &Command,

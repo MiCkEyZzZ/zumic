@@ -12,11 +12,11 @@ pub const TAG_NULL: u8 = 0x04;
 pub const TAG_LIST: u8 = 0x05;
 /// Хэш-таблица (map<Sds, Sds>)
 pub const TAG_HASH: u8 = 0x06;
-/// Упорядоченное множество (ZSet)
+/// Упорядоченное множество (`ZSet`)
 pub const TAG_ZSET: u8 = 0x07;
 /// Множество (Set<Sds>)
 pub const TAG_SET: u8 = 0x08;
-/// HyperLogLog
+/// `HyperLogLog`
 pub const TAG_HLL: u8 = 0x09;
 /// Поток (Stream)
 pub const TAG_SSTREAM: u8 = 0x0A;

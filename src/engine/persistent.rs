@@ -1,4 +1,5 @@
 use std::{
+    cmp::Ordering as CmpOrdering,
     collections::HashMap,
     io::Cursor,
     path::{Path, PathBuf},
@@ -13,7 +14,9 @@ use super::{
 };
 use crate::{
     engine::{
-        compaction::{CompactionConfig, CompactionMetrics, RecoveryStrategy, SnapshotInfo},
+        compaction::{
+            CompactionConfig, CompactionManager, CompactionMetrics, RecoveryStrategy, SnapshotInfo,
+        },
         recovery::{RecoveryManager, RecoveryMetrics},
         AofMetrics, CorruptionPolicy,
     },
@@ -21,19 +24,24 @@ use crate::{
     StoreError, StoreResult, Value,
 };
 
-/// Конфигурация для InPersistentStore с поддержкой компактизации.
+/// Конфигурация для [`InPersistentStore`] с поддержкой компактизации.
 #[derive(Debug, Clone)]
 pub struct PersistentStoreConfig {
     /// Конфигурация шардирования
     pub sharding: ShardingConfig,
+
     /// Политика синхронизации
     pub sync_policy: SyncPolicy,
+
     /// Политика обработки повреждений AOF при replay
     pub corruption_policy: CorruptionPolicy,
+
     /// Включить детальное логирование операций
     pub enable_operation_logging: bool,
+
     /// Конфигурация компактирования и снапшотов
     pub compaction: CompactionConfig,
+
     /// Стратегия восстановления
     pub recovery_strategy: RecoveryStrategy,
 }
@@ -43,18 +51,23 @@ pub struct PersistentStoreConfig {
 pub struct InPersistentStore {
     /// Sharded in-memory индекс для concurrent access
     index: ShardedIndex<Vec<u8>>,
+
     /// Журнал AOF, логирующий изменения (один для всех шардов)
     aof: Mutex<AofLog>,
+
     /// Менеджер компактирования и восстановления
     recovery_manager: Mutex<RecoveryManager>,
+
     /// Конфигурация хранилища
     #[allow(dead_code)]
     config: PersistentStoreConfig,
+
     /// Путь к AOF файлу
     aof_path: PathBuf,
 }
 
 impl InPersistentStore {
+    /// # Errors
     pub fn new<P: AsRef<Path>>(
         path: P,
         config: PersistentStoreConfig,
@@ -92,28 +105,46 @@ impl InPersistentStore {
         self.index.collect_metrics()
     }
 
+    /// # Panics
+    #[must_use]
     pub fn get_compaction_metrics(&self) -> Option<CompactionMetrics> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
-        recovery_guard.compaction_manager().map(|cm| cm.metrics())
+
+        recovery_guard
+            .compaction_manager()
+            .map(CompactionManager::metrics)
     }
 
+    /// # Panics
     pub fn get_recovery_metrics(&self) -> RecoveryMetrics {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         recovery_guard.recovery_metrics()
     }
 
+    ///  # Errors
+    ///
+    ///  # Panics
     pub fn trigger_compaction(&self) -> StoreResult<()> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
+
         recovery_guard.trigger_compaction()
     }
 
+    /// # Errors
+    ///
+    /// # Panics
     pub fn create_snapshot(&self) -> StoreResult<SnapshotInfo> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
+
         recovery_guard.create_snapshot()
     }
 
+    /// # Errors
+    ///
+    /// # Panics
     pub fn get_latest_snapshot_info(&self) -> StoreResult<Option<SnapshotInfo>> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
+
         if let Some(cm) = recovery_guard.compaction_manager() {
             cm.find_latest_snapshot()
         } else {
@@ -121,17 +152,21 @@ impl InPersistentStore {
         }
     }
 
+    /// Returns the current size of the AOF file in bytes.
+    #[must_use]
     pub fn get_aof_size(&self) -> u64 {
-        std::fs::metadata(&self.aof_path)
-            .map(|m| m.len())
-            .unwrap_or(0)
+        std::fs::metadata(&self.aof_path).map_or(0, |metadata| metadata.len())
     }
 
+    /// # Panics
     pub fn get_aof_metrics(&self) -> AofMetrics {
         let aof_guard = self.aof.lock().unwrap();
         aof_guard.metrics()
     }
 
+    /// # Errors
+    ///
+    /// # Panics
     pub fn shutdown(&self) -> StoreResult<()> {
         // Финальный flush AOF
         {
@@ -459,9 +494,10 @@ impl Storage for InPersistentStore {
                     }
                 }
                 if new_keys > 0 {
-                    // Берём ссылку на metrics, чтобы не пытаться переместить Option<ShardMetrics>
                     if let Some(metrics) = shard.metrics.as_ref() {
-                        metrics.key_count.fetch_add(new_keys, Ordering::Relaxed);
+                        metrics
+                            .key_count
+                            .fetch_add(new_keys, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
             });
@@ -482,7 +518,7 @@ impl Storage for InPersistentStore {
         }
 
         let mut result = vec![None; keys.len()];
-        let mut shard_ids: Vec<usize> = groups.keys().cloned().collect();
+        let mut shard_ids: Vec<usize> = groups.keys().copied().collect();
         shard_ids.sort_unstable();
 
         for sid in shard_ids {
@@ -501,7 +537,7 @@ impl Storage for InPersistentStore {
             })?;
 
             for (j, &(orig_idx, _)) in items.iter().enumerate() {
-                result[orig_idx] = shard_results[j].clone();
+                result[orig_idx].clone_from(&shard_results[j]);
             }
         }
 
@@ -662,7 +698,7 @@ impl Storage for InPersistentStore {
 
     /// Очищает всё in-memory содержимое всех шардов.
     fn flushdb(&self) -> StoreResult<()> {
-        for shard in self.index.all_shards().iter() {
+        for shard in self.index.all_shards() {
             shard.write(|data| {
                 let old_count = data.len() as u64;
                 data.clear();
@@ -673,6 +709,7 @@ impl Storage for InPersistentStore {
                 }
             });
         }
+
         Ok(())
     }
 
@@ -724,10 +761,12 @@ impl Storage for InPersistentStore {
 
             let mut buf = Vec::new();
             let entries_iter = entries_vec.into_iter().map(|(m, v)| (Sds::from_str(&m), v));
+
             write_stream(&mut buf, entries_iter).map_err(|e| StoreError::Io(e.into()))?;
 
             // Сохраняем в shard
             let was_new_key = !data.contains_key(key_b);
+
             data.insert(key_b.to_vec(), buf.clone());
 
             // Обновляем метрики через ссылку, не перемещая Option
@@ -762,9 +801,8 @@ impl Storage for InPersistentStore {
         let shard = self.index.get_shard(key_b);
 
         shard.read(|data| {
-            let raw = match data.get(key_b) {
-                Some(r) => r,
-                None => return Ok(None),
+            let Some(raw) = data.get(key_b) else {
+                return Ok(None);
             };
 
             let mut gs = GeoSet::new();
@@ -801,9 +839,8 @@ impl Storage for InPersistentStore {
         let shard = self.index.get_shard(key_b);
 
         shard.read(|data| {
-            let raw = match data.get(key_b) {
-                Some(r) => r,
-                None => return Ok(None),
+            let Some(raw) = data.get(key_b) else {
+                return Ok(None);
             };
 
             let mut rdr = StreamReader::new(Cursor::new(raw.as_slice()))
@@ -836,9 +873,8 @@ impl Storage for InPersistentStore {
         let shard = self.index.get_shard(key_b);
 
         shard.read(|data| {
-            let raw = match data.get(key_b) {
-                Some(r) => r,
-                None => return Ok(vec![]),
+            let Some(raw) = data.get(key_b) else {
+                return Ok(Vec::new());
             };
 
             let mut gs = GeoSet::new();
@@ -883,6 +919,7 @@ impl Storage for InPersistentStore {
         unit: &str,
     ) -> StoreResult<Vec<(String, f64, GeoPoint)>> {
         let center = self.geo_pos(key, member)?;
+
         if let Some(GeoPoint { lon, lat }) = center {
             self.geo_radius(key, lon, lat, radius, unit)
         } else {
@@ -897,7 +934,6 @@ impl Storage for InPersistentStore {
     ) -> StoreResult<usize> {
         let key_b = key.as_bytes();
         let shard = self.index.get_shard(key_b);
-
         // результат и буфер для новой сериализации чтобы залогировать в AOF позже
         let mut added = 0usize;
         let mut new_buf_opt: Option<Vec<u8>> = None;
@@ -907,6 +943,7 @@ impl Storage for InPersistentStore {
             if let Some(raw) = data.get(key_b) {
                 // существующее значение — парсим
                 let mut val = Value::from_bytes(raw)?;
+
                 match &mut val {
                     Value::Set(set) => {
                         for m in members {
@@ -923,14 +960,18 @@ impl Storage for InPersistentStore {
             } else {
                 // создаём новый set
                 let mut set = std::collections::HashSet::with_capacity(members.len());
+
                 for m in members {
                     if set.insert(m.clone()) {
                         added += 1;
                     }
                 }
+
                 let val = Value::Set(set);
                 let bytes = val.to_bytes();
+
                 data.insert(key_b.to_vec(), bytes.clone());
+
                 new_buf_opt = Some(bytes);
                 was_new_key = true;
             }
@@ -948,6 +989,7 @@ impl Storage for InPersistentStore {
         // Логируем в AOF только если изменили или создали ключ
         if let Some(buf) = new_buf_opt {
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_set(key_b, &buf)?;
         }
 
@@ -964,6 +1006,7 @@ impl Storage for InPersistentStore {
         shard.read(|data| {
             if let Some(raw) = data.get(key_b) {
                 let val = Value::from_bytes(raw)?;
+
                 match val {
                     Value::Set(set) => Ok(set.into_iter().collect()),
                     _ => Err(StoreError::WrongType("SMEMBERS: key is not a set".into())),
@@ -984,6 +1027,7 @@ impl Storage for InPersistentStore {
         shard.read(|data| {
             if let Some(raw) = data.get(key_b) {
                 let val = Value::from_bytes(raw)?;
+
                 match val {
                     Value::Set(set) => Ok(set.len()),
                     _ => Err(StoreError::WrongType("SCARD: key is not a set".into())),
@@ -1005,6 +1049,7 @@ impl Storage for InPersistentStore {
         shard.read(|data| {
             if let Some(raw) = data.get(key_b) {
                 let val = Value::from_bytes(raw)?;
+
                 match val {
                     Value::Set(set) => Ok(set.contains(member)),
                     _ => Err(StoreError::WrongType("SISMEMBER: key is not a set".into())),
@@ -1022,7 +1067,6 @@ impl Storage for InPersistentStore {
     ) -> StoreResult<usize> {
         let key_b = key.as_bytes();
         let shard = self.index.get_shard(key_b);
-
         let mut removed = 0usize;
         let mut new_buf_opt: Option<Vec<u8>> = None;
         let mut remove_key = false;
@@ -1030,6 +1074,7 @@ impl Storage for InPersistentStore {
         shard.write(|data| -> Result<(), StoreError> {
             if let Some(raw) = data.get(key_b) {
                 let mut val = Value::from_bytes(raw)?;
+
                 match &mut val {
                     Value::Set(set) => {
                         for m in members {
@@ -1059,6 +1104,7 @@ impl Storage for InPersistentStore {
         // если нужно — удаляем ключ и обновляем метрики
         if remove_key {
             let shard = self.index.get_shard(key_b);
+
             shard.write(|data| {
                 if data.remove(key_b).is_some() {
                     if let Some(metrics) = shard.metrics.as_ref() {
@@ -1066,10 +1112,13 @@ impl Storage for InPersistentStore {
                     }
                 }
             });
+
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_del(key_b)?;
         } else if let Some(buf) = new_buf_opt {
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_set(key_b, &buf)?;
         }
 
@@ -1087,16 +1136,21 @@ impl Storage for InPersistentStore {
         shard.read(|data| {
             if let Some(raw) = data.get(key_b) {
                 let val = Value::from_bytes(raw)?;
+
                 match val {
                     Value::Set(set) => {
                         let mut rng = thread_rng();
-                        if count == 1 {
-                            Ok(set.iter().cloned().choose(&mut rng).into_iter().collect())
-                        } else if count > 1 {
-                            let cnt = count as usize;
-                            Ok(set.into_iter().choose_multiple(&mut rng, cnt))
-                        } else {
-                            Ok(Vec::new())
+
+                        match count.cmp(&1) {
+                            CmpOrdering::Equal => {
+                                Ok(set.iter().cloned().choose(&mut rng).into_iter().collect())
+                            }
+                            CmpOrdering::Greater => {
+                                let cnt = usize::try_from(count).expect("count is positive");
+
+                                Ok(set.into_iter().choose_multiple(&mut rng, cnt))
+                            }
+                            CmpOrdering::Less => Ok(Vec::new()),
                         }
                     }
                     _ => Err(StoreError::WrongType(
@@ -1116,7 +1170,6 @@ impl Storage for InPersistentStore {
     ) -> StoreResult<Vec<Sds>> {
         let key_b = key.as_bytes();
         let shard = self.index.get_shard(key_b);
-
         let mut out = Vec::new();
         let mut new_buf_opt: Option<Vec<u8>> = None;
         let mut remove_key = false;
@@ -1124,10 +1177,12 @@ impl Storage for InPersistentStore {
         shard.write(|data| -> Result<(), StoreError> {
             if let Some(raw) = data.get(key_b) {
                 let mut val = Value::from_bytes(raw)?;
+
                 match &mut val {
                     Value::Set(set) => {
                         let mut rng = thread_rng();
-                        let cnt = if count <= 0 { 1 } else { count as usize };
+                        let cnt = usize::try_from(count).unwrap_or(1);
+
                         for _ in 0..cnt {
                             if let Some(item) = set.iter().cloned().choose(&mut rng) {
                                 set.remove(&item);
@@ -1136,6 +1191,7 @@ impl Storage for InPersistentStore {
                                 break;
                             }
                         }
+
                         if set.is_empty() {
                             remove_key = true;
                         } else {
@@ -1155,6 +1211,7 @@ impl Storage for InPersistentStore {
 
         if remove_key {
             let shard = self.index.get_shard(key_b);
+
             shard.write(|data| {
                 if data.remove(key_b).is_some() {
                     if let Some(metrics) = shard.metrics.as_ref() {
@@ -1162,10 +1219,13 @@ impl Storage for InPersistentStore {
                     }
                 }
             });
+
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_del(key_b)?;
         } else if let Some(buf) = new_buf_opt {
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_set(key_b, &buf)?;
         }
 
@@ -1174,6 +1234,7 @@ impl Storage for InPersistentStore {
 
     fn dbsize(&self) -> StoreResult<usize> {
         let stats = self.index.global_stats();
+
         Ok(stats.total_keys as usize)
     }
 
@@ -1181,6 +1242,7 @@ impl Storage for InPersistentStore {
         // 1. Сначала делаем fsync AOF файла
         {
             let aof_guard = self.aof.lock().unwrap();
+
             // AOF автоматически синхронизируется при drop guard'а
             // но мы можем явно вызвать sync, если есть такой метод
             drop(aof_guard);
@@ -1245,23 +1307,25 @@ mod tests {
             compaction: CompactionConfig::default(),
             recovery_strategy: RecoveryStrategy::Auto,
         };
+
         InPersistentStore::new(temp_file, config)
     }
 
     #[test]
     fn test_set_and_get() -> StoreResult<()> {
         let store = new_sharded_store(4)?;
-
         let key = Sds::from_str("test_key");
         let value = Value::Str(Sds::from_str("test_value"));
 
         store.set(&key, value.clone())?;
+
         let retrieved = store.get(&key)?;
 
         assert_eq!(retrieved, Some(value));
 
         // Проверяем, что ключ попал в правильный шард
         let stats = store.sharding_info().1;
+
         assert_eq!(stats.total_keys, 1);
 
         Ok(())
@@ -1286,11 +1350,13 @@ mod tests {
         let retrieved = store.mget(&key_refs)?;
 
         assert_eq!(retrieved.len(), 10);
+
         for (i, result) in retrieved.iter().enumerate() {
             assert_eq!(*result, Some(values[i].clone()));
         }
 
         let stats = store.sharding_info().1;
+
         assert_eq!(stats.total_keys, 10);
 
         // --- проверка балансировки на большом числе ключей ---
@@ -1306,9 +1372,9 @@ mod tests {
         store.mset(big_entries)?;
 
         let stats_big = store.sharding_info().1;
-        assert_eq!(stats_big.total_keys, 3010); // 10 старых + 3000 новых
 
-        // теперь должно быть нормальное распределение
+        assert_eq!(stats_big.total_keys, 3010); // 10 старых + 3000 новых
+                                                // теперь должно быть нормальное распределение
         assert!(
             stats_big.balance_ratio() <= 2.0,
             "shards are too imbalanced: ratio={}",
@@ -1338,11 +1404,11 @@ mod tests {
 
         // 1) open, write, rename across shards
         let store = InPersistentStore::new(temp_file.path(), config.clone())?;
-
         // гарантируем разные шарды — пробуем искать пару ключей, которые попадают в
         // разные шарды
         let k1 = Sds::from_str("k_0");
         let mut k2 = Sds::from_str("k_1");
+
         while store.index.shard_for_key(k1.as_bytes()) == store.index.shard_for_key(k2.as_bytes()) {
             // модифицируем k2, пока не попадут в разные шарды
             let n = rand::random::<u32>() % 10000;
@@ -1350,8 +1416,8 @@ mod tests {
         }
 
         let v = Value::Str(Sds::from_str("value"));
-        store.set(&k1, v.clone())?;
 
+        store.set(&k1, v.clone())?;
         // cross-shard rename
         store.rename(&k1, &k2)?;
 
@@ -1362,6 +1428,7 @@ mod tests {
         drop(store);
 
         let reopened = InPersistentStore::new(temp_file.path(), config.clone())?;
+
         assert_eq!(reopened.get(&k1)?, None);
         assert_eq!(reopened.get(&k2)?, Some(v));
 
@@ -1381,6 +1448,7 @@ mod tests {
 
         // убедимся, что ключи появились
         let stats_before = store.sharding_info().1;
+
         assert_eq!(stats_before.total_keys, 30);
 
         // flush
@@ -1389,10 +1457,12 @@ mod tests {
         // все ключи должны быть отсутствовать
         for i in 0..30 {
             let k = Sds::from_str(&format!("flush_key_{i}"));
+
             assert!(store.get(&k)?.is_none());
         }
 
         let stats_after = store.sharding_info().1;
+
         assert_eq!(stats_after.total_keys, 0);
 
         Ok(())
@@ -1401,7 +1471,6 @@ mod tests {
     #[test]
     fn test_geo_add_pos_and_dist() -> StoreResult<()> {
         let store = new_sharded_store(2)?;
-
         let key = Sds::from_str("geo_key");
         let m1 = Sds::from_str("m1");
         let m2 = Sds::from_str("m2");
@@ -1413,12 +1482,16 @@ mod tests {
         // позиции
         let p1 = store.geo_pos(&key, &m1)?;
         let p2 = store.geo_pos(&key, &m2)?;
+
         assert!(p1.is_some() && p2.is_some());
 
         // distance (в метрах) — должна быть положительная и не NaN
         let d = store.geo_dist(&key, &m1, &m2, "km")?;
+
         assert!(d.is_some());
+
         let d_km = d.unwrap();
+
         assert!(d_km > 0.0);
 
         Ok(())

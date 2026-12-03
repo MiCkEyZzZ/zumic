@@ -10,6 +10,7 @@ use crate::PasswordError;
 
 /// Параметры Argon2 (KiB, итерации)
 const MEMORY_COST_KIB: u32 = 64 * 1024; // 64 MiB
+
 const TIME_COST: u32 = 3;
 
 /// Один экземпляр Argon2 для всего приложения

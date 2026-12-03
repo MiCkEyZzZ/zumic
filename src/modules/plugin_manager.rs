@@ -19,6 +19,7 @@ pub struct Manager {
 }
 
 impl Plugin {
+    /// # Errors
     pub fn init(
         &mut self,
         registry: &mut CommandRegistry,
@@ -31,6 +32,7 @@ impl Plugin {
         }
     }
 
+    /// # Errors
     pub fn handle(
         &mut self,
         command: &str,
@@ -44,6 +46,7 @@ impl Plugin {
         }
     }
 
+    /// # Errors
     pub fn on_load(
         &mut self,
         registry: &mut CommandRegistry,
@@ -56,6 +59,7 @@ impl Plugin {
         }
     }
 
+    /// # Errors
     pub fn on_unload(
         &mut self,
         ctx: &mut DbContext,
@@ -67,6 +71,7 @@ impl Plugin {
         }
     }
 
+    /// # Errors
     pub fn on_reload(
         &mut self,
         ctx: &mut DbContext,
@@ -81,7 +86,8 @@ impl Plugin {
 
 impl Manager {
     /// Создаёт пустой менеджер.
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             plugins: Vec::new(),
         }
@@ -105,6 +111,8 @@ impl Manager {
     ///   совместимую ABI.
     /// - Модуль не вызывает неопределённого поведения при инициализации или
     ///   вызове `handle`.
+    ///
+    /// # Errors
     pub unsafe fn add_dynamic(
         &mut self,
         path: PathBuf,
@@ -115,6 +123,8 @@ impl Manager {
     }
 
     /// Добавляет WASM-плагин.
+    ///
+    /// # Errors
     pub fn add_wasm(
         &mut self,
         path: &str,
@@ -126,6 +136,8 @@ impl Manager {
     }
 
     /// Инициализирует все плагины (`on_load` + `init`)
+    ///
+    /// # Errors
     pub fn init_all(
         &mut self,
         registry: &mut CommandRegistry,
@@ -139,6 +151,8 @@ impl Manager {
     }
 
     /// Выгружает все плагины (`on_unload`)
+    ///
+    /// # Errors
     pub fn unload_all(
         &mut self,
         ctx: &mut DbContext,
@@ -150,6 +164,8 @@ impl Manager {
     }
 
     /// Перезагружает все плагины (`on_reload`)
+    ///
+    /// # Errors
     pub fn reload_all(
         &mut self,
         ctx: &mut DbContext,
@@ -240,8 +256,8 @@ mod tests {
         let mut manager = Manager::new();
         let mut registry = CommandRegistry::new(); // Предполагается, что есть метод new
         let mut ctx = DbContext::new_inmemory();
-
         let dummy = Box::new(DummyModule::new());
+
         manager.add_native(dummy);
 
         assert!(manager.init_all(&mut registry, &mut ctx).is_ok());
@@ -256,14 +272,14 @@ mod tests {
         let mut manager = Manager::new();
         let mut registry = CommandRegistry::new();
         let mut ctx = DbContext::new_inmemory();
-
         let dummy = Box::new(DummyModule::new());
-        manager.add_native(dummy);
 
+        manager.add_native(dummy);
         manager.init_all(&mut registry, &mut ctx).unwrap();
 
         // Обращаемся к первому плагину (у нас только один)
         let res = manager.plugins[0].handle("test_cmd", b"data", &mut ctx);
+
         assert!(res.is_ok());
         assert_eq!(res.unwrap(), b"ok".to_vec());
     }
@@ -272,8 +288,8 @@ mod tests {
     fn test_manager_unload_and_reload() {
         let mut manager = Manager::new();
         let mut ctx = DbContext::new_inmemory();
-
         let dummy = Box::new(DummyModule::new());
+
         manager.add_native(dummy);
 
         assert!(manager.unload_all(&mut ctx).is_ok());

@@ -116,7 +116,7 @@ pub struct LoggingConfig {
     /// Per-module уровни логирования
     #[serde(default)]
     pub module_levels: Vec<String>,
-    /// Custom fields (instance_id, version, environment, hostname)
+    /// Custom fields (`instance_id`, version, environment, hostname)
     #[serde(default)]
     pub custom_fields: CustomFields,
 
@@ -161,6 +161,8 @@ pub struct SlowLogConfig {
 
 impl LoggingConfig {
     /// Валидация конфигурации.
+    ///
+    /// # Errors
     pub fn validate(&self) -> Result<(), String> {
         let valid_levels = ["trace", "debug", "info", "warn", "error"];
 
@@ -236,16 +238,19 @@ impl LoggingConfig {
     }
 
     /// Получить финальный формат для консолию.
+    #[must_use]
     pub fn console_format(&self) -> LogFormat {
         self.console.format.unwrap_or(self.format)
     }
 
     /// Получить финальный формат для файла.
+    #[must_use]
     pub fn file_format(&self) -> LogFormat {
         self.file.format.unwrap_or(self.format)
     }
 
     /// Получить финальную политику ротации.
+    #[must_use]
     pub fn file_rotation(&self) -> RotationPolicy {
         self.file
             .rotation
@@ -253,7 +258,8 @@ impl LoggingConfig {
             .unwrap_or_else(|| self.rotation.clone())
     }
 
-    /// Построить EnvFilter директиву.
+    /// Построить [`EnvFilter`] директиву.
+    #[must_use]
     pub fn build_filter_directive(&self) -> String {
         if self.module_levels.is_empty() {
             self.level.clone()
@@ -268,11 +274,14 @@ impl LoggingConfig {
     }
 
     /// Создать директорию для логов.
+    ///
+    /// # Errors
     pub fn ensure_log_dir(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.log_dir)
     }
 
     /// Полный путь к файлу лога.
+    #[must_use]
     pub fn log_file_path(&self) -> PathBuf {
         self.log_dir.join(&self.file.filename)
     }
@@ -375,11 +384,11 @@ fn default_log_dir() -> PathBuf {
     PathBuf::from("./logs")
 }
 
-fn default_max_file_size() -> u64 {
+const fn default_max_file_size() -> u64 {
     100
 }
 
-fn default_retention_days() -> u32 {
+const fn default_retention_days() -> u32 {
     30
 }
 
@@ -387,19 +396,19 @@ fn default_filename() -> String {
     "zumic.log".to_string()
 }
 
-fn default_buffer_size() -> usize {
+const fn default_buffer_size() -> usize {
     8192
 }
 
-fn default_true() -> bool {
+const fn default_true() -> bool {
     true
 }
 
-fn default_false() -> bool {
+const fn default_false() -> bool {
     false
 }
 
-fn default_cleanup_interval() -> u64 {
+const fn default_cleanup_interval() -> u64 {
     3600 // 1 час
 }
 
@@ -407,15 +416,15 @@ fn default_slow_filename() -> String {
     "slow-queries.log".to_string()
 }
 
-fn default_slow_threshold() -> u64 {
+const fn default_slow_threshold() -> u64 {
     100 // 100 мс
 }
 
-fn default_sample_rate() -> f64 {
+const fn default_sample_rate() -> f64 {
     1.0 // Log all
 }
 
-fn default_max_args() -> usize {
+const fn default_max_args() -> usize {
     256
 }
 
@@ -433,7 +442,9 @@ mod tests {
     // Для простоты здесь используем std::env::temp_dir + уникальный суффикс.
     fn unique_tmp_dir(name: &str) -> PathBuf {
         let mut p = env::temp_dir();
+
         p.push(format!("zumic_test_{}_{}", name, std::process::id()));
+
         p
     }
 

@@ -25,6 +25,8 @@ use crate::{
 /// Трейт для обработки событий парсинга.
 pub trait ParseHandler {
     /// Вызывается для каждого события парсинга.
+    ///
+    /// # Errors
     fn handle_event(
         &mut self,
         event: ParseEvent,
@@ -36,6 +38,8 @@ pub trait ParseHandler {
     }
 
     /// Вызывается в конце парсинга для финализации.
+    ///
+    /// # Errors
     fn finalize(&mut self) -> ZumicResult<()> {
         Ok(())
     }
@@ -76,12 +80,16 @@ pub enum ParseEvent {
 pub struct ParseStats {
     /// Кол-во байт прочитано
     pub bytes_read: u64,
+
     /// Кол-во успешно обработанных записей
     pub records_parsed: u64,
+
     /// Кол-во ошибок парсинга
     pub errors_count: u64,
+
     /// Кол-во пропущенных записей
     pub skipped_records: u64,
+
     /// Версия дампа
     pub version: Option<FormatVersion>,
 }
@@ -148,34 +156,40 @@ where
 }
 
 impl CollectHandler {
-    /// Создаёт новый CollectHandler.
+    /// Создаёт новый `CollectHandler`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Возвращает собаранные записи.
+    #[must_use]
     pub fn items(&self) -> &[(Sds, Value)] {
         &self.items
     }
 
     /// Забирает собранные записи.
+    #[must_use]
     pub fn into_items(self) -> Vec<(Sds, Value)> {
         self.items
     }
 }
 
 impl CountHandler {
-    /// Создаёт новый CountHandler.
+    /// Создаёт новый `CountHandler`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Возвращает общее кол-во записей.
-    pub fn total_entries(&self) -> u64 {
+    #[must_use]
+    pub const fn total_entries(&self) -> u64 {
         self.total_entries
     }
 
     /// Вовзаращает среднюю дилну ключа.
+    #[must_use]
     pub fn avg_key_length(&self) -> f64 {
         if self.key_lengths.is_empty() {
             0.0
@@ -185,31 +199,36 @@ impl CountHandler {
     }
 
     /// Возвращает версию дампа.
-    pub fn version(&self) -> Option<FormatVersion> {
+    #[must_use]
+    pub const fn version(&self) -> Option<FormatVersion> {
         self.version
     }
 }
 
 impl<R: Read> StreamingParser<R> {
     /// Создаёт новый парсер из Reader.
-    pub fn new(reader: R) -> ZumicResult<Self> {
+    #[must_use]
+    pub fn new(reader: R) -> Self {
         Self::new_with_version(reader, FormatVersion::current())
     }
 
     /// Создаёт парсер с явно указанной версией читателя.
+    #[must_use]
     pub fn new_with_version(
         reader: R,
         reader_version: FormatVersion,
-    ) -> ZumicResult<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             reader: BufReader::with_capacity(64 * 1024, reader),
             version: None,
             stats: ParseStats::default(),
             reader_version,
-        })
+        }
     }
 
     /// Парсит дамп, вызывая handler для каждого события.
+    ///
+    /// # Errors
     pub fn parse<H: ParseHandler>(
         &mut self,
         handler: &mut H,
@@ -264,8 +283,7 @@ impl<R: Read> StreamingParser<R> {
                     // Проверяем, является ли ошибка recoverable
                     let recoverable = e
                         .downcast_ref::<ZdbError>()
-                        .map(|z| z.is_recoverable())
-                        .unwrap_or(false);
+                        .is_some_and(ZdbError::is_recoverable);
 
                     // Создаём событие ошибки
                     let error_event = ParseEvent::Error {
@@ -296,16 +314,16 @@ impl<R: Read> StreamingParser<R> {
     }
 
     /// Возвращает статистику парсинга.
-    pub fn stats(&self) -> &ParseStats {
+    pub const fn stats(&self) -> &ParseStats {
         &self.stats
     }
 
     /// Возвращает версию дампа (если заголовок был прочитан).
-    pub fn version(&self) -> Option<FormatVersion> {
+    pub const fn version(&self) -> Option<FormatVersion> {
         self.version
     }
 
-    /// Потребляет парсер и возвращает внутренний BufReader<R>.
+    /// Потребляет парсер и возвращает внутренний `BufReader<R>`.
     pub fn into_inner(self) -> BufReader<R> {
         self.reader
     }
@@ -395,7 +413,8 @@ impl<R: Read> StreamingParser<R> {
         let key_len = if version.uses_varint() {
             // V3: обработка varint, первый байт в peek[0]
             length_field_bytes = 1; // уже прочитанный байт
-            let mut value: u32 = (peek[0] & 0x7F) as u32;
+
+            let mut value = u32::from(peek[0] & 0x7F);
 
             if (peek[0] & 0x80) == 0 {
                 // одно-байтовый varint
@@ -403,8 +422,10 @@ impl<R: Read> StreamingParser<R> {
             } else {
                 let mut shift = 7;
                 let mut consumed = 1usize; // уже прочитанный байт
+
                 loop {
                     let mut b = [0u8; 1];
+
                     self.reader
                         .read_exact(&mut b)
                         .map_err(|_| ZdbError::UnexpectedEof {
@@ -416,11 +437,13 @@ impl<R: Read> StreamingParser<R> {
                         })?;
                     // учёт прочитанного continuation-байта
                     self.stats.bytes_read += 1;
+
                     consumed += 1;
                     length_field_bytes += 1;
 
                     let byte = b[0];
-                    value |= ((byte & 0x7F) as u32) << shift;
+
+                    value |= u32::from(byte & 0x7F) << shift;
 
                     if (byte & 0x80) == 0 {
                         break;
@@ -448,7 +471,9 @@ impl<R: Read> StreamingParser<R> {
         } else {
             // V1/V2: фиксированный 4-байтовый big-endian length
             let mut len_buf = [0u8; 4];
+
             len_buf[0] = peek[0];
+
             self.reader
                 .read_exact(&mut len_buf[1..])
                 .map_err(|_| ZdbError::UnexpectedEof {
@@ -460,11 +485,14 @@ impl<R: Read> StreamingParser<R> {
                 })?;
             // учли дополнительные 3 байта
             self.stats.bytes_read += 3;
+
             length_field_bytes = 4;
+
             u32::from_be_bytes(len_buf) as usize
         };
 
         const MAX_KEY_SIZE: usize = 512 * 1024 * 1024; // 512МБ
+
         ensure!(
             key_len <= MAX_KEY_SIZE,
             ZdbError::SizeLimit {
@@ -503,7 +531,7 @@ impl<R: Read> StreamingParser<R> {
 }
 
 impl<R: Read> Crc32Read<R> {
-    /// Создаёт новый Crc32Read.
+    /// Создаёт новый `Crc32Read`.
     pub fn new(inner: R) -> Self {
         Self {
             inner,
@@ -515,11 +543,12 @@ impl<R: Read> Crc32Read<R> {
     /// Возвращает (inner, crc) - потребляет self.
     pub fn into_inner_and_finalize(self) -> (R, u32) {
         let crc = self.hasher.finalize();
+
         (self.inner, crc)
     }
 
     /// Возвращает текущее кол-во прочитанных байт.
-    pub fn bytes_read(&self) -> u64 {
+    pub const fn bytes_read(&self) -> u64 {
         self.bytes_read
     }
 
@@ -537,6 +566,7 @@ impl ParseHandler for CollectHandler {
         if let ParseEvent::Entry { key, value } = event {
             self.items.push((key, value));
         }
+
         Ok(())
     }
 }
@@ -546,7 +576,7 @@ where
     F: Fn(&Sds) -> bool,
 {
     /// Создаёт handler с предикатом фильтрации.
-    pub fn new(predicate: F) -> Self {
+    pub const fn new(predicate: F) -> Self {
         Self {
             predicate,
             items: Vec::new(),
@@ -577,6 +607,7 @@ where
                 self.items.push((key, value));
             }
         }
+
         Ok(())
     }
 }
@@ -596,6 +627,7 @@ impl ParseHandler for CountHandler {
             }
             _ => {}
         }
+
         Ok(())
     }
 }
@@ -605,7 +637,7 @@ where
     F: FnMut(Sds, Value) -> ZumicResult<()>,
 {
     /// Создаёт handler с callback ф-ей.
-    pub fn new(callback: F) -> Self {
+    pub const fn new(callback: F) -> Self {
         Self { callback }
     }
 }
@@ -621,6 +653,7 @@ where
         if let ParseEvent::Entry { key, value } = event {
             (self.callback)(key, value)?;
         }
+
         Ok(())
     }
 }
@@ -631,7 +664,7 @@ where
     F: Fn(&Sds, &Value) -> Option<(Sds, Value)>,
 {
     /// Создаёт handler для трансформации и записи.
-    pub fn new(
+    pub const fn new(
         writer: W,
         transform: F,
     ) -> Self {
@@ -643,7 +676,7 @@ where
     }
 
     /// Возвращает кол-во записанных записей.
-    pub fn count(&self) -> u64 {
+    pub const fn count(&self) -> u64 {
         self.count
     }
 }
@@ -685,6 +718,7 @@ where
             }
             _ => {}
         }
+
         Ok(())
     }
 }
@@ -699,6 +733,7 @@ impl<R: Read> Read for Crc32Read<R> {
             self.hasher.update(&buf[..n]);
             self.bytes_read += n as u64;
         }
+
         Ok(n)
     }
 }
@@ -720,12 +755,13 @@ mod tests {
             (Sds::from_str("key1"), Value::Int(1)),
             (Sds::from_str("key2"), Value::Str(Sds::from_str("value2"))),
         ];
-
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.clone().into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut handler = CollectHandler::new();
+
         parser.parse(&mut handler).unwrap();
 
         assert_eq!(handler.items(), &items);
@@ -738,12 +774,13 @@ mod tests {
             (Sds::from_str("post:1"), Value::Int(2)),
             (Sds::from_str("user:2"), Value::Int(3)),
         ];
-
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut handler = FilterHandler::new(|key| key.starts_with(b"user:"));
+
         parser.parse(&mut handler).unwrap();
 
         assert_eq!(handler.items().len(), 2);
@@ -758,28 +795,31 @@ mod tests {
             (Sds::from_str("bb"), Value::Int(2)),
             (Sds::from_str("ccc"), Value::Int(3)),
         ];
-
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut handler = CountHandler::new();
+
         parser.parse(&mut handler).unwrap();
 
         assert_eq!(handler.total_entries(), 3);
-        assert_eq!(handler.avg_key_length(), 2.0);
+
+        let avg = handler.avg_key_length();
+
+        assert!((avg - 2.0).abs() < f64::EPSILON);
     }
 
     #[test]
     fn test_callback_handler() {
         let items = vec![(Sds::from_str("key"), Value::Int(42))];
-
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut collected = Vec::new();
-
         let mut handler = CallbackHandler::new(|key, value| {
             collected.push((key, value));
             Ok(())
@@ -797,15 +837,17 @@ mod tests {
             (Sds::from_str("key1"), Value::Int(1)),
             (Sds::from_str("key2"), Value::Int(2)),
         ];
-
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut handler = CollectHandler::new();
+
         parser.parse(&mut handler).unwrap();
 
         let stats = parser.stats();
+
         assert_eq!(stats.records_parsed, 2);
         assert_eq!(stats.errors_count, 0);
         assert!(stats.bytes_read > 0);
@@ -817,15 +859,17 @@ mod tests {
             (Sds::from_str("key1"), Value::Int(1)),
             (Sds::from_str("key2"), Value::Int(2)),
         ];
-
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut handler = CollectHandler::new();
+
         parser.parse(&mut handler).unwrap();
 
         let stats = parser.stats();
+
         assert_eq!(stats.records_parsed, 2);
         assert_eq!(stats.errors_count, 0);
         assert!(stats.bytes_read > 0);
@@ -834,10 +878,12 @@ mod tests {
     #[test]
     fn test_empty_dump() {
         let mut buf = Vec::new();
+
         write_stream(&mut buf, Vec::<(Sds, Value)>::new().into_iter()).unwrap();
 
-        let mut parser = StreamingParser::new(Cursor::new(buf)).unwrap();
+        let mut parser = StreamingParser::new(Cursor::new(buf));
         let mut handler = CollectHandler::new();
+
         parser.parse(&mut handler).unwrap();
 
         assert_eq!(handler.items().len(), 0);

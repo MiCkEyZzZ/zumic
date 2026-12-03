@@ -27,6 +27,7 @@ const MAGIC: &[u8; 4] = b"AOF2";
 pub enum AofOp {
     /// Установка пары ключ-значение (аналог команды SET)
     Set = 1,
+
     /// Удаление ключа (аналог команды DEL)
     Del = 2,
 }
@@ -38,8 +39,10 @@ pub enum SyncPolicy {
     /// Сбрасывать буфер после каждой команды (максимальная надёжность, но
     /// медленно)
     Always,
+
     /// Сбрасывать в фоновом потоке каждую секунду
     EverySec,
+
     /// Никогда не сбрасывать явно (надеемся на ОС и кэш)
     No,
 }
@@ -49,8 +52,10 @@ pub enum SyncPolicy {
 pub enum CorruptionPolicy {
     /// Остановиться на первой ошибке (Строгий режим)
     Strict,
+
     /// Пропускать повреждение записи и продолжать
     Skip,
+
     /// Логировать ошибки но продолжать (для отладки)
     Log,
 }
@@ -60,20 +65,28 @@ pub enum CorruptionPolicy {
 pub struct AofMetrics {
     /// Общее количество операций (SET + DEL)
     pub ops_total: usize,
+
     /// Количество операций SET
     pub ops_set: usize,
+
     /// Количество операций DEL
     pub ops_del: usize,
+
     /// Количество вызовов flush
     pub flush_count: usize,
+
     /// Количество ошибок при flush
     pub flush_errors: usize,
+
     /// Общее время всех flush-операций в наносекундах
     pub flush_total_ns: u64,
+
     /// Статистика integrity проверок
     pub integrity: IntegrityStats,
+
     /// Кол-во записей, пропущенных при replay из-за corruption
     pub replay_skipped: usize,
+
     /// Время последнего integrity check в секундах
     pub last_integrity_check: u64,
 }
@@ -84,30 +97,47 @@ pub struct AofMetrics {
 pub struct AofLog {
     /// Буферизованный writer, защищённый мьютексом для потокобезопасности.
     writer: Arc<Mutex<BufWriter<File>>>,
+
     /// Reader для воспроизведения операций из начала файла.
     reader: File,
+
     /// Выбранная политика синхронизации.
     policy: SyncPolicy,
+
     /// Политика обработки corruption
     corruption_policy: CorruptionPolicy,
-    /// Канал для остановки фонового флешера (для EverySec).
+
+    /// Канал для остановки фонового флешера (для `EverySec`).
     flusher_stop_tx: Option<Sender<()>>,
+
     /// Хэндл фонового потока флешера, чтобы ждать его завершения.
     flusher_handle: Option<JoinHandle<()>>,
+
     /// Validator для integrity проверок
     validator: AofValidator,
+
     pending_ops: AtomicUsize,
+
     /// Текущий порог батча (количество операций до flush)
     batch_size: AtomicUsize,
+
     /// Время последней операции (секунды с UNIX epoch)
     last_activity: AtomicU64,
+
     metrics_ops_total: AtomicUsize,
+
     metrics_ops_set: AtomicUsize,
+
     metrics_ops_del: AtomicUsize,
+
     metrics_flush_count: AtomicUsize,
+
     metrics_flush_errors: AtomicUsize,
+
     metrics_flush_total_ns: AtomicU64,
+
     metrics_replay_skipped: AtomicUsize,
+
     metrics_last_integrity_check: AtomicU64,
 }
 
@@ -120,8 +150,8 @@ impl AofLog {
     /// Проверяет или записывает магический заголовок и настраивает буферизацию.
     /// Если политика `EverySec`, запускается фоновый поток сброса.
     ///
-    /// # Возвращает:
-    /// - `Ok(AofLog)` при успешном открытии и инициализации файла
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при некорректном заголовке или ошибке открытия
     pub fn open<P: AsRef<Path>>(
         path: P,
@@ -220,8 +250,8 @@ impl AofLog {
 
     /// Создаёт AOF-файл с параметрами по умолчанию.
     ///
-    /// # Возвращает:
-    /// - `Ok(AofLog)` при успешном создании
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при ошибке открытия
     pub fn open_default<P: AsRef<Path>>(path: P) -> io::Result<Self> {
         Self::open(path, SyncPolicy::EverySec, CorruptionPolicy::Log)
@@ -233,9 +263,11 @@ impl AofLog {
     /// В зависимости от политики синхронизации выполняется немедленный или
     /// отложенный flush.
     ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной записи
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при ошибке записи или сброса буфера
+    ///
+    /// # Panics
     pub fn append_set(
         &mut self,
         key: &[u8],
@@ -290,9 +322,11 @@ impl AofLog {
     /// В зависимости от политики синхронизации выполняется немедленный или
     /// отложенный flush.
     ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной записи
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при ошибке записи или сброса буфера
+    ///
+    ///  # Panics
     pub fn append_del(
         &mut self,
         key: &[u8],
@@ -339,8 +373,8 @@ impl AofLog {
     /// Для каждой операции `SET` или `DEL` вызывается переданный callback
     /// `f(op, key, val)`. Для `DEL` значение передаётся как `None`.
     ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешном воспроизведении всех операций
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при ошибке чтения файла или некорректных данных
     pub fn replay<F>(
         &mut self,
@@ -378,9 +412,11 @@ impl AofLog {
     /// Используется временный файл, затем атомарно заменяет оригинальный.
     /// Всегда применяется формат AOF2 с checksum.
     ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной переписи
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при ошибке записи или замены файла
+    ///
+    ///  # Panics
     pub fn rewrite<I, P>(
         &mut self,
         path: P,
@@ -465,8 +501,8 @@ impl AofLog {
 
     /// Выполняет полную проверку целостности AOF-файла.
     ///
-    /// # Возвращает:
-    /// - `Ok(IntegrityStats)` с результатами проверки
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при ошибке чтения файла или повреждённых данных
     pub fn verify_integrity(&mut self) -> io::Result<IntegrityStats> {
         self.validator.reset_stats();
@@ -483,9 +519,8 @@ impl AofLog {
     /// В зависимости от `mode` может пропускать, строго проверять или пытаться
     /// восстановить повреждённые записи. При необходимости перезаписывает файл.
     ///
-    /// # Возвращает:
-    /// - `Ok(RepairResult)` с информацией о восстановлении, модификациях и
-    ///   сообщениях
+    /// # Errors
+    ///
     /// - `Err(io::Error)` при строгом режиме и критической ошибке чтения
     pub fn repair<P: AsRef<Path>>(
         &mut self,
@@ -517,7 +552,7 @@ impl AofLog {
         });
 
         let stats = self.validator.stats().clone();
-        let was_modified = stats.records_corrupted > 0 || stats.records_truncated > 0;
+        let was_modified = stats.corrupted > 0 || stats.truncated > 0;
 
         // Если нашли проблемы и режим позволяет, перезаписываем файл
         if was_modified && !matches!(mode, RepairMode::Strict) {
@@ -531,45 +566,37 @@ impl AofLog {
             }
         }
 
-        if stats.records_corrupted > 0 {
-            messages.push(format!(
-                "Found {} corrupted records",
-                stats.records_corrupted
-            ));
+        if stats.corrupted > 0 {
+            messages.push(format!("Found {} corrupted records", stats.corrupted));
         }
-        if stats.records_truncated > 0 {
-            messages.push(format!(
-                "Found {} truncated records",
-                stats.records_truncated
-            ));
+        if stats.truncated > 0 {
+            messages.push(format!("Found {} truncated records", stats.truncated));
         }
-        if stats.records_skipped > 0 {
-            messages.push(format!("Skipped {} invalid records", stats.records_skipped));
+        if stats.skipped > 0 {
+            messages.push(format!("Skipped {} invalid records", stats.skipped));
         }
 
         // Восстанавливаем оригинальную политику
         self.corruption_policy = original_policy;
 
-        match repair_result {
-            Ok(()) => Ok(RepairResult {
+        if matches!(mode, RepairMode::Strict) {
+            repair_result?;
+
+            Ok(RepairResult {
                 stats,
                 modified: was_modified,
                 messages,
-            }),
-            Err(e) if matches!(mode, RepairMode::Strict) => Err(e),
-            Err(_) => Ok(RepairResult {
+            })
+        } else {
+            Ok(RepairResult {
                 stats,
                 modified: was_modified,
                 messages,
-            }),
+            })
         }
     }
 
     /// Записывает `u32` в формате big-endian.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной записи
-    /// - `Err(io::Error)` при ошибке записи
     #[inline]
     fn write_32<W: Write>(
         w: &mut W,
@@ -579,10 +606,6 @@ impl AofLog {
     }
 
     /// Безопасно читает `u32` в формате big-endian из буфера.
-    ///
-    /// # Возвращает:
-    /// - `Ok(u32)` при успешном чтении
-    /// - `Err(io::Error)` если в буфере недостаточно байт
     #[inline]
     fn read_u32(
         buf: &[u8],
@@ -601,13 +624,6 @@ impl AofLog {
     }
 
     /// Выполняет flush в соответствии с текущей политикой синхронизации.
-    ///
-    /// Для `Always` выполняется немедленный flush и обновляются метрики.
-    /// Для `EverySec` и `No` flush не выполняется.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешном flush или если flush не требуется
-    /// - `Err(io::Error)` при ошибке записи буфера
     fn maybe_flush(&self) -> io::Result<()> {
         match self.policy {
             SyncPolicy::Always => {
@@ -621,21 +637,14 @@ impl AofLog {
                 if res.is_err() {
                     self.metrics_flush_errors.fetch_add(1, Ordering::Relaxed);
                 }
+
                 res
             }
-            SyncPolicy::EverySec => Ok(()),
-            SyncPolicy::No => Ok(()),
+            SyncPolicy::EverySec | SyncPolicy::No => Ok(()),
         }
     }
 
     /// Немедленно сбрасывает буфер на диск.
-    ///
-    /// Используется при политике `Always`, когда достигнут порог batch.
-    /// Обновляет метрики: время flush, количество и ошибки.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешном flush
-    /// - `Err(io::Error)` при ошибке записи буфера
     fn flush_immediate(&self) -> io::Result<()> {
         let start = Instant::now();
         let mut buf = self.writer.lock().unwrap();
@@ -647,14 +656,11 @@ impl AofLog {
         if res.is_err() {
             self.metrics_flush_errors.fetch_add(1, Ordering::Relaxed);
         }
+
         res
     }
 
     /// Адаптивно подстраивает размер батча для flush при политике `Always`.
-    ///
-    /// - Если активности не было > 5 секунд, уменьшает batch в 2 раза (минимум
-    ///   4).
-    /// - При активности < 1 секунды назад возможно увеличение (не реализовано).
     fn adjust_batch_size(&self) {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -662,6 +668,7 @@ impl AofLog {
             .as_secs();
         let last = self.last_activity.load(Ordering::Relaxed);
         let mut cur = self.batch_size.load(Ordering::Relaxed);
+
         if now.saturating_sub(last) > 5 && cur > 4 {
             cur = (cur / 2).max(4);
             self.batch_size.store(cur, Ordering::Relaxed);
@@ -669,10 +676,6 @@ impl AofLog {
     }
 
     /// Воспроизводит AOF-журнал в старом формате AOF1 (без checksum).
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешном воспроизведении
-    /// - `Err(io::Error)` при нарушении целостности в режиме `Strict`
     fn replay_aof1_format<F>(
         &mut self,
         buf: &[u8],
@@ -689,17 +692,18 @@ impl AofLog {
                     CorruptionPolicy::Strict => return Err(e),
                     CorruptionPolicy::Skip | CorruptionPolicy::Log => {
                         if matches!(self.corruption_policy, CorruptionPolicy::Log) {
-                            eprintln!("AOF replay warning: {e}, skipping record at position {pos}")
+                            eprintln!("AOF replay warning: {e}, skipping record at position {pos}");
                         }
                         self.metrics_replay_skipped.fetch_add(1, Ordering::Relaxed);
                         // Попытка перейти к следующей потенциальной записи с помощью эвристики.
                         if let Some(next_pos) = self.find_next_valid_record(buf, pos) {
                             pos = next_pos;
+
                             continue;
-                        } else {
-                            // не нашли - выходим
-                            break;
                         }
+
+                        // не нашли - выходим
+                        break;
                     }
                 }
             }
@@ -709,11 +713,6 @@ impl AofLog {
     }
 
     /// Воспроизводит одну запись в формате AOF1.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной обработке записи
-    /// - `Err(io::Error)` при ошибке чтения ключа/значения или некорректной
-    ///   операции
     fn replay_aof1_record<F>(
         &self,
         buf: &[u8],
@@ -728,9 +727,11 @@ impl AofLog {
         }
 
         let op = AofOp::try_from(buf[*pos])?;
+
         *pos += 1;
 
         let key_len = Self::read_u32(buf, pos)? as usize;
+
         if *pos + key_len > buf.len() {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -739,32 +740,34 @@ impl AofLog {
         }
 
         let key = buf[*pos..*pos + key_len].to_vec();
+
         *pos += key_len;
 
         let val = if op == AofOp::Set {
             let vlen = Self::read_u32(buf, pos)? as usize;
+
             if *pos + vlen > buf.len() {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
                     "Truncated value data",
                 ));
             }
+
             let v = buf[*pos..*pos + vlen].to_vec();
+
             *pos += vlen;
+
             Some(v)
         } else {
             None
         };
 
         f(op, key, val);
+
         Ok(())
     }
 
     /// Воспроизводит AOF-журнал в новом формате AOF2 (с checksum).
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешном воспроизведении
-    /// - `Err(io::Error)` при нарушении целостности в режиме `Strict`
     fn replay_aof2_format<F>(
         &mut self,
         buf: &[u8],
@@ -774,6 +777,7 @@ impl AofLog {
         F: FnMut(AofOp, Vec<u8>, Option<Vec<u8>>),
     {
         let mut pos = 0;
+
         self.metrics_last_integrity_check.store(
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -784,7 +788,7 @@ impl AofLog {
 
         while pos < buf.len() {
             match self.replay_aof2_record(buf, &mut pos, &mut f) {
-                Ok(()) => continue,
+                Ok(()) => {}
                 Err(e) => {
                     match self.corruption_policy {
                         CorruptionPolicy::Strict => return Err(e),
@@ -813,11 +817,6 @@ impl AofLog {
     }
 
     /// Воспроизводит одну запись в формате AOF2 с проверкой checksum.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешной обработке записи
-    /// - `Err(io::Error)` при ошибке валидации, усечённых данных или
-    ///   неизвестной операции
     fn replay_aof2_record<F>(
         &mut self,
         buf: &[u8],
@@ -866,11 +865,6 @@ impl AofLog {
     }
 
     /// Определяет конец текущей записи в формате AOF2.
-    ///
-    /// # Возвращает:
-    /// - `Ok(pos)` — индекс конца записи в буфере (для SET включает ключ и
-    ///   значение)
-    /// - `Ok(buf.len())` — если запись усечена или данных недостаточно
     fn find_record_end(
         &self,
         buf: &[u8],
@@ -929,10 +923,6 @@ impl AofLog {
     }
 
     /// Парсит валидную запись AOF2 и вызывает callback с разобранными данными.
-    ///
-    /// # Возвращает:
-    /// - `Ok(())` при успешном парсинге
-    /// - `Err(io::Error)` при усечённых данных или переполнении позиции
     fn parse_valid_aof2_record<F>(
         &self,
         record_data: &[u8],
@@ -990,13 +980,6 @@ impl AofLog {
     }
 
     /// Находит следующую потенциально валидную запись в буфере после ошибки.
-    ///
-    /// Используется при replay с CorruptionPolicy::Skip/Log для пропуска
-    /// повреждённых записей.
-    ///
-    /// # Возвращает:
-    /// - `Some(usize)` — индекс начала следующей потенциальной записи
-    /// - `None` — если не найдено валидных кандидатов
     fn find_next_valid_record(
         &self,
         buf: &[u8],
@@ -1059,6 +1042,7 @@ mod tests {
 
         {
             let mut log = AofLog::open(path, policy, CorruptionPolicy::Log)?;
+
             log.append_set(b"kin", b"dzadza")?;
             log.append_del(b"kin")?;
         }
@@ -1066,6 +1050,7 @@ mod tests {
         {
             let mut log = AofLog::open(path, policy, CorruptionPolicy::Log)?;
             let mut seq = Vec::new();
+
             log.replay(|op, key, val| seq.push((op, key, val)))?;
 
             assert_eq!(seq.len(), 2);
@@ -1100,8 +1085,10 @@ mod tests {
         for policy in &[SyncPolicy::Always, SyncPolicy::EverySec, SyncPolicy::No] {
             let temp = NamedTempFile::new().unwrap();
             let path = temp.path();
+
             {
                 let mut log = AofLog::open(path, *policy, CorruptionPolicy::Log).unwrap();
+
                 log.append_set(b"k1", b"v1").unwrap();
                 log.append_set(b"k2", b"v2").unwrap();
                 log.append_set(b"k3", b"v3").unwrap();
@@ -1109,8 +1096,11 @@ mod tests {
             {
                 let mut log = AofLog::open(path, *policy, CorruptionPolicy::Log).unwrap();
                 let mut seq = Vec::new();
+
                 log.replay(|op, key, val| seq.push((op, key, val))).unwrap();
+
                 assert_eq!(seq.len(), 3);
+
                 for (i, (k, v)) in [("k1", "v1"), ("k2", "v2"), ("k3", "v3")]
                     .iter()
                     .enumerate()
@@ -1129,17 +1119,21 @@ mod tests {
         let temp = NamedTempFile::new()?;
         let path = temp.path().to_path_buf();
         let mut log = AofLog::open(&path, SyncPolicy::Always, CorruptionPolicy::Log)?;
+
         log.append_set(b"k1", b"v1")?;
         log.append_set(b"k2", b"v2")?;
         log.append_set(b"k1", b"v1_new")?;
         log.append_del(b"k2")?;
         log.append_set(b"k3", b"v3")?;
+
         drop(log);
 
         // Собираем в памяти «живые» пары, как в Storage::new
         let mut live_map = std::collections::HashMap::new();
+
         {
             let mut rlog = AofLog::open(&path, SyncPolicy::Always, CorruptionPolicy::Log)?;
+
             rlog.replay(|op, key, val| match op {
                 AofOp::Set => {
                     live_map.insert(key, val.unwrap());
@@ -1152,20 +1146,25 @@ mod tests {
 
         // Перезаписываем вызовы
         let mut clog = AofLog::open(&path, SyncPolicy::Always, CorruptionPolicy::Log)?;
+
         clog.rewrite(&path, live_map.clone())?;
 
         // После перезаписи журнал должен содержать только фактический SET для каждого
         // ключа
         let mut seq = Vec::new();
         let mut rlog2 = AofLog::open(&path, SyncPolicy::Always, CorruptionPolicy::Log)?;
+
         rlog2.replay(|op, key, val| seq.push((op, key, val)))?;
 
         // Проверьте, что порядок может быть любым, но значения должны совпадать
         let mut seen = std::collections::HashMap::new();
+
         for (op, key, val) in seq {
             assert_eq!(op, AofOp::Set);
+
             seen.insert(key, val.unwrap());
         }
+
         assert_eq!(seen, live_map);
 
         Ok(())
@@ -1176,9 +1175,9 @@ mod tests {
         let temp = NamedTempFile::new()?;
         let path = temp.path();
         let mut log = AofLog::open(path, SyncPolicy::Always, CorruptionPolicy::Log)?;
-
         // Изначально все счётчики нулевые
         let m0 = log.metrics();
+
         assert_eq!(m0.ops_total, 0);
         assert_eq!(m0.ops_set, 0);
         assert_eq!(m0.ops_del, 0);
@@ -1192,6 +1191,7 @@ mod tests {
 
         // Проверяем, что flush_count по-прежнему 0
         let m1 = log.metrics();
+
         assert_eq!(m1.ops_total, 2, "должно быть 2 операций");
         assert_eq!(m1.ops_set, 1, "одна SET");
         assert_eq!(m1.ops_del, 1, "один DEL");
@@ -1204,6 +1204,7 @@ mod tests {
         }
 
         let m2 = log.metrics();
+
         assert!(
             m2.flush_count >= 1,
             "there must be at least one flush after BATCH_SIZE operations"
@@ -1222,6 +1223,7 @@ mod tests {
         log.append_del(b"k")?;
 
         let m = log.metrics();
+
         assert_eq!(m.ops_total, 2);
         assert_eq!(m.ops_set, 1);
         assert_eq!(m.ops_del, 1);

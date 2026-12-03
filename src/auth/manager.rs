@@ -11,6 +11,7 @@ use crate::{AclError, AuthError, PasswordError};
 /// Максимальное количество неудачных попыток входа перед
 /// временной блокировкой.
 const MAX_FAILS: u8 = 5;
+
 /// Длительность блокировки после превышения `MAX_FAILS`.
 const BLOCK_DURATION: Duration = Duration::from_secs(60);
 
@@ -23,9 +24,11 @@ const BLOCK_DURATION: Duration = Duration::from_secs(60);
 pub struct AuthManager {
     /// Ссылка на ACL-систему для проверки прав доступа.
     acl: Arc<RwLock<Acl>>,
+
     /// Опциональная «pepper»-строка, добавляемая к паролям
     /// перед хешированием.
     pepper: Option<String>,
+
     /// Счётчик неудачных попыток входа: имя пользователя →
     /// (кол-во, время первой неудачи).
     failures: Arc<RwLock<HashMap<String, (u8, Instant)>>>,

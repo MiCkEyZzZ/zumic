@@ -45,12 +45,16 @@ pub enum QueryResult {
 pub struct SlowLogConfig {
     /// Глобальный threshold (например, 100мс)
     pub threshold: Duration,
+
     /// Sample rate (0.0 - 0.1): 0.1 = log 10% slow queries
     pub sample_rate: f64,
+
     /// Per-command thresholds (override глобальный)
     pub command_thresholds: HashMap<String, Duration>,
+
     /// Выключить backtrace для slow queries
     pub enable_backtrace: bool,
+
     /// Максимальная длина args для логирования
     pub max_args_len: usize,
 }
@@ -60,8 +64,10 @@ pub struct SlowLogConfig {
 pub struct SlowLogMetrics {
     /// Общее кол-во slow queries
     pub total_slow_queries: AtomicU64,
+
     /// Кол-во sampled queries (не залогированных из-за sampling)
     pub sampled_queries: AtomicU64,
+
     /// Per-command counters
     pub command_counters: parking_lot::Mutex<HashMap<String, u64>>,
 }
@@ -100,6 +106,7 @@ pub struct SlowQueryEntry {
 }
 
 impl SlowLogMetrics {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -117,6 +124,7 @@ impl SlowLogMetrics {
         self.sampled_queries.fetch_add(1, Ordering::Relaxed);
     }
 
+    #[must_use]
     pub fn get_stats(&self) -> SlowLogStats {
         SlowLogStats {
             total_slow_queries: self.total_slow_queries.load(Ordering::Relaxed),
@@ -167,9 +175,9 @@ impl SlowQueryTracker {
             "slot_id" => {
                 let s = format!("{value}");
                 if let Ok(v) = s.parse::<u16>() {
-                    self.slot_id = Some(v)
+                    self.slot_id = Some(v);
                 } else {
-                    self.args.push(s)
+                    self.args.push(s);
                 }
             }
             "result" => {
@@ -209,6 +217,7 @@ impl SlowQueryTracker {
 
                 if !should_log {
                     SLOW_LOG_METRICS.record_sampled();
+
                     return;
                 }
             }
@@ -241,6 +250,7 @@ impl SlowQueryTracker {
 }
 
 impl SlowQueryEntry {
+    #[must_use]
     pub fn new(
         command: String,
         duration: Duration,
@@ -257,6 +267,7 @@ impl SlowQueryEntry {
         }
     }
 
+    #[must_use]
     pub fn with_args(
         mut self,
         args: Vec<String>,
@@ -277,6 +288,7 @@ impl SlowQueryEntry {
         self
     }
 
+    #[must_use]
     pub fn with_client_addr(
         mut self,
         addr: String,
@@ -285,6 +297,7 @@ impl SlowQueryEntry {
         self
     }
 
+    #[must_use]
     pub fn with_key(
         mut self,
         key: String,
@@ -293,6 +306,7 @@ impl SlowQueryEntry {
         self
     }
 
+    #[must_use]
     pub fn with_slot_id(
         mut self,
         slot_id: u16,
@@ -301,6 +315,7 @@ impl SlowQueryEntry {
         self
     }
 
+    #[must_use]
     pub fn with_error(
         mut self,
         message: String,
@@ -339,11 +354,13 @@ pub fn update_config(config: SlowLogConfig) {
 }
 
 /// Получение текущей конфигурацию.
+#[must_use]
 pub fn get_config() -> SlowLogConfig {
     SLOW_LOG_CONFIG.read().clone()
 }
 
 /// Получение метрик.
+#[must_use]
 pub fn get_metrics() -> SlowLogStats {
     SLOW_LOG_METRICS.get_stats()
 }

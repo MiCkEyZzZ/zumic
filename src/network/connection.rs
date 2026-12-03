@@ -34,14 +34,19 @@ use crate::{
 pub struct ConnectionConfig {
     /// Максимальное кол-во одновременных соединений
     pub max_connections: usize,
+
     /// Максимальное кол-во соединений с одного IP
     pub max_connections_per_ip: usize,
+
     /// Таймаут простоя соединения (idle timeout)
     pub idle_timeout: Duration,
+
     /// Таймаут чтения команды
     pub read_timeout: Duration,
+
     /// Таймаут записи ответа
     pub write_timeout: Duration,
+
     /// Размер буфера для чтения
     pub read_buffer_size: usize,
 }
@@ -82,6 +87,7 @@ struct ProcessContext<'a> {
 }
 
 impl ConnectionManager {
+    #[must_use]
     pub fn new(config: ConnectionConfig) -> Self {
         Self {
             connection_semaphore: Arc::new(Semaphore::new(config.max_connections)),
@@ -93,38 +99,49 @@ impl ConnectionManager {
         }
     }
 
+    #[must_use]
     pub fn active_connections(&self) -> usize {
         self.active_connections.load(Ordering::Relaxed)
     }
 
+    #[must_use]
     pub fn registry(&self) -> &Arc<ConnectionRegistry> {
         &self.registry
     }
 
+    #[must_use]
     pub fn shutdown(&self) {
         info!("Initiating graceful shutdown for connection manager");
+
         self.shutdown_signal.notify_waiters();
     }
 
+    /// # Errors
     pub async fn wait_for_shutdown(
         &self,
         timeout_duration: Duration,
     ) -> Result<()> {
         let start = Instant::now();
+
         while self.active_connections() > 0 {
             if start.elapsed() > timeout_duration {
                 warn!(
                     "Shutdown timeout reached with {} active connections",
                     self.active_connections()
                 );
+
                 return Err(anyhow!("Shutdown timeout exceeded"));
             }
+
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+
         info!("All connections closed gracefully");
+
         Ok(())
     }
 
+    /// # Errors
     pub async fn handle_connection(
         &self,
         socket: TcpStream,
@@ -139,10 +156,10 @@ impl ConnectionManager {
             .acquire()
             .await
             .context("Failed to acquire connection semaphore")?;
-
         let (connection_id, connection_info) = self.registry.register(addr);
 
         self.increment_ip_connections(addr);
+
         let connection_count = self.active_connections.fetch_add(1, Ordering::Relaxed) + 1;
 
         info!(
@@ -159,11 +176,11 @@ impl ConnectionManager {
             self.shutdown_signal.clone(),
             connection_info,
         );
-
         let result = handler.run().await;
 
         self.registry.unregister(connection_id);
         self.decrement_ip_connections(addr);
+
         let remaining = self.active_connections.fetch_sub(1, Ordering::Relaxed) - 1;
 
         match &result {
@@ -187,13 +204,16 @@ impl ConnectionManager {
         if self.connection_semaphore.available_permits() == 0 {
             return Err(anyhow!("Maximum connections limit reached"));
         }
+
         let ip = addr.ip();
         let ip_connections = self.ip_connections.read().unwrap();
+
         if let Some(counter) = ip_connections.get(&ip) {
             if counter.load(Ordering::Relaxed) >= self.config.max_connections_per_ip as u32 {
                 return Err(anyhow!("Too many connections from IP: {ip}"));
             }
         }
+
         Ok(())
     }
 
@@ -203,6 +223,7 @@ impl ConnectionManager {
     ) {
         let ip = addr.ip();
         let mut map = self.ip_connections.write().unwrap();
+
         map.entry(ip)
             .or_insert_with(|| AtomicU32::new(0))
             .fetch_add(1, Ordering::Relaxed);
@@ -214,8 +235,10 @@ impl ConnectionManager {
     ) {
         let ip = addr.ip();
         let mut map = self.ip_connections.write().unwrap();
+
         if let Some(counter) = map.get(&ip) {
             let new = counter.fetch_sub(1, Ordering::Relaxed).saturating_sub(1);
+
             if new == 0 {
                 map.remove(&ip);
             }
@@ -235,6 +258,7 @@ impl ConnectionHandler {
     ) -> Self {
         let (read_half, write_half) = socket.into_split();
         let reader = BufReader::with_capacity(config.read_buffer_size, read_half);
+
         connection_info.set_state(ConnectionState::Idle);
 
         Self {
@@ -257,7 +281,6 @@ impl ConnectionHandler {
         let addr = self.addr;
         let shutdown = self.shutdown_signal.clone();
         let mut last_activity = self.last_activity;
-
         let ctx = ProcessContext {
             engine: &self.engine,
             config: &self.config,
@@ -265,7 +288,6 @@ impl ConnectionHandler {
             connection_id,
             addr,
         };
-
         let mut tmp = vec![0u8; self.config.read_buffer_size];
 
         loop {
@@ -320,12 +342,14 @@ impl ConnectionHandler {
                                 debug!("Connection {} ({}): Recoverable error: {}", connection_id, addr, e);
                                 ctx.connection_info.set_state(ConnectionState::Closing);
                                 break;
-                            } else {
-                                error!("Connection {} ({}): Fatal read error: {}", connection_id, addr, e);
-                                ctx.connection_info.record_error();
-                                ctx.connection_info.set_state(ConnectionState::Closing);
-                                return Err(e.into());
                             }
+
+                            error!("Connection {} ({}): Fatal read error: {}", connection_id, addr, e);
+
+                            ctx.connection_info.record_error();
+                            ctx.connection_info.set_state(ConnectionState::Closing);
+
+                            return Err(e.into());
                         }
                         Err(_) => {
                             warn!("Connection {} ({}): Read timeout", connection_id, addr);
@@ -756,7 +780,7 @@ mod tests {
     use super::*;
     use crate::InMemoryStore;
 
-    async fn make_handler(
+    fn make_handler(
         socket: TcpStream,
         addr: SocketAddr,
         engine: Arc<StorageEngine>,
@@ -790,7 +814,9 @@ mod tests {
         let eng = engine.clone();
         let server = async move {
             let (socket, peer) = listener.accept().await?;
-            make_handler(socket, peer, eng).await.run().await?;
+
+            make_handler(socket, peer, eng).run().await?;
+
             Ok::<(), anyhow::Error>(())
         };
 

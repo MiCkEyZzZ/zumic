@@ -1,8 +1,3 @@
-//! Property-based tests для ZDB кодека
-//!
-//! Эти тесты генерируют тысячи случайных значений Value и проверяют
-//! что encode/decode работает корректно во всех случаях.
-
 use std::io::Cursor;
 
 use proptest::prelude::*;
@@ -17,11 +12,11 @@ use zumic::{
 mod generators;
 use generators::*;
 
-/// Basic proptest setting - number of iterations and other parameters.
+// Basic proptest setting - number of iterations and other parameters.
 const PROPTEST_CASES: u32 = 1000;
 const PROPTEST_MAX_SHRINK_ITERS: u32 = 10000;
 
-/// Глубокое сравнение Value с корректной обработкой NaN в Float
+// Глубокое сравнение Value с корректной обработкой NaN в Float
 fn value_deep_eq(
     a: &Value,
     b: &Value,
@@ -85,7 +80,6 @@ proptest! {
         .. ProptestConfig::default()
     })]
 
-    /// Главный roundtrip тест: любое Value должно корректно encode -> decode
     #[test]
     fn roundtrip_all_values(value in any_value_strategy()) {
         let mut buffer = Vec::new();
@@ -105,7 +99,6 @@ proptest! {
         );
     }
 
-    /// Compatibility test: V2 writer -> V2 reader
     #[test]
     fn cross_version_compatibility_v1_to_v2(value in any_value_strategy()) {
         let mut buffer = Vec::new();
@@ -123,7 +116,6 @@ proptest! {
         );
     }
 
-    /// Тест границ сжатия: значения около MIN_COMPRESSION_SIZE должны правильно обрабатываться
     #[test]
     fn compression_boundary_values(value in compression_boundary_strategy()) {
         let mut buffer = Vec::new();
@@ -141,7 +133,6 @@ proptest! {
         );
     }
 
-    /// Тест больших коллекций
     #[test]
     fn large_collections_roundtrip(value in large_collection_strategy()) {
         let mut buffer = Vec::new();
@@ -159,7 +150,6 @@ proptest! {
         );
     }
 
-    /// Тест edge cases для чисел (NaN, Infinity, граничные значения)
     #[test]
     fn numeric_edge_cases(value in numeric_edge_case_strategy()) {
         let mut buffer = Vec::new();
@@ -184,7 +174,6 @@ proptest! {
     }
 }
 
-/// Дополнительные unit тесты для специфичных случаев
 #[cfg(test)]
 mod unit_tests {
     use super::*;

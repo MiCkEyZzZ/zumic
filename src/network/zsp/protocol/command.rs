@@ -80,7 +80,8 @@ pub enum PubSubMessage {
 
 impl Command {
     /// Возвращает имя команды (тот самый ключ для Registry).
-    pub fn name(&self) -> &'static str {
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
         match self {
             Command::Ping => "ping",
             Command::Echo(_) => "echo",

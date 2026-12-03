@@ -61,7 +61,7 @@ mod tests {
         }
     }
 
-    /// MakeWriter closure возвращающий `BufferWriter`.
+    /// [`MakeWriter`] closure возвращающий `BufferWriter`.
     fn make_buffer_writer(
         buf: Arc<Mutex<Vec<u8>>>
     ) -> impl for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static {

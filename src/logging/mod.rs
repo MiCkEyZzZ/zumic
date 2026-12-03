@@ -14,6 +14,8 @@ pub use slow_query_layer::SlowQueryLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
 /// Инициализация логирования с конфигурацией
+///
+/// # Errors
 pub fn init_logging(
     mut config: LoggingConfig
 ) -> Result<LoggingHandle, Box<dyn std::error::Error>> {

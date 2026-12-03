@@ -5,7 +5,6 @@ use zumic::pubsub::{
     PubSubCommand,
 };
 
-// Этот тест симулирует roundtrip pubsub через wire-level команды и фреймы
 #[test]
 fn test_full_pubsub_roundtrip() {
     // 1. Клиент формирует команду PUBLISH с JSON payload
@@ -51,7 +50,6 @@ fn test_full_pubsub_roundtrip() {
     }
 }
 
-// Тест на работу с бинарным Serialized payload
 #[test]
 fn test_serialized_binary_payload_integration() {
     let payload_bytes = vec![1, 2, 3, 4, 255, 0, 128];

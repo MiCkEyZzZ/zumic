@@ -14,9 +14,10 @@ impl CommandExecute for SAddCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let member = Sds::from_str(&self.member);
-
         let added = store.sadd(&key, std::slice::from_ref(&member))?;
-        Ok(Value::Int(added as i64))
+        let added = i64::try_from(added).map_err(|_| StoreError::InvalidType)?;
+
+        Ok(Value::Int(added))
     }
 
     fn command_name(&self) -> &'static str {
@@ -38,9 +39,10 @@ impl CommandExecute for SRemCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let member = Sds::from_str(&self.member);
-
         let removed = store.srem(&key, std::slice::from_ref(&member))?;
-        Ok(Value::Int(removed as i64))
+        let removed = i64::try_from(removed).map_err(|_| StoreError::InvalidType)?;
+
+        Ok(Value::Int(removed))
     }
 
     fn command_name(&self) -> &'static str {
@@ -61,7 +63,9 @@ impl CommandExecute for SCardCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let count = store.scard(&key)?;
-        Ok(Value::Int(count as i64))
+        let count = i64::try_from(count).map_err(|_| StoreError::InvalidType)?;
+
+        Ok(Value::Int(count))
     }
 
     fn command_name(&self) -> &'static str {
@@ -86,6 +90,7 @@ impl CommandExecute for SMembersCommand {
             Some(Value::Set(_)) => {
                 let members: Vec<Sds> = store.smembers(&key)?;
                 let list = QuickList::from_iter(members, 64);
+
                 Ok(Value::List(list))
             }
             Some(Value::Null) | None => Ok(Value::Null),
@@ -112,9 +117,9 @@ impl CommandExecute for SIsMemberCommand {
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
         let member = Sds::from_str(&self.member);
-
         let exists = store.sismember(&key, &member)?;
-        Ok(Value::Int(exists as i64))
+
+        Ok(Value::Int(i64::from(exists)))
     }
 
     fn command_name(&self) -> &'static str {
@@ -142,10 +147,12 @@ impl CommandExecute for SRandMemberCommand {
         }
 
         let members: Vec<Sds> = store.srandmember(&key, self.count)?;
+
         if members.is_empty() {
             Ok(Value::Null)
         } else {
             let list = QuickList::from_iter(members, 64);
+
             Ok(Value::List(list))
         }
     }
@@ -175,10 +182,12 @@ impl CommandExecute for SPopCommand {
         }
 
         let removed: Vec<Sds> = store.spop(&key, self.count)?;
+
         if removed.is_empty() {
             Ok(Value::Null)
         } else {
             let list = QuickList::from_iter(removed, 64);
+
             Ok(Value::List(list))
         }
     }
@@ -262,25 +271,24 @@ mod tests {
     #[test]
     fn test_sadd_command() {
         let mut store = create_store();
-
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "one".to_string(),
         };
-
         // Первая вставка добавляет элемент.
         let result = sadd.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(1));
 
         // Вторая вставка не добавляет дубликат.
         let result = sadd.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(0));
     }
 
     #[test]
     fn test_scard_command() {
         let mut store = create_store();
-
         let sadd1 = SAddCommand {
             key: "numbers".to_string(),
             member: "one".to_string(),
@@ -297,28 +305,29 @@ mod tests {
             key: "numbers".to_string(),
         };
         let result = scard.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(2));
     }
 
     #[test]
     fn test_scard_nonexistent_key() {
         let mut store = create_store();
-
         let scard = SCardCommand {
             key: "empty".to_string(),
         };
         let result = scard.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(0));
     }
 
     #[test]
     fn test_srem_command() {
         let mut store = create_store();
-
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "one".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
 
         let srem = SRemCommand {
@@ -326,6 +335,7 @@ mod tests {
             member: "one".to_string(),
         };
         let result = srem.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(1));
 
         let srem_again = SRemCommand {
@@ -333,17 +343,18 @@ mod tests {
             member: "one".to_string(),
         };
         let result = srem_again.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(0));
     }
 
     #[test]
     fn test_sismember_command() {
         let mut store = create_store();
-
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "alpha".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
 
         let sismember = SIsMemberCommand {
@@ -351,6 +362,7 @@ mod tests {
             member: "alpha".to_string(),
         };
         let result = sismember.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(1));
 
         let not_member = SIsMemberCommand {
@@ -358,13 +370,13 @@ mod tests {
             member: "beta".to_string(),
         };
         let result = not_member.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(0));
     }
 
     #[test]
     fn test_smembers_command() {
         let mut store = create_store();
-
         let sadd1 = SAddCommand {
             key: "tags".to_string(),
             member: "a".to_string(),
@@ -373,17 +385,22 @@ mod tests {
             key: "tags".to_string(),
             member: "b".to_string(),
         };
+
         sadd1.execute(&mut store).unwrap();
         sadd2.execute(&mut store).unwrap();
 
         let smembers = SMembersCommand {
             key: "tags".to_string(),
         };
+
         let result = smembers.execute(&mut store).unwrap();
+
         match result {
             Value::List(list) => {
-                let mut values = list.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+                let mut values = list.iter().map(ToString::to_string).collect::<Vec<_>>();
+
                 values.sort();
+
                 assert_eq!(values, vec!["a", "b"]);
             }
             _ => panic!("Expected Value::List"),
@@ -393,34 +410,38 @@ mod tests {
     #[test]
     fn test_smembers_nonexistent_key() {
         let mut store = create_store();
-
         let smembers = SMembersCommand {
             key: "missing".to_string(),
         };
         let result = smembers.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Null);
     }
 
     #[test]
     fn test_srandmember_single_and_multiple() {
         let mut store = create_store();
-
         // заполняем множество
         let sadd = SAddCommand {
             // подставьте путь если у вас иначе
             key: "myset".to_string(),
             member: "a".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
+
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "b".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
+
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "c".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
 
         let cmd = SRandMemberCommand {
@@ -428,6 +449,7 @@ mod tests {
             count: 1,
         };
         let res = cmd.execute(&mut store).unwrap();
+
         match res {
             Value::List(l) => assert_eq!(l.len(), 1),
             _ => panic!("Expected list"),
@@ -438,6 +460,7 @@ mod tests {
             count: 2,
         };
         let res = cmd.execute(&mut store).unwrap();
+
         match res {
             Value::List(l) => assert!((1..=2).contains(&l.len())),
             _ => panic!("Expected list"),
@@ -447,17 +470,19 @@ mod tests {
     #[test]
     fn test_spop_removes() {
         let mut store = create_store();
-
         // подготовка
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "a".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
+
         let sadd = SAddCommand {
             key: "myset".to_string(),
             member: "b".to_string(),
         };
+
         sadd.execute(&mut store).unwrap();
 
         // SPOP 1
@@ -466,6 +491,7 @@ mod tests {
             count: 1,
         };
         let res1 = pop1.execute(&mut store).unwrap();
+
         match res1 {
             Value::List(l) => assert_eq!(l.len(), 1),
             _ => panic!("Expected list"),
@@ -477,6 +503,7 @@ mod tests {
             count: 10,
         };
         let res_all = pop_all.execute(&mut store).unwrap();
+
         match res_all {
             Value::List(l) => {
                 // один элемент должен был остаться и быть возвращён

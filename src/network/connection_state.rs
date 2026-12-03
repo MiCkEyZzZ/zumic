@@ -14,12 +14,16 @@ use serde::Serialize;
 pub enum ConnectionState {
     /// Новое соединение, только что установлено
     New,
+
     /// Аутентифицировано (если требуется AUTH)
     Authenticated,
+
     /// Обрабатывает команду
     Processing,
+
     /// Простаивает, ожидает команду
     Idle,
+
     /// Закрывается
     Closing,
 }
@@ -29,22 +33,30 @@ pub enum ConnectionState {
 pub struct ConnectionMetadata {
     /// Уникальный ID соединения
     pub connection_id: u32,
+
     /// Адрес клиента
     pub client_addr: SocketAddr,
+
     /// Время подключения
     #[serde(skip)]
     pub connected_at: Instant,
+
     /// Текущее состояние
     pub state: ConnectionState,
+
     /// Количество обработанных команд
     pub commands_processed: u64,
+
     /// Байт отправлено
     pub bytes_sent: u64,
+
     /// Байт получено
     pub bytes_received: u64,
+
     /// Время последней активности
     #[serde(skip)]
     pub last_activity: Instant,
+
     /// Имя пользователя (если аутентифицирован)
     pub username: Option<String>,
 }
@@ -54,10 +66,13 @@ pub struct ConnectionMetadata {
 pub struct ConnectionStats {
     /// Счётчик обработанных команд
     pub command_processed: AtomicU64,
+
     /// Счётчик отправленных байт
     pub bytes_sent: AtomicU64,
+
     /// Счётчик полученных байт
     pub bytes_received: AtomicU64,
+
     /// Счётчик ошибок
     pub errors: AtomicUsize,
 }
@@ -93,6 +108,7 @@ impl ConnectionMetadata {
     ///
     /// # Возвращает
     /// - `Self` - инициализированное соединение в состоянии `New`
+    #[must_use]
     pub fn new(
         connection_id: u32,
         client_addr: SocketAddr,
@@ -123,6 +139,7 @@ impl ConnectionMetadata {
     /// - Использует значение `last_activity`, а не момент установления
     ///   соединения
     /// - Может использоваться для определения неактивных (idle) соединений
+    #[must_use]
     pub fn uptime(&self) -> Duration {
         self.last_activity.elapsed()
     }
@@ -137,6 +154,7 @@ impl ConnectionMetadata {
     ///
     /// # Примечания
     /// - Используется для определения неактивных (idle) соединений
+    #[must_use]
     pub fn idle_time(&self) -> Duration {
         self.last_activity.elapsed()
     }
@@ -158,7 +176,7 @@ impl ConnectionMetadata {
     ///
     /// # Примечания
     /// - Используется для сбора статистики и мониторинга нагрузки
-    pub fn increment_commands(&mut self) {
+    pub const fn increment_commands(&mut self) {
         self.commands_processed += 1;
     }
 
@@ -171,11 +189,11 @@ impl ConnectionMetadata {
     ///
     /// # Примечания
     /// - Используется для статистики и ограничения пропускной способности
-    pub fn add_bytes_sent(
+    pub const fn add_bytes_sent(
         &mut self,
         bytes: u64,
     ) {
-        self.bytes_sent += bytes
+        self.bytes_sent += bytes;
     }
 
     /// Увеличивает счётчик полученных байт.
@@ -187,7 +205,7 @@ impl ConnectionMetadata {
     ///
     /// # Примечания
     /// - Используется для статистики и анализа нагрузки
-    pub fn add_bytes_received(
+    pub const fn add_bytes_received(
         &mut self,
         bytes: u64,
     ) {
@@ -203,7 +221,7 @@ impl ConnectionMetadata {
     ///
     /// # Примечания
     /// - Не выполняет проверок допустимости перехода состояний
-    pub fn set_state(
+    pub const fn set_state(
         &mut self,
         state: ConnectionState,
     ) {
@@ -238,7 +256,8 @@ impl ConnectionStats {
     ///
     /// # Возвращает
     /// - `Self` — инициализированная структура статистики соединения
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             command_processed: AtomicU64::new(0),
             bytes_sent: AtomicU64::new(0),
@@ -345,6 +364,7 @@ impl ConnectionInfo {
     ///
     /// # Возвращает
     /// - `Self` — инициализированная структура информации о соединении
+    #[must_use]
     pub fn new(
         connection_id: u32,
         client_addr: SocketAddr,
@@ -369,6 +389,7 @@ impl ConnectionInfo {
     /// # Примечания
     /// - Снимок формируется на основе текущих метаданных
     /// - Атомарная статистика не блокируется при создании снимка
+    #[must_use]
     pub fn snapshot(&self) -> ConnectionSnapshot {
         let meta = self.metadata.read();
         ConnectionSnapshot::from(&*meta)
@@ -429,6 +450,7 @@ impl ConnectionInfo {
         self.stats.add_bytes_sent(bytes_sent);
     }
 
+    /// Record
     pub fn record_error(&self) {
         self.stats.increment_errors();
     }
@@ -548,17 +570,21 @@ mod tests {
         let mut meta = ConnectionMetadata::new(1, addr);
 
         meta.increment_commands();
+
         assert_eq!(meta.commands_processed, 1);
 
         meta.add_bytes_sent(100);
         meta.add_bytes_received(50);
+
         assert_eq!(meta.bytes_sent, 100);
         assert_eq!(meta.bytes_received, 50);
 
         meta.set_state(ConnectionState::Processing);
+
         assert_eq!(meta.state, ConnectionState::Processing);
 
         meta.set_username("testuser".to_string());
+
         assert_eq!(meta.username, Some("testuser".to_string()));
         assert_eq!(meta.state, ConnectionState::Authenticated);
     }
@@ -569,16 +595,20 @@ mod tests {
 
         stats.increment_commands();
         stats.increment_commands();
+
         assert_eq!(stats.get_commands(), 2);
 
         stats.add_bytes_sent(100);
         stats.add_bytes_sent(50);
+
         assert_eq!(stats.get_bytes_sent(), 150);
 
         stats.add_bytes_received(200);
+
         assert_eq!(stats.get_bytes_received(), 200);
 
         stats.increment_errors();
+
         assert_eq!(stats.get_errors(), 1);
     }
 
@@ -590,21 +620,25 @@ mod tests {
         info.set_state(ConnectionState::Processing);
         {
             let meta = info.metadata.read();
+
             assert_eq!(meta.state, ConnectionState::Processing);
         }
 
         info.record_command(50, 100);
         {
             let meta = info.metadata.read();
+
             assert_eq!(meta.commands_processed, 1);
             assert_eq!(meta.bytes_received, 50);
             assert_eq!(meta.bytes_sent, 100);
         }
+
         assert_eq!(info.stats.get_commands(), 1);
         assert_eq!(info.stats.get_bytes_received(), 50);
         assert_eq!(info.stats.get_bytes_sent(), 100);
 
         info.record_error();
+
         assert_eq!(info.stats.get_errors(), 1);
     }
 
@@ -617,6 +651,7 @@ mod tests {
         info.set_state(ConnectionState::Idle);
 
         let snapshot = info.snapshot();
+
         assert_eq!(snapshot.connection_id, 42);
         assert_eq!(snapshot.client_addr, "127.0.0.1:1234");
         assert_eq!(snapshot.state, "idle");

@@ -1,9 +1,4 @@
 /// Внутренний тип кодирования значений в `IntSet`.
-///
-/// Определяет, какой тип используется для хранения чисел:
-/// - `Int16` — 16-битные целые,
-/// - `Int32` — 32-битные целые,
-/// - `Int64` — 64-битные целые.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Encoding {
     Int16,
@@ -27,11 +22,6 @@ pub enum IntSetRangeIter<'a> {
 }
 
 /// Компактное множество уникальных целых чисел с адаптивным хранением.
-///
-/// - Хранит элементы в отсортированном порядке.
-/// - Автоматически расширяет внутренний тип при вставке больших чисел.
-/// - Эффективно использует память для маленьких чисел.
-/// - Поддерживает быстрый поиск, вставку, удаление и итерацию.
 pub struct IntSet {
     enc: Encoding,
     data16: Vec<i16>,
@@ -40,6 +30,7 @@ pub struct IntSet {
 }
 
 impl IntSet {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             enc: Encoding::Int16,
@@ -50,8 +41,9 @@ impl IntSet {
     }
 
     /// Возвращает кол-во элементов во множестве.
+    #[must_use]
     #[inline]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         match self.enc {
             Encoding::Int16 => self.data16.len(),
             Encoding::Int32 => self.data32.len(),
@@ -60,12 +52,14 @@ impl IntSet {
     }
 
     /// Проверяет, пустое ли множество.
+    #[must_use]
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Проверяет, содержит ли значение во множестве.
+    #[must_use]
     #[inline]
     pub fn contains(
         &self,
@@ -180,6 +174,7 @@ impl IntSet {
     }
 
     /// Создаёт итератор по всем элементам множества в отсортированном порядке.
+    #[must_use]
     #[inline]
     pub fn iter(&self) -> IntSetIter<'_> {
         match self.enc {
@@ -191,12 +186,14 @@ impl IntSet {
 
     /// Создаёт обратный итератор по всем элементам множества (от большего к
     /// меньшему).
+    #[must_use]
     #[inline]
     pub fn rev_iter(&self) -> impl DoubleEndedIterator<Item = i64> + ExactSizeIterator + '_ {
         self.iter().rev()
     }
 
     /// Создаёт итератор по диапазону значений `[start, end]` включительно.
+    #[must_use]
     pub fn iter_range(
         &self,
         start: i64,
@@ -277,6 +274,7 @@ impl IntSet {
         }
 
         let end_val = end as i16;
+
         match self.data16.binary_search(&end_val) {
             Ok(idx) => idx + 1, // inclusive, так что +1
             Err(idx) => idx,
@@ -298,6 +296,7 @@ impl IntSet {
         }
 
         let start_val = start as i32;
+
         match self.data32.binary_search(&start_val) {
             Ok(idx) => idx,
             Err(idx) => idx,
@@ -319,6 +318,7 @@ impl IntSet {
         }
 
         let end_val = end as i32;
+
         match self.data32.binary_search(&end_val) {
             Ok(idx) => idx + 1,
             Err(idx) => idx,
@@ -369,6 +369,7 @@ impl IntSet {
             }
             _ => {}
         }
+
         self.enc = new_enc;
     }
 }
@@ -419,7 +420,7 @@ impl<'a> DoubleEndedIterator for IntSetIter<'a> {
 
 impl<'a> IntSetRangeIter<'a> {
     #[inline]
-    fn empty() -> Self {
+    const fn empty() -> Self {
         IntSetRangeIter::Empty
     }
 }
@@ -489,6 +490,7 @@ mod tests {
     #[test]
     fn test_insert_and_contains_i16() {
         let mut set = IntSet::new();
+
         assert!(set.insert(123));
         assert!(set.contains(123));
         assert_eq!(set.len(), 1);
@@ -498,6 +500,7 @@ mod tests {
     fn test_insert_and_contains_i32() {
         let mut set = IntSet::new();
         let val = i16::MAX as i64 + 1;
+
         assert!(set.insert(val));
         assert!(set.contains(val));
         assert_eq!(set.len(), 1);
@@ -508,6 +511,7 @@ mod tests {
     fn test_insert_and_contains_i64() {
         let mut set = IntSet::new();
         let val = i32::MAX as i64 + 1;
+
         assert!(set.insert(val));
         assert!(set.contains(val));
         assert_eq!(set.len(), 1);
@@ -517,23 +521,23 @@ mod tests {
     #[test]
     fn test_encoding_upgrade_chain() {
         let mut set = IntSet::new();
+
         assert!(set.insert(i16::MAX as i64));
         assert_eq!(set.enc, Encoding::Int16);
-
         assert!(set.insert(i16::MAX as i64 + 1));
         assert_eq!(set.enc, Encoding::Int32);
-
         assert!(set.insert(i32::MAX as i64 + 1));
         assert_eq!(set.enc, Encoding::Int64);
-
         assert_eq!(set.len(), 3);
     }
 
     #[test]
     fn test_remove() {
         let mut set = IntSet::new();
+
         set.insert(100);
         set.insert(200);
+
         assert!(set.remove(100));
         assert!(!set.contains(100));
         assert_eq!(set.len(), 1);
@@ -543,6 +547,7 @@ mod tests {
     #[test]
     fn test_insert_duplicates() {
         let mut set = IntSet::new();
+
         assert!(set.insert(50));
         assert!(!set.insert(50));
         assert_eq!(set.len(), 1);
@@ -551,80 +556,97 @@ mod tests {
     #[test]
     fn test_iter_zero_copy() {
         let mut set = IntSet::new();
+
         set.insert(3);
         set.insert(1);
         set.insert(2);
 
         let items: Vec<_> = set.iter().collect();
+
         assert_eq!(items, vec![1, 2, 3]);
     }
 
     #[test]
     fn test_iter_exact_size() {
         let mut set = IntSet::new();
+
         for i in 0..10 {
             set.insert(i);
         }
 
         let mut iter = set.iter();
+
         assert_eq!(iter.len(), 10);
+
         iter.next();
+
         assert_eq!(iter.len(), 9);
     }
 
     #[test]
     fn test_rev_iter() {
         let mut set = IntSet::new();
+
         set.insert(1);
         set.insert(2);
         set.insert(3);
 
         let items: Vec<_> = set.rev_iter().collect();
+
         assert_eq!(items, vec![3, 2, 1]);
     }
 
     #[test]
     fn test_iter_range() {
         let mut set = IntSet::new();
+
         for i in 0..10 {
             set.insert(i);
         }
 
         let items: Vec<_> = set.iter_range(3, 6).collect();
+
         assert_eq!(items, vec![3, 4, 5, 6]);
     }
 
     #[test]
     fn test_iter_range_boundaries() {
         let mut set = IntSet::new();
+
         for i in 5..15 {
             set.insert(i);
         }
 
         // Start before range
         let items: Vec<_> = set.iter_range(0, 7).collect();
+
         assert_eq!(items, vec![5, 6, 7]);
 
         // End after range
         let items: Vec<_> = set.iter_range(12, 20).collect();
+
         assert_eq!(items, vec![12, 13, 14]);
 
         // Completely outside
         let items: Vec<_> = set.iter_range(0, 3).collect();
+
         assert_eq!(items, Vec::<i64>::new());
 
         let items: Vec<_> = set.iter_range(20, 30).collect();
+
         assert_eq!(items, Vec::<i64>::new());
     }
 
     #[test]
     fn test_iter_range_inverted() {
         let mut set = IntSet::new();
+
         for i in 0..10 {
             set.insert(i);
         }
 
         let items: Vec<_> = set.iter_range(6, 3).collect();
+
         assert_eq!(items, Vec::<i64>::new());
     }
 
@@ -632,28 +654,33 @@ mod tests {
     fn test_iter_range_i32() {
         let mut set = IntSet::new();
         let base = i16::MAX as i64 + 1000;
+
         for i in 0..10 {
             set.insert(base + i);
         }
 
         let items: Vec<_> = set.iter_range(base + 3, base + 6).collect();
+
         assert_eq!(items, vec![base + 3, base + 4, base + 5, base + 6]);
     }
 
     #[test]
     fn test_iter_range_rev() {
         let mut set = IntSet::new();
+
         for i in 0..10 {
             set.insert(i);
         }
 
         let items: Vec<_> = set.iter_range(3, 6).rev().collect();
+
         assert_eq!(items, vec![6, 5, 4, 3]);
     }
 
     #[test]
     fn test_iter_empty() {
         let set = IntSet::new();
+
         assert_eq!(set.iter().count(), 0);
         assert_eq!(set.rev_iter().count(), 0);
         assert_eq!(set.iter_range(0, 10).count(), 0);
@@ -670,46 +697,57 @@ mod tests {
             i64::MIN,
             i64::MAX,
         ];
+
         for &v in &values {
             assert!(set.insert(v), "insert({v}) should succeed");
             assert!(set.contains(v), "contains({v}) should return true");
         }
+
         assert_eq!(set.len(), values.len());
     }
 
     #[test]
     fn test_iter_no_allocations() {
         let mut set = IntSet::new();
+
         for i in 0..1000 {
             set.insert(i);
         }
 
         // Просто проверяем, что итератор работает без паники
         let count = set.iter().count();
+
         assert_eq!(count, 1000);
 
         // И обратный тоже
         let count = set.rev_iter().count();
+
         assert_eq!(count, 1000);
     }
 
     #[test]
     fn test_iter_ordered() {
         let mut set = IntSet::new();
+
         set.insert(3);
         set.insert(1);
         set.insert(2);
+
         let items: Vec<_> = set.iter().collect();
+
         assert_eq!(items, vec![1, 2, 3]);
     }
 
     #[test]
     fn test_iter_large() {
         let mut set = IntSet::new();
+
         for i in 1000..1010 {
             set.insert(i64::from(i));
         }
+
         let collected: Vec<_> = set.iter().collect();
+
         assert_eq!(
             collected,
             (1000..1010).map(|x| x as i64).collect::<Vec<_>>()

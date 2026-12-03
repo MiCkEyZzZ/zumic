@@ -2,55 +2,32 @@ use std::io;
 
 use zstd::stream::{decode_all, encode_all};
 
-/// Минимальный размер в байтах, при котором стоит применять
-/// сжатие.
-/// Если длина блока данных меньше этой константы, сжатие не
-/// выполняется.
+/// The minimum input size, in bytes, for which compression should be attempted.
 const MIN_COMPRESSION_SIZE: usize = 64;
 
-/// Проверяет, нужно ли пытаться сжать блок данных заданного
-/// размера.
-///
-/// # Аргументы
-///
-/// * `size` — длина блока данных в байтах.
-///
-/// # Возвращает
-///
-/// `true`, если `size >= MIN_COMPRESSION_SIZE`, иначе `false`.
-pub fn should_compress(size: usize) -> bool {
+/// Determines whether a data block meets the minimum size threshold for
+/// compression.
+#[must_use]
+pub const fn should_compress(size: usize) -> bool {
     size >= MIN_COMPRESSION_SIZE
 }
 
-/// Сжимает переданный срез байтов с помощью алгоритма ZSTD.
+/// Compresses a byte slice using the Zstandard (Zstd) algorithm.
 ///
-/// Использует уровень компрессии 3, который обеспечивает баланс
-/// между скоростью и степенью сжатия.
+/// # Errors
 ///
-/// # Аргументы
-///
-/// * `data` — исходный срез байтов для сжатия.
-///
-/// # Возвращает
-///
-/// `Ok(Vec<u8>)` с сжатыми данными или `Err` с ошибкой ввода-вывода.
+/// - I/O error if the Zstd encoder fails to compress the input.
 pub fn compress_block(data: &[u8]) -> io::Result<Vec<u8>> {
     // Уровень сжатия: 3 — баланс между скоростью и размером
     encode_all(data, 3)
 }
 
-/// Распаковывает блок данных, сжатых с помощью ZSTD.
+/// Decompresses a block of data encoded with Zstandard (Zstd).
 ///
-/// Попытка декомпрессии всегда выполняется, даже если размер блока
-/// мал.
+/// # Errors
 ///
-/// # Аргументы
-///
-/// * `data` — срез байтов с заранее сжатыми данными.
-///
-/// # Возвращает
-///
-/// `Ok(Vec<u8>)` с декомпрессированными данными или `Err` с ошибкой.
+/// - I/O error if the input is not a valid Zstd stream or decompression
+///   otherwise fails.
 pub fn decompress_block(data: &[u8]) -> io::Result<Vec<u8>> {
     decode_all(data)
 }
@@ -80,6 +57,7 @@ mod tests {
         // работает
         let compressed = compress_block(data).expect("compress failed");
         let decompressed = decompress_block(&compressed).expect("decompress failed");
+
         assert_eq!(&decompressed, data);
     }
 
@@ -89,11 +67,16 @@ mod tests {
         let data: Vec<u8> = (0..(MIN_COMPRESSION_SIZE * 2))
             .map(|i| (i % 256) as u8)
             .collect();
+
         assert!(should_compress(data.len()));
+
         let compressed = compress_block(&data).expect("compress failed");
+
         // Убедимся, что что-то действительно сжалось
         assert!(!compressed.is_empty());
+
         let decompressed = decompress_block(&compressed).expect("decompress failed");
+
         assert_eq!(decompressed, data);
     }
 
@@ -102,6 +85,7 @@ mod tests {
         // Некорректные данные приводят к ошибке
         let bad = vec![0u8; 10];
         let err = decompress_block(&bad).unwrap_err();
+
         assert_eq!(err.kind(), std::io::ErrorKind::Other);
     }
 }

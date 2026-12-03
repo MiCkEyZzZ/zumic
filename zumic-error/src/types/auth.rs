@@ -7,36 +7,52 @@ use crate::{ErrorExt, StatusCode};
 pub enum AuthError {
     /// Неверные учётные данные
     InvalidCredentials { username: String },
+
     /// Пользователь не найден
     UserNotFound { username: String },
+
     /// Пользователь уже существует
     UserExists { username: String },
+
     /// Ошибка хеширования пароля
     PasswordHashFailed { reason: String },
+
     /// Ошибка верификации пароля
     PasswordVerifyFailed,
+
     /// Токен истёк
     TokenExpired { token_id: String },
+
     /// Невалидный токен
     InvalidToken { reason: String },
+
     /// Невалидный ключ
     InvalidKey { reason: String },
+
     /// Сессия истекла
     SessionExpired { session_id: String },
+
     /// Невалидная сессия
     InvalidSession { session_id: String },
+
     /// Доступ запрещён
     PermissionDenied { resource: String, action: String },
+
     /// Слишком много попыток входа
     TooManyAttempts { username: String, retry_after: u64 },
+
     /// Доступ к каналу запрещён
     ChannelAccessDenied { channel: String, username: String },
+
     /// Невалидное ACL правило
     InvalidAclRule { rule: String, reason: String },
+
     /// Ошибка сериализации ACL
     AclSerializationFailed { reason: String },
+
     /// Ошибка авторизации
     SigningFailed { reason: String },
+
     /// Токен отозван
     Revoked { reason: String },
 }
@@ -297,6 +313,7 @@ mod tests {
         let err = AuthError::InvalidCredentials {
             username: "admin".to_string(),
         };
+
         assert_eq!(err.status_code(), StatusCode::InvalidCredentials);
         // Проверяем, что username не раскрывается в client_message
         assert!(!err.client_message().contains("admin"));
@@ -309,9 +326,11 @@ mod tests {
             resource: "database:users".to_string(),
             action: "delete".to_string(),
         };
+
         assert_eq!(err.status_code(), StatusCode::PermissionDenied);
 
         let tags = err.metrics_tags();
+
         assert!(tags
             .iter()
             .any(|(k, v)| k == &"resource" && v == "database:users"));
@@ -324,6 +343,7 @@ mod tests {
             username: "test".to_string(),
             retry_after: 60,
         };
+
         assert_eq!(err.status_code(), StatusCode::TooManyAttempts);
         assert!(err.client_message().contains("60 seconds"));
     }
@@ -333,6 +353,7 @@ mod tests {
         let not_found = AuthError::UserNotFound {
             username: "none".to_string(),
         };
+
         assert_eq!(not_found.status_code(), StatusCode::UserNotFound);
         assert_eq!(
             not_found.client_message(),
@@ -343,6 +364,7 @@ mod tests {
         let exists = AuthError::UserExists {
             username: "exists".to_string(),
         };
+
         assert_eq!(exists.status_code(), StatusCode::UserExists);
         assert_eq!(exists.client_message(), "User already exists".to_string());
         assert!(exists.to_string().contains("User already exists"));
@@ -353,6 +375,7 @@ mod tests {
         let hash_failed = AuthError::PasswordHashFailed {
             reason: "bcrypt failed".to_string(),
         };
+
         assert_eq!(hash_failed.status_code(), StatusCode::PasswordHashFailed);
         assert_eq!(
             hash_failed.client_message(),
@@ -361,6 +384,7 @@ mod tests {
         assert!(hash_failed.to_string().contains("Password hashing failed"));
 
         let verify_failed = AuthError::PasswordVerifyFailed;
+
         assert_eq!(verify_failed.status_code(), StatusCode::InvalidCredentials);
         assert_eq!(
             verify_failed.client_message(),
@@ -373,6 +397,7 @@ mod tests {
         let texp = AuthError::TokenExpired {
             token_id: "tok1".to_string(),
         };
+
         assert_eq!(texp.status_code(), StatusCode::SessionExpired);
         assert_eq!(texp.client_message(), "Token has expired".to_string());
         assert!(texp.to_string().contains("Token expired"));
@@ -380,6 +405,7 @@ mod tests {
         let inval_tok = AuthError::InvalidToken {
             reason: "bad sig".to_string(),
         };
+
         assert_eq!(inval_tok.status_code(), StatusCode::InvalidToken);
         assert_eq!(
             inval_tok.client_message(),
@@ -389,12 +415,14 @@ mod tests {
         let s_exp = AuthError::SessionExpired {
             session_id: "sess1".to_string(),
         };
+
         assert_eq!(s_exp.status_code(), StatusCode::SessionExpired);
         assert!(s_exp.to_string().contains("Session expired"));
 
         let inval_sess = AuthError::InvalidSession {
             session_id: "sess2".to_string(),
         };
+
         assert_eq!(inval_sess.status_code(), StatusCode::InvalidToken);
     }
 
@@ -404,8 +432,11 @@ mod tests {
             channel: "chan42".to_string(),
             username: "bob".to_string(),
         };
+
         assert_eq!(ch.status_code(), StatusCode::PermissionDenied);
+
         let tags = ch.metrics_tags();
+
         assert!(tags.iter().any(|(k, v)| k == &"username" && v == "bob"));
         assert!(tags.iter().any(|(k, v)| k == &"channel" && v == "chan42"));
         assert_eq!(
@@ -417,10 +448,13 @@ mod tests {
             rule: "foo".to_string(),
             reason: "bad format".to_string(),
         };
+
         assert_eq!(invalid_acl.status_code(), StatusCode::InvalidArgs);
         assert!(invalid_acl.client_message().contains("Invalid ACL rule"));
+
         // metrics_tags should still include status_code tag
         let tags2 = invalid_acl.metrics_tags();
+
         assert!(tags2.iter().any(|(k, _)| k == &"status_code"));
     }
 
@@ -429,6 +463,7 @@ mod tests {
         let ser_err = AuthError::AclSerializationFailed {
             reason: "json error".to_string(),
         };
+
         assert_eq!(ser_err.status_code(), StatusCode::SerializationFailed);
         assert_eq!(
             ser_err.client_message(),
@@ -442,10 +477,15 @@ mod tests {
             username: "eve".to_string(),
             retry_after: 120,
         };
+
         assert_eq!(tma.status_code(), StatusCode::TooManyAttempts);
+
         let cm = tma.client_message();
+
         assert!(cm.contains("120"));
+
         let tags = tma.metrics_tags();
+
         assert!(tags.iter().any(|(k, v)| k == &"username" && v == "eve"));
     }
 
@@ -455,6 +495,7 @@ mod tests {
             username: "noone".to_string(),
         };
         let any_ref = err.as_any();
+
         // Убедимся, что можно сделать downcast_ref к AuthError
         assert!(any_ref.downcast_ref::<AuthError>().is_some());
     }
@@ -462,6 +503,7 @@ mod tests {
     #[test]
     fn test_session_not_found() {
         let err = SessionError::NotFound;
+
         assert_eq!(err.status_code(), StatusCode::NotFound);
         assert_eq!(err.client_message(), "Invalid session");
         assert!(err.to_string().contains("Session not found"));
@@ -470,6 +512,7 @@ mod tests {
     #[test]
     fn test_session_expired() {
         let err = SessionError::Expired;
+
         assert_eq!(err.status_code(), StatusCode::SessionExpired);
         assert_eq!(err.client_message(), "Session has expired");
     }
@@ -477,6 +520,7 @@ mod tests {
     #[test]
     fn test_session_ip_mismatch() {
         let err = SessionError::IpMismatch;
+
         assert_eq!(err.status_code(), StatusCode::PermissionDenied);
         assert!(err.client_message().contains("IP"));
     }
@@ -484,6 +528,7 @@ mod tests {
     #[test]
     fn test_session_storage_error_hidden() {
         let err = SessionError::Storage("db down".into());
+
         assert_eq!(err.status_code(), StatusCode::Internal);
         assert_eq!(err.client_message(), "Internal server error");
         assert!(err.to_string().contains("db down"));
@@ -493,12 +538,14 @@ mod tests {
     fn test_session_as_any() {
         let err = SessionError::InvalidSessionId;
         let any = err.as_any();
+
         assert!(any.downcast_ref::<SessionError>().is_some());
     }
 
     #[test]
     fn test_session_token_expired() {
         let err = SessionError::TokenExpired;
+
         assert_eq!(err.status_code(), StatusCode::SessionExpired);
         assert!(err.client_message().contains("Authentication token"));
         assert!(err.to_string().contains("JWT token expired"));
@@ -507,6 +554,7 @@ mod tests {
     #[test]
     fn test_session_token_revoked() {
         let err = SessionError::TokenRevoked;
+
         assert_eq!(err.status_code(), StatusCode::Unauthorized);
         assert!(err.client_message().contains("revoked"));
         assert!(err.to_string().contains("JWT token revoked"));
@@ -517,11 +565,13 @@ mod tests {
         // TokenExpired -> AuthError::TokenExpired
         let session_err = SessionError::TokenExpired;
         let auth_err: AuthError = session_err.into();
+
         assert!(matches!(auth_err, AuthError::TokenExpired { .. }));
 
         // TokenRevoked -> AuthError::Revoked
         let session_err = SessionError::TokenRevoked;
         let auth_err: AuthError = session_err.into();
+
         assert!(matches!(auth_err, AuthError::Revoked { .. }));
     }
 }

@@ -35,11 +35,12 @@ impl CommandExecute for ExistsCommand {
             .keys
             .iter()
             .map(|key| Sds::from_str(key))
-            .filter_map(|key| store.get(&key).ok())
-            .filter(|value| value.is_some())
+            .filter_map(|key| store.get(&key).ok().flatten())
             .count();
 
-        Ok(Value::Int(count as i64))
+        let count = i64::try_from(count).map_err(|_| StoreError::InvalidType)?;
+
+        Ok(Value::Int(count))
     }
 
     fn command_name(&self) -> &'static str {
@@ -82,7 +83,8 @@ impl CommandExecute for RenameNxCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let success = store.renamenx(&Sds::from_str(&self.from), &Sds::from_str(&self.to))?;
-        Ok(Value::Int(if success { 1 } else { 0 }))
+
+        Ok(Value::Int(i64::from(success)))
     }
 
     fn command_name(&self) -> &'static str {
@@ -125,56 +127,51 @@ mod tests {
     #[test]
     fn test_del_existing_key() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let set_cmd = SetCommand {
             key: "test_key".to_string(),
             value: Value::Str(Sds::from_str("test_value")),
         };
-
         let result = set_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "SetCommand failed: {result:?}");
 
         let del_cmd = DelCommand {
             key: "test_key".to_string(),
         };
-
         let del_result = del_cmd.execute(&mut store);
-        assert!(del_result.is_ok(), "DelCommand failed: {del_result:?}");
 
+        assert!(del_result.is_ok(), "DelCommand failed: {del_result:?}");
         assert_eq!(del_result.unwrap(), Value::Bool(true));
 
         let get_cmd = GetCommand {
             key: "test_key".to_string(),
         };
-
         let result = get_cmd.execute(&mut store);
-        assert!(result.is_ok(), "GetCommand failed: {result:?}");
 
+        assert!(result.is_ok(), "GetCommand failed: {result:?}");
         assert_eq!(result.unwrap(), Value::Null);
     }
 
     #[test]
     fn test_del_non_existent_key() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let del_cmd = DelCommand {
             key: "non_existent_key".to_string(),
         };
-
         let del_result = del_cmd.execute(&mut store);
-        assert!(del_result.is_ok(), "DelCommand failed: {del_result:?}");
 
+        assert!(del_result.is_ok(), "DelCommand failed: {del_result:?}");
         assert_eq!(del_result.unwrap(), Value::Bool(false));
     }
 
     #[test]
     fn test_exists_command() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let exists_cmd = ExistsCommand {
             keys: vec!["test_key1".to_string(), "test_key2".to_string()],
         };
         let result = exists_cmd.execute(&mut store);
+
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), Value::Int(0));
 
@@ -182,9 +179,11 @@ mod tests {
             key: "test_key1".to_string(),
             value: Value::Str(Sds::from_str("value")),
         };
+
         set_cmd.execute(&mut store).unwrap();
 
         let result = exists_cmd.execute(&mut store);
+
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), Value::Int(1));
 
@@ -192,9 +191,11 @@ mod tests {
             key: "test_key2".to_string(),
             value: Value::Str(Sds::from_str("another")),
         };
+
         set_cmd2.execute(&mut store).unwrap();
 
         let result = exists_cmd.execute(&mut store);
+
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), Value::Int(2));
     }
@@ -204,31 +205,33 @@ mod tests {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
         let exists_cmd = ExistsCommand { keys: vec![] };
         let result = exists_cmd.execute(&mut store);
+
         assert_eq!(result.unwrap(), Value::Int(0));
     }
 
     #[test]
     fn test_rename() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let set_cmd = SetCommand {
             key: "key1".to_string(),
             value: Value::Str(Sds::from_str("value1")),
         };
+
         set_cmd.execute(&mut store).unwrap();
 
         let rename_cmd = RenameCommand {
             from: "key1".to_string(),
             to: "key2".to_string(),
         };
-
         let result = rename_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "RenameCommand failed: {result:?}");
 
         let get_cmd = GetCommand {
             key: "key2".to_string(),
         };
         let get_result = get_cmd.execute(&mut store);
+
         assert!(get_result.is_ok(), "GetCommand failed: {get_result:?}");
         assert_eq!(get_result.unwrap(), Value::Str(Sds::from_str("value1")));
 
@@ -236,6 +239,7 @@ mod tests {
             key: "key1".to_string(),
         };
         let get_result_old = get_cmd_old.execute(&mut store);
+
         assert!(
             get_result_old.is_ok(),
             "GetCommand failed: {get_result_old:?}"
@@ -246,19 +250,19 @@ mod tests {
     #[test]
     fn test_renamenx() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let set_cmd = SetCommand {
             key: "key1".to_string(),
             value: Value::Str(Sds::from_str("value1")),
         };
+
         set_cmd.execute(&mut store).unwrap();
 
         let rename_cmd = RenameNxCommand {
             from: "key1".to_string(),
             to: "key2".to_string(),
         };
-
         let result = rename_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "RenameNxCommand failed: {result:?}");
         assert_eq!(result.unwrap(), Value::Int(1));
 
@@ -266,6 +270,7 @@ mod tests {
             key: "key2".to_string(),
         };
         let get_result = get_cmd.execute(&mut store);
+
         assert!(get_result.is_ok(), "GetCommand failed: {get_result:?}");
         assert_eq!(get_result.unwrap(), Value::Str(Sds::from_str("value1")));
 
@@ -273,6 +278,7 @@ mod tests {
             key: "key1".to_string(),
         };
         let get_result_old = get_cmd_old.execute(&mut store);
+
         assert!(
             get_result_old.is_ok(),
             "GetCommand failed: {get_result_old:?}"
@@ -283,19 +289,19 @@ mod tests {
     #[test]
     fn test_rename_nx_key_not_exists() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let set_cmd = SetCommand {
             key: "key1".to_string(),
             value: Value::Str(Sds::from_str("value1")),
         };
+
         set_cmd.execute(&mut store).unwrap();
 
         let rename_nx_cmd = RenameNxCommand {
             from: "key1".to_string(),
             to: "key2".to_string(),
         };
-
         let result = rename_nx_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "RenameNxCommand failed: {result:?}");
         assert_eq!(result.unwrap(), Value::Int(1));
 
@@ -303,6 +309,7 @@ mod tests {
             key: "key1".to_string(),
         };
         let get_result = get_cmd.execute(&mut store);
+
         assert!(get_result.is_ok(), "GetCommand failed: {get_result:?}");
         assert_eq!(get_result.unwrap(), Value::Null);
 
@@ -310,6 +317,7 @@ mod tests {
             key: "key2".to_string(),
         };
         let get_result_new = get_cmd_new.execute(&mut store);
+
         assert!(
             get_result_new.is_ok(),
             "GetCommand failed: {get_result_new:?}"
@@ -332,39 +340,42 @@ mod tests {
             from: "key1".to_string(),
             to: "key2".to_string(),
         };
-
         let result = rename_nx_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "RenameNxCommand failed: {result:?}");
         assert_eq!(result.unwrap(), Value::Int(0));
 
         // Проверяем, что key1 всё ещё существует
         let get1 = store.get(&Sds::from_str("key1"));
+
         assert_eq!(get1.unwrap(), Some(Value::Str(Sds::from_str("value1"))));
 
         // Проверяем, что key2 не изменился
         let get2 = store.get(&Sds::from_str("key2"));
+
         assert_eq!(get2.unwrap(), Some(Value::Str(Sds::from_str("value2"))));
     }
 
     #[test]
     fn test_flushdb() {
         let mut store = StorageEngine::Memory(InMemoryStore::new());
-
         let set_cmd1 = SetCommand {
             key: "key1".to_string(),
             value: Value::Str(Sds::from_str("value1")),
         };
+
         set_cmd1.execute(&mut store).unwrap();
 
         let set_cmd2 = SetCommand {
             key: "key2".to_string(),
             value: Value::Str(Sds::from_str("value2")),
         };
+
         set_cmd2.execute(&mut store).unwrap();
 
         let flush_cmd = FlushDbCommand;
-
         let result = flush_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "FlushDbCommand failed: {result:?}");
         assert_eq!(result.unwrap(), Value::Str(Sds::from_str("OK")));
 
@@ -372,6 +383,7 @@ mod tests {
             key: "key1".to_string(),
         };
         let get_result = get_cmd.execute(&mut store);
+
         assert!(get_result.is_ok(), "GetCommand failed: {get_result:?}");
         assert_eq!(get_result.unwrap(), Value::Null);
 
@@ -379,6 +391,7 @@ mod tests {
             key: "key2".to_string(),
         };
         let get_result2 = get_cmd2.execute(&mut store);
+
         assert!(get_result2.is_ok(), "GetCommand failed: {get_result2:?}");
         assert_eq!(get_result2.unwrap(), Value::Null);
     }

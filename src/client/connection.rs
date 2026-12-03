@@ -23,6 +23,7 @@ pub struct ClientConnection {
 }
 
 impl ClientConnection {
+    /// # Errors
     pub async fn connect(
         addr: SocketAddr,
         connect_timeout: Duration,
@@ -56,6 +57,7 @@ impl ClientConnection {
         })
     }
 
+    /// # Errors
     pub async fn send_command(
         &mut self,
         command: &ZspCommand,
@@ -87,6 +89,7 @@ impl ClientConnection {
         Ok(())
     }
 
+    /// # Errors
     pub async fn receive_response(&mut self) -> ClientResult<Response> {
         trace!("Waiting for server response");
 
@@ -148,6 +151,7 @@ impl ClientConnection {
         }
     }
 
+    /// # Errors
     pub async fn execute_command(
         &mut self,
         command: &ZspCommand,
@@ -160,10 +164,12 @@ impl ClientConnection {
             .context("Failed to receive response")
     }
 
+    #[must_use]
     pub fn server_addr(&self) -> SocketAddr {
         self.addr
     }
 
+    /// # Errors
     pub async fn close(mut self) -> ClientResult<()> {
         debug!("Closing connection to {}", self.addr);
         self.writer
@@ -265,6 +271,7 @@ fn frame_to_response(frame: ZspFrame) -> ClientResult<Response> {
         ZspFrame::Null => Ok(Response::NotFound),
         ZspFrame::BulkString(Some(bytes)) => {
             let sds = Sds::from_vec(bytes);
+
             Ok(Response::Value(Value::Str(sds)))
         }
         ZspFrame::BulkString(None) => Ok(Response::NotFound),

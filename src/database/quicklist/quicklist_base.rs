@@ -8,27 +8,34 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub struct QuickList<T> {
     /// Сегменты списка; каждый — это `VecDeque` с ограниченным размером
     segments: Vec<VecDeque<T>>,
+
     /// Кумулятивные длины сегментов для быстрого поиска
     segment_starts: Vec<usize>,
+
     /// Максимальное количество элементов в одном сегменте
     max_segment_size: usize,
+
     /// Общее количество элементов во всех сегментах
     len: usize,
+
     /// Кэш последнего accessed сегмента для sequential access patterns
     #[serde(skip)]
     last_accessed: Option<(usize, usize)>, // (segment_idx, global_index)
+
     /// Флаг указывающий что индекс нуждается в обновлении
     #[serde(skip)]
     index_dirty: bool,
+
     /// Счётчик операций с последней оптимизации
     #[serde(skip)]
     ops_since_optimize: usize,
+
     /// Порог операций перед проверкой необходимости оптимизации
     #[serde(skip)]
     optimize_threshold: usize,
 }
 
-/// Информация о фрагментации памяти QuickList.
+/// Информация о фрагментации памяти [`QuickList`].
 pub struct FragmentationInfo {
     pub total_segments: usize,
     pub total_capacity: usize,
@@ -39,6 +46,7 @@ pub struct FragmentationInfo {
 
 impl<T> QuickList<T> {
     /// Создаёт новый пустой `QuickList` с заданным размером сегмента.
+    #[must_use]
     pub fn new(max_segment_size: usize) -> Self {
         Self {
             segments: Vec::new(),
@@ -52,7 +60,8 @@ impl<T> QuickList<T> {
         }
     }
 
-    /// Создаёт QuickList с кастомным порогом оптимизации.
+    /// Создаёт [`QuickList`] с кастомным порогом оптимизации.
+    #[must_use]
     pub fn with_optimize_threshold(
         max_segment_size: usize,
         threshold: usize,
@@ -70,12 +79,14 @@ impl<T> QuickList<T> {
     }
 
     /// Возвращает общее количество элементов.
-    pub fn len(&self) -> usize {
+    #[must_use]
+    pub const fn len(&self) -> usize {
         self.len
     }
 
     /// Возвращает `true` если список пуст.
-    pub fn is_empty(&self) -> bool {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
 
@@ -119,6 +130,8 @@ impl<T> QuickList<T> {
     }
 
     /// Вставляет элемент в конец списка.
+    ///
+    /// # Panics
     pub fn push_back(
         &mut self,
         item: T,
@@ -210,6 +223,8 @@ impl<T> QuickList<T> {
     }
 
     /// Проверяет корректность структуры.
+    ///
+    /// # Errors
     pub fn validate(&self) -> Result<(), &'static str> {
         let mut total_len = 0;
 
@@ -271,6 +286,7 @@ impl<T> QuickList<T> {
     }
 
     /// Создаёт `QuickList` из одного `VecDeque`.
+    #[must_use]
     pub fn from_vecdeque(
         items: VecDeque<T>,
         max_segment_size: usize,
@@ -283,6 +299,7 @@ impl<T> QuickList<T> {
     }
 
     /// Преобразует список в один `VecDeque`.
+    #[must_use]
     pub fn into_vecdeque(self) -> VecDeque<T> {
         let mut result = VecDeque::with_capacity(self.len);
         for mut segment in self.segments {
@@ -328,7 +345,7 @@ impl<T> QuickList<T> {
     }
 
     /// Сжимает сегменты до размера фактических данных.
-    pub fn set_optimize_threshold(
+    pub const fn set_optimize_threshold(
         &mut self,
         threshold: usize,
     ) {
@@ -343,6 +360,7 @@ impl<T> QuickList<T> {
     }
 
     /// Оценивает использование памяти в байтах.
+    #[must_use]
     pub fn memory_usage(&self) -> usize {
         let segments_memory: usize = self
             .segments
@@ -358,6 +376,7 @@ impl<T> QuickList<T> {
 
     /// Возвращает информацию о фрагментации и эффективности использования
     /// памяти.
+    #[must_use]
     pub fn fragmentation_info(&self) -> FragmentationInfo {
         let total_capacity: usize = self.segments.iter().map(|s| s.capacity()).sum();
         let wasted_space = if total_capacity > 0 {
@@ -387,12 +406,7 @@ impl<T> QuickList<T> {
     }
 
     /// Находит сегмент и локальный offset для глобального индекса.
-    /// Использует binary search по segment_starts для O(log n) lookup.
-    ///
-    /// Оптимизации:
-    /// 1. Проверка кэша для sequential access
-    /// 2. Binary search для random access
-    /// 3. Lazy rebuild индекса только при необходимости
+    /// Использует binary search по `segment_starts` для O(log n) lookup.
     fn find_segment(
         &mut self,
         index: usize,
@@ -437,7 +451,7 @@ impl<T> QuickList<T> {
         }
     }
 
-    /// Read-only версия find_segment без кэщирования (для const методов).
+    /// Read-only версия `find_segment` без кэщирования (для const методов).
     #[allow(dead_code)]
     fn find_segment_const(
         &self,
@@ -460,7 +474,7 @@ impl<T> QuickList<T> {
         }
     }
 
-    /// Инкрементальное обновление segment_starts после изменения конкретного
+    /// Инкрементальное обновление `segment_starts` после изменения конкретного
     /// сегмента. Это гораздо быстрее чем full rebuild - O(k) где k - кол-во
     /// сегмента после изменённого.
     fn update_segment_starts_from(
@@ -485,7 +499,7 @@ impl<T> QuickList<T> {
         self.last_accessed = None;
     }
 
-    /// Полный rebuild segment_starts. Вызывается только когда структура
+    /// Полный rebuild `segment_starts`. Вызывается только когда структура
     /// сегмента изменилась (добавление/удаление сегментов).
     fn rebuild_segment_starts(&mut self) {
         self.segment_starts.clear();
@@ -595,6 +609,7 @@ mod tests {
     #[test]
     fn test_push_front_and_pop_front() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         list.push_front(1);
         list.push_front(2);
         list.push_front(3);
@@ -609,6 +624,7 @@ mod tests {
     #[test]
     fn test_push_back_and_pop_back() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         list.push_back(1);
         list.push_back(2);
         list.push_back(3);
@@ -623,6 +639,7 @@ mod tests {
     #[test]
     fn test_get_and_get_mut() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         list.push_back(10);
         list.push_back(20);
         list.push_back(30);
@@ -634,6 +651,7 @@ mod tests {
         if let Some(item) = list.get_mut(1) {
             *item = 25;
         }
+
         assert_eq!(list.get(1), Some(&25));
     }
 
@@ -690,6 +708,7 @@ mod tests {
     #[test]
     fn test_clear() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         list.push_back(1);
         list.push_back(2);
         list.push_back(3);
@@ -706,6 +725,7 @@ mod tests {
     #[test]
     fn test_validate() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         list.push_back(1);
         list.push_back(2);
         list.push_back(3);
@@ -722,7 +742,9 @@ mod tests {
         }
 
         let before = list.segments.len();
+
         list.auto_optimize();
+
         let after = list.segments.len();
 
         assert!(after <= before);
@@ -742,17 +764,20 @@ mod tests {
     #[test]
     fn test_into_vecdeque() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         for i in 1..=5 {
             list.push_back(i);
         }
 
         let vecdeque = list.into_vecdeque();
+
         assert_eq!(vecdeque, VecDeque::from(vec![1, 2, 3, 4, 5]));
     }
 
     #[test]
     fn test_shrink_to_fit() {
         let mut list: QuickList<i32> = QuickList::new(10);
+
         for i in 0..5 {
             list.push_back(i);
         }
@@ -767,17 +792,20 @@ mod tests {
     #[test]
     fn test_memory_usage() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         for i in 0..10 {
             list.push_back(i);
         }
 
         let memory_usage = list.memory_usage();
+
         assert!(memory_usage > 0);
     }
 
     #[test]
     fn test_fragmentation_info() {
         let mut list: QuickList<i32> = QuickList::new(10);
+
         for i in 0..25 {
             list.push_back(i);
         }
@@ -801,8 +829,6 @@ mod tests {
 
         assert_eq!(list.len(), 10000);
         assert!(list.validate().is_ok());
-
-        // Проверяем random access
         assert_eq!(list.get(0), Some(&0));
         assert_eq!(list.get(5000), Some(&5000));
         assert_eq!(list.get(9999), Some(&9999));
@@ -815,12 +841,11 @@ mod tests {
         list.push_back(1);
         list.push_front(0);
         list.push_back(2);
-        assert_eq!(list.len(), 3);
 
+        assert_eq!(list.len(), 3);
         assert_eq!(list.pop_front(), Some(0));
         assert_eq!(list.pop_back(), Some(2));
         assert_eq!(list.len(), 1);
-
         assert_eq!(list.get(0), Some(&1));
         assert!(list.validate().is_ok());
     }
@@ -828,16 +853,17 @@ mod tests {
     #[test]
     fn test_serde_serialization() {
         let mut list: QuickList<i32> = QuickList::new(3);
+
         for i in 0..10 {
             list.push_back(i);
         }
 
         let serialized = serde_json::to_string(&list).unwrap();
-
         let mut deserialized: QuickList<i32> = serde_json::from_str(&serialized).unwrap();
 
         // Проверяем что данные сохранились
         assert_eq!(deserialized.len(), 10);
+
         for i in 0..10 {
             assert_eq!(deserialized.get(i), Some(&(i as i32)));
         }
@@ -854,10 +880,12 @@ mod tests {
         for i in 0..9 {
             list.push_back(i);
         }
+
         assert_eq!(list.ops_since_optimize, 9);
 
         // 10-й элемент должен trigger проверку
         list.push_back(10);
+
         assert_eq!(list.ops_since_optimize, 0); // Counter reset
     }
 }

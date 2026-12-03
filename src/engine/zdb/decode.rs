@@ -41,11 +41,15 @@ pub struct StreamReader<R: Read> {
 
 impl<R: Read> StreamReader<R> {
     /// Создаёт новый stream-reader с проверкой совместимости версий.
+    ///
+    /// # Errors
     pub fn new(r: R) -> ZumicResult<Self> {
         Self::new_with_version(r, FormatVersion::current())
     }
 
     /// Создаёт stream-reader с явно указанной версией читателя.
+    ///
+    /// # Errors
     pub fn new_with_version(
         mut r: R,
         reader_version: FormatVersion,
@@ -89,12 +93,12 @@ impl<R: Read> StreamReader<R> {
     }
 
     /// Возвращает версию дампа.
-    pub fn version(&self) -> FormatVersion {
+    pub const fn version(&self) -> FormatVersion {
         self.version
     }
 
     /// Возвращает информацию о совместимости
-    pub fn compatibility_info(&self) -> &CompatibilityInfo {
+    pub const fn compatibility_info(&self) -> &CompatibilityInfo {
         &self.compatibility_info
     }
 
@@ -121,7 +125,7 @@ impl<R: Read> Iterator for StreamReader<R> {
         // Проверяем EOF
         let mut peek = [0u8; 1];
         match self.inner.read_exact(&mut peek) {
-            Ok(_) => self.bytes_read += 1,
+            Ok(()) => self.bytes_read += 1,
             Err(_) => {
                 return Some(Err(ZdbError::UnexpectedEof {
                     context: "reading next entry".to_string(),
@@ -146,23 +150,14 @@ impl<R: Read> Iterator for StreamReader<R> {
             let mut combined = std::io::Cursor::new([peek[0]]);
             let partial = varint::read_varint(&mut combined);
 
-            match partial {
-                Ok(len) => {
-                    // Varint завершился на первом байте
-                    len
-                }
-                Err(_) => {
-                    // Нужно читать продолжение
-                    // Вернём peek[0] обратно через chain
-                    let combined_reader = std::io::Cursor::new([peek[0]]).chain(&mut self.inner);
-                    match varint::read_varint(&mut std::io::BufReader::new(combined_reader)) {
-                        Ok(len) => {
-                            // Обновляем счётчик (уже учли 1 байт выше)
-                            // varint может занять больше байт
-                            len
-                        }
-                        Err(e) => return Some(Err(e)),
-                    }
+            if let Ok(len) = partial {
+                len
+            } else {
+                let combined_reader = std::io::Cursor::new([peek[0]]).chain(&mut self.inner);
+
+                match varint::read_varint(&mut std::io::BufReader::new(combined_reader)) {
+                    Ok(len) => len,
+                    Err(e) => return Some(Err(e)),
                 }
             }
         } else {
@@ -187,8 +182,8 @@ impl<R: Read> Iterator for StreamReader<R> {
         if klen > MAX_STRING_SIZE {
             return Some(Err(ZdbError::SizeLimit {
                 what: "Key".to_string(),
-                size: klen as u64,
-                limit: MAX_STRING_SIZE as u64,
+                size: u64::from(klen),
+                limit: u64::from(MAX_STRING_SIZE),
                 offset: Some(offset),
                 key: None,
             }
@@ -196,10 +191,12 @@ impl<R: Read> Iterator for StreamReader<R> {
         }
 
         let mut kb = vec![0; klen as usize];
+
         if let Err(e) = self.inner.read_exact(&mut kb) {
             return Some(Err(ZdbError::from(e).into()));
         }
-        self.bytes_read += klen as u64;
+
+        self.bytes_read += u64::from(klen);
 
         let key = Sds::from_vec(kb);
         let key_str = String::from_utf8_lossy(key.as_bytes()).to_string();
@@ -219,11 +216,15 @@ impl<R: Read> Iterator for StreamReader<R> {
 }
 
 /// Десериализует значение `Value`] из бинарного потока.
+///
+/// # Errors
 pub fn read_value<R: Read>(r: &mut R) -> ZumicResult<Value> {
     read_value_with_version(r, FormatVersion::current(), None, 0)
 }
 
 /// Десериализует значение с явной версией формата и контекстом.
+///
+/// # Errors
 pub fn read_value_with_version<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -233,7 +234,7 @@ pub fn read_value_with_version<R: Read>(
     let tag = r.read_u8().map_err(|_| ZdbError::UnexpectedEof {
         context: "reading value tag".to_string(),
         offset: Some(offset),
-        key: key.map(|s| s.to_string()),
+        key: key.map(str::to_string),
         expected_bytes: Some(1),
         got_bytes: Some(0),
     })?;
@@ -251,10 +252,11 @@ pub fn read_value_with_version<R: Read>(
         TAG_HLL => read_hll_value(r, version, key, offset),
         TAG_ARRAY => read_array_value(r, version, key, offset),
         TAG_BITMAP => read_bitmap_value(r, version, key, offset),
+
         other => Err(ZdbError::InvalidTag {
             tag: other,
             offset: Some(offset),
-            key: key.map(|s| s.to_string()),
+            key: key.map(str::to_string),
             valid_tags: vec![
                 TAG_STR,
                 TAG_INT,
@@ -277,6 +279,7 @@ pub fn read_value_with_version<R: Read>(
         if let Some(zdb_err) = e.downcast_ref::<ZdbError>() {
             if let Some(k) = key {
                 let updated = zdb_err.clone().with_key(k);
+
                 return updated.into();
             }
         }
@@ -284,14 +287,18 @@ pub fn read_value_with_version<R: Read>(
     })
 }
 
-/// read_dump (legacy wrapper) - сохраняем для обратной совместимости
+/// `read_dump` (legacy wrapper) - сохраняем для обратной совместимости
+///
+/// # Errors
 pub fn read_dump<R: Read>(r: &mut R) -> ZumicResult<Vec<(Sds, Value)>> {
     read_dump_with_version(r, FormatVersion::current())
 }
 
-/// Попытка streaming-safe чтения дампа из файла (без read_to_end()).
-/// Для файлов: читает тело (file_len - 4) через Crc32Read, парсит, затем
+/// Попытка streaming-safe чтения дампа из файла (без `read_to_end()`).
+/// Для файлов: читает тело (`file_len` - 4) через `Crc32Read`, парсит, затем
 /// сверяет CRC.
+///
+/// # Errors
 pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
     let mut file = File::open(path).context("Failed ti open dump file")?;
     let file_size = file
@@ -317,8 +324,9 @@ pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
     let crc_reader = Crc32Read::new(take);
 
     // Парсим через streaming parser (парсер добавит BufReader)
-    let mut parser = StreamingParser::new(crc_reader)?;
+    let mut parser = StreamingParser::new(crc_reader);
     let mut handler = CollectHandler::new();
+
     parser.parse(&mut handler)?;
 
     // Извлекаем внутренний reader чтобы получить computed CRC
@@ -329,6 +337,7 @@ pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
     // Читаем записанный CRC из конца файла
     file.seek(SeekFrom::End(-4))
         .context("Failed to seek to CRC")?;
+
     let recorded_crc = file.read_u32::<BigEndian>().context("Failed to read CRC")?;
 
     ensure!(
@@ -345,8 +354,10 @@ pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
 
 /// Читает дамп с явно указанной версией читателя.
 ///
-/// По возможности использует streaming-first подход; для потоков без seek -
-/// fall back на legacy (read_to_end) чтобы сохранить поведение.
+/// По возможности использует `streaming-first` подход; для потоков без seek -
+/// fall back на legacy (`read_to_end`) чтобы сохранить поведение.
+///
+/// # Errors
 pub fn read_dump_with_version<R: Read>(
     r: &mut R,
     reader_version: FormatVersion,
@@ -385,8 +396,10 @@ pub fn read_dump_with_version<R: Read>(
     // Попытаемся streaming-парсинг тела (cursor)
     let body_vec = body.to_vec();
     {
-        let cursor = io::Cursor::new(body_vec.clone());
-        if let Ok(mut parser) = StreamingParser::new_with_version(cursor, reader_version) {
+        {
+            let cursor = io::Cursor::new(body_vec.clone());
+            let mut parser = StreamingParser::new_with_version(cursor, reader_version);
+
             let mut handler = CollectHandler::new();
             if parser.parse(&mut handler).is_ok() {
                 return Ok(handler.into_items());
@@ -432,8 +445,8 @@ pub fn read_dump_with_version<R: Read>(
             count <= MAX_COLLECTION_SIZE,
             ZdbError::SizeLimit {
                 what: "Dump item count".to_string(),
-                size: count as u64,
-                limit: MAX_COLLECTION_SIZE as u64,
+                size: u64::from(count),
+                limit: u64::from(MAX_COLLECTION_SIZE),
                 offset: Some(4),
                 key: None
             }
@@ -443,7 +456,6 @@ pub fn read_dump_with_version<R: Read>(
 
         for i in 0..count {
             let offset = cursor.position();
-
             let klen = read_length(&mut cursor, dump_version)
                 .with_context(|| format!("Failed to read key length for item {i}"))?;
 
@@ -451,14 +463,15 @@ pub fn read_dump_with_version<R: Read>(
                 klen <= MAX_STRING_SIZE,
                 ZdbError::SizeLimit {
                     what: "Key length".to_string(),
-                    size: klen as u64,
-                    limit: MAX_STRING_SIZE as u64,
+                    size: u64::from(klen),
+                    limit: u64::from(MAX_STRING_SIZE),
                     offset: Some(offset),
                     key: None
                 }
             );
 
             let mut kb = vec![0u8; klen as usize];
+
             cursor
                 .read_exact(&mut kb)
                 .with_context(|| format!("Failed to read key bytes for item {i}"))?;
@@ -468,6 +481,7 @@ pub fn read_dump_with_version<R: Read>(
 
             let val = read_value_with_version(&mut cursor, dump_version, Some(&key_str), offset)
                 .with_context(|| format!("Failed to read value for key '{key_str}'"))?;
+
             items.push((key, val));
         }
 
@@ -481,6 +495,8 @@ pub fn read_dump_with_version<R: Read>(
 ///
 /// Примечание: для [`TAG_COMPRESSED`] мы пропускаем compressed blob (не
 /// распаковываем).
+///
+/// # Errors
 pub fn skip_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -491,26 +507,19 @@ pub fn skip_value<R: Read>(
         TAG_NULL => Ok(()),
         TAG_BOOL => {
             r.read_u8().context("Failed to skip bool value")?;
+
             Ok(())
         }
         TAG_INT => {
             r.read_i64::<BigEndian>()
                 .context("Failed to skip int value")?;
+
             Ok(())
         }
         TAG_FLOAT => {
             r.read_f64::<BigEndian>()
                 .context("Failed to skip float value")?;
-            Ok(())
-        }
-        TAG_STR => {
-            let len = read_length(r, version)? as u64;
-            skip_bytes(r, len)?;
-            Ok(())
-        }
-        TAG_COMPRESSED => {
-            let len = read_length(r, version)? as u64;
-            skip_bytes(r, len)?;
+
             Ok(())
         }
         TAG_ARRAY => {
@@ -518,30 +527,36 @@ pub fn skip_value<R: Read>(
             for _ in 0..count {
                 skip_value(r, version)?;
             }
+
             Ok(())
         }
         TAG_HASH => {
             let count = read_length(r, version)?;
             for _ in 0..count {
-                let key_len = read_length(r, version)? as u64;
+                let key_len = u64::from(read_length(r, version)?);
                 skip_bytes(r, key_len)?;
                 skip_value(r, version)?;
             }
+
             Ok(())
         }
         TAG_SET => {
             let count = read_length(r, version)?;
             for _ in 0..count {
-                let elem_len = read_length(r, version)? as u64;
+                let elem_len = u64::from(read_length(r, version)?);
+
                 skip_bytes(r, elem_len)?;
             }
+
             Ok(())
         }
         TAG_ZSET => {
             let count = read_length(r, version)?;
             for _ in 0..count {
-                let key_len = read_length(r, version)? as u64;
+                let key_len = u64::from(read_length(r, version)?);
+
                 skip_bytes(r, key_len)?;
+
                 match version {
                     FormatVersion::Legacy => {
                         r.read_f32::<BigEndian>()
@@ -553,16 +568,14 @@ pub fn skip_value<R: Read>(
                     }
                 }
             }
+
             Ok(())
         }
-        TAG_HLL => {
-            let len = read_length(r, version)? as u64;
+        TAG_STR | TAG_COMPRESSED | TAG_HLL | TAG_BITMAP => {
+            let len = u64::from(read_length(r, version)?);
+
             skip_bytes(r, len)?;
-            Ok(())
-        }
-        TAG_BITMAP => {
-            let len = read_length(r, version)? as u64;
-            skip_bytes(r, len)?;
+
             Ok(())
         }
         other => Err(ZdbError::InvalidTag {
@@ -600,10 +613,10 @@ fn read_string_value<R: Read>(
         len <= MAX_STRING_SIZE,
         ZdbError::SizeLimit {
             what: "String".to_string(),
-            size: len as u64,
-            limit: MAX_STRING_SIZE as u64,
+            size: u64::from(len),
+            limit: u64::from(MAX_STRING_SIZE),
             offset: Some(offset),
-            key: key.map(|s| s.to_string())
+            key: key.map(str::to_string)
         }
     );
 
@@ -661,7 +674,7 @@ fn read_compressed_value<R: Read>(
             operation: zumic_error::CompressionOp::Decompress,
             reason: "Compressed block cannot be empty".to_string(),
             offset: Some(offset),
-            key: key.map(|s| s.to_string()),
+            key: key.map(str::to_string),
             compressed_size: Some(len)
         }
     );
@@ -670,20 +683,20 @@ fn read_compressed_value<R: Read>(
         len <= MAX_COMPRESSED_SIZE,
         ZdbError::SizeLimit {
             what: "Compressed data".to_string(),
-            size: len as u64,
-            limit: MAX_COMPRESSED_SIZE as u64,
+            size: u64::from(len),
+            limit: u64::from(MAX_COMPRESSED_SIZE),
             offset: Some(offset),
-            key: key.map(|s| s.to_string())
+            key: key.map(str::to_string)
         }
     );
 
-    let limited = r.take(len as u64);
+    let limited = r.take(u64::from(len));
 
     let decoder = zstd::stream::Decoder::new(limited).map_err(|e| ZdbError::CompressionError {
         operation: zumic_error::CompressionOp::Decompress,
         reason: format!("zstd decoder error: {e}"),
         offset: Some(offset),
-        key: key.map(|s| s.to_string()),
+        key: key.map(str::to_string),
         compressed_size: Some(len),
     })?;
 
@@ -710,10 +723,10 @@ fn read_hash_value<R: Read>(
         n <= MAX_COLLECTION_SIZE,
         ZdbError::SizeLimit {
             what: "Hash".to_string(),
-            size: n as u64,
-            limit: MAX_COLLECTION_SIZE as u64,
+            size: u64::from(n),
+            limit: u64::from(MAX_COLLECTION_SIZE),
             offset: Some(offset),
-            key: key.map(|s| s.to_string())
+            key: key.map(str::to_string)
         }
     );
 
@@ -727,16 +740,18 @@ fn read_hash_value<R: Read>(
             klen <= MAX_STRING_SIZE,
             ZdbError::SizeLimit {
                 what: format!("Hash key at index {i}"),
-                size: klen as u64,
-                limit: MAX_STRING_SIZE as u64,
+                size: u64::from(klen),
+                limit: u64::from(MAX_STRING_SIZE),
                 offset: Some(offset),
-                key: key.map(|s| s.to_string())
+                key: key.map(str::to_string)
             }
         );
 
         let mut kb = vec![0; klen as usize];
+
         r.read_exact(&mut kb)
             .with_context(|| format!("Failed to read hash key bytes at index {i}"))?;
+
         let entry_key = Sds::from_vec(kb);
         let entry_key_str = String::from_utf8_lossy(entry_key.as_bytes()).to_string();
 
@@ -744,19 +759,16 @@ fn read_hash_value<R: Read>(
             || format!("Failed to read hash value at index {i} (entry key: {entry_key_str})",),
         )?;
 
-        let val = match raw {
-            Value::Str(s) => s,
-            _ => {
-                return Err(ZdbError::ParseError {
-                    structure: "Hash".to_string(),
-                    reason: format!(
-                        "Expected Str for Hash value at index {i} (entry key: {entry_key_str})",
-                    ),
-                    offset: Some(offset),
-                    key: key.map(|s| s.to_string()),
-                }
-                .into());
+        let Value::Str(val) = raw else {
+            return Err(ZdbError::ParseError {
+                structure: "Hash".to_string(),
+                reason: format!(
+                    "Expected Str for Hash value at index {i} (entry key: {entry_key_str})",
+                ),
+                offset: Some(offset),
+                key: key.map(str::to_string),
             }
+            .into());
         };
 
         map.insert(entry_key, val);
@@ -777,10 +789,10 @@ fn read_zset_value<R: Read>(
         n <= MAX_COLLECTION_SIZE,
         ZdbError::SizeLimit {
             what: "Zset".to_string(),
-            size: n as u64,
-            limit: MAX_COLLECTION_SIZE as u64,
+            size: u64::from(n),
+            limit: u64::from(MAX_COLLECTION_SIZE),
             offset: Some(offset),
-            key: key.map(|s| s.to_string())
+            key: key.map(str::to_string)
         }
     );
 
@@ -795,23 +807,24 @@ fn read_zset_value<R: Read>(
             klen <= MAX_STRING_SIZE,
             ZdbError::SizeLimit {
                 what: format!("ZSet key at index {i}"),
-                size: klen as u64,
-                limit: MAX_STRING_SIZE as u64,
+                size: u64::from(klen),
+                limit: u64::from(MAX_STRING_SIZE),
                 offset: Some(offset),
-                key: key.map(|s| s.to_string())
+                key: key.map(str::to_string)
             }
         );
 
         let mut kb = vec![0; klen as usize];
+
         r.read_exact(&mut kb)
             .with_context(|| format!("Failed to read zset key bytes at index {i}"))?;
         let key = Sds::from_vec(kb);
 
         let score = match version {
-            FormatVersion::Legacy => r
-                .read_f32::<BigEndian>()
-                .with_context(|| format!("Failed to read zset score (f32) at index {i}"))?
-                as f64,
+            FormatVersion::Legacy => f64::from(
+                r.read_f32::<BigEndian>()
+                    .with_context(|| format!("Failed to read zset score (f32) at index {i}"))?,
+            ),
             FormatVersion::V1 | FormatVersion::V2 | FormatVersion::V3 => r
                 .read_f64::<BigEndian>()
                 .with_context(|| format!("Failed to read zset score (f64) at index {i}"))?,
@@ -836,10 +849,10 @@ fn read_set_value<R: Read>(
         n <= MAX_COLLECTION_SIZE,
         ZdbError::SizeLimit {
             what: "Set".into(),
-            size: n as u64,
-            limit: MAX_COLLECTION_SIZE as u64,
+            size: u64::from(n),
+            limit: u64::from(MAX_COLLECTION_SIZE),
             offset: Some(offset),
-            key: key.map(|s| s.to_string()),
+            key: key.map(str::to_string),
         }
     );
 
@@ -853,14 +866,15 @@ fn read_set_value<R: Read>(
             klen <= MAX_STRING_SIZE,
             ZdbError::SizeLimit {
                 what: format!("Set element at index {i}"),
-                size: klen as u64,
-                limit: MAX_STRING_SIZE as u64,
+                size: u64::from(klen),
+                limit: u64::from(MAX_STRING_SIZE),
                 offset: Some(offset),
-                key: key.map(|s| s.to_string())
+                key: key.map(str::to_string)
             }
         );
 
         let mut kb = vec![0; klen as usize];
+
         r.read_exact(&mut kb)
             .with_context(|| format!("Failed to read set element bytes at index {i}"))?;
         set.insert(Sds::from_vec(kb));
@@ -883,10 +897,10 @@ fn read_hll_value<R: Read>(
                 n <= DENSE_SIZE as u32,
                 ZdbError::SizeLimit {
                     what: "HLL (legasy)".to_string(),
-                    size: n as u64,
+                    size: u64::from(n),
                     limit: DENSE_SIZE as u64,
                     offset: Some(offset),
-                    key: key.map(|s| s.to_string())
+                    key: key.map(str::to_string)
                 }
             );
         }
@@ -895,21 +909,23 @@ fn read_hll_value<R: Read>(
                 n <= DENSE_SIZE as u32 * 2,
                 ZdbError::SizeLimit {
                     what: "HLL".to_string(),
-                    size: n as u64,
+                    size: u64::from(n),
                     limit: (DENSE_SIZE * 2) as u64,
                     offset: Some(offset),
-                    key: key.map(|s| s.to_string())
+                    key: key.map(str::to_string)
                 }
             );
         }
     }
 
     let mut regs = vec![0u8; n as usize];
+
     r.read_exact(&mut regs).context("Failed to read HLL data")?;
 
     // Создаём плотный массив и копируем прочитанные биты
     let mut data = [0u8; DENSE_SIZE];
     let to_copy = std::cmp::min(regs.len(), DENSE_SIZE);
+
     data[..to_copy].copy_from_slice(&regs[..to_copy]);
 
     // Преобразуем в HllDense и возвращаем новый Hll с Dense encoding
@@ -937,10 +953,10 @@ fn read_array_value<R: Read>(
         len <= MAX_COLLECTION_SIZE,
         ZdbError::SizeLimit {
             what: "Array".to_string(),
-            size: len as u64,
-            limit: MAX_COLLECTION_SIZE as u64,
+            size: u64::from(len),
+            limit: u64::from(MAX_COLLECTION_SIZE),
             offset: Some(offset),
-            key: key.map(|s| s.to_string())
+            key: key.map(str::to_string)
         }
     );
 
@@ -949,7 +965,8 @@ fn read_array_value<R: Read>(
     for i in 0..len {
         let item = read_value_with_version(r, version, key, offset)
             .with_context(|| format!("Failed to read array element at index {i}"))?;
-        items.push(item)
+
+        items.push(item);
     }
 
     Ok(Value::Array(items))
@@ -969,10 +986,10 @@ fn read_bitmap_value<R: Read>(
                 byte_len <= 1024 * 1024,
                 ZdbError::SizeLimit {
                     what: "Bitmap (legacy)".to_string(),
-                    size: byte_len as u64,
+                    size: u64::from(byte_len),
                     limit: 1024 * 1024,
                     offset: Some(offset),
-                    key: key.map(|s| s.to_string())
+                    key: key.map(str::to_string)
                 }
             );
         }
@@ -981,20 +998,22 @@ fn read_bitmap_value<R: Read>(
                 byte_len <= MAX_BITMAP_SIZE,
                 ZdbError::SizeLimit {
                     what: "Bitmap".to_string(),
-                    size: byte_len as u64,
-                    limit: MAX_BITMAP_SIZE as u64,
+                    size: u64::from(byte_len),
+                    limit: u64::from(MAX_BITMAP_SIZE),
                     offset: Some(offset),
-                    key: key.map(|s| s.to_string())
+                    key: key.map(str::to_string)
                 }
             );
         }
     }
 
     let mut buf = vec![0u8; byte_len as usize];
+
     r.read_exact(&mut buf)
         .context("Failed to read bitmap data")?;
 
     let mut bmp = Bitmap::new();
+
     bmp.bytes = buf;
 
     Ok(Value::Bitmap(bmp))
@@ -1014,6 +1033,7 @@ fn skip_bytes<R: Read>(
         let read = r
             .read(&mut buf[..to_read])
             .context("Failed to skip bytes")?;
+
         if read == 0 {
             // EOF раньше времени — это ошибка (файл усечён)
             return Err(ZdbError::UnexpectedEof {
@@ -1031,7 +1051,7 @@ fn skip_bytes<R: Read>(
     Ok(())
 }
 
-/// Читает длину: u32 BigEndian (V1/V2) or varint (V3).
+/// Читает длину: u32 `BigEndian` (V1/V2) or varint (V3).
 #[inline]
 fn read_length<R: Read>(
     r: &mut R,
@@ -1064,47 +1084,56 @@ mod tests {
     fn test_read_str() {
         let s = b"hello";
         let mut data = Vec::new();
+
         data.push(TAG_STR);
         data.extend(&(s.len() as u32).to_be_bytes());
         data.extend(s);
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Str(Sds::from_vec(b"hello".to_vec())));
     }
 
     #[test]
     fn test_read_empty_str() {
         let mut data = vec![TAG_STR];
+
         data.extend(&(0u32).to_be_bytes());
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Str(Sds::from_vec(Vec::new())));
     }
 
     #[test]
     fn test_read_int() {
-        let i = -123456i64;
+        let i = -123_456i64;
         let mut data = Vec::new();
+
         data.push(TAG_INT);
         data.extend(&i.to_be_bytes());
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Int(i));
     }
 
     #[test]
     fn test_read_float() {
         use std::f64::consts::PI;
+
         let f = PI;
         let mut data = Vec::new();
+
         data.push(TAG_FLOAT);
         data.extend(&f.to_be_bytes());
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::Float(v) => assert!((v - f).abs() < 1e-10),
             _ => panic!("Expected Value::Float"),
@@ -1116,6 +1145,7 @@ mod tests {
         let data = vec![TAG_BOOL, 1];
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Bool(true));
     }
 
@@ -1124,6 +1154,7 @@ mod tests {
         let data = vec![TAG_BOOL, 0];
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Bool(false));
     }
 
@@ -1132,17 +1163,20 @@ mod tests {
         let data = vec![TAG_NULL];
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Null);
     }
 
     #[test]
     fn test_read_hash_empty() {
         let mut data = Vec::new();
+
         data.push(TAG_HASH);
         data.extend(&(0u32).to_be_bytes());
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::Hash(map) => assert!(map.is_empty()),
             _ => panic!("Expected Value::Hash"),
@@ -1153,15 +1187,13 @@ mod tests {
     fn test_read_hash_with_one_entry() {
         let key = b"key";
         let val_str = b"val";
-
         let mut data = Vec::new();
+
         data.push(TAG_HASH);
         data.extend(&(1u32).to_be_bytes()); // 1 элемент
-
-        // ключ
+                                            // ключ
         data.extend(&(key.len() as u32).to_be_bytes());
         data.extend(key);
-
         // значение - строка
         data.push(TAG_STR);
         data.extend(&(val_str.len() as u32).to_be_bytes());
@@ -1169,6 +1201,7 @@ mod tests {
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::Hash(m) => {
                 assert_eq!(m.len(), 1);
@@ -1184,26 +1217,21 @@ mod tests {
     #[test]
     fn test_read_hash_value_not_str_error() {
         let key = b"key";
-
         let mut data = Vec::new();
+
         data.push(TAG_HASH);
         data.extend(&(1u32).to_be_bytes());
-
         // ключ
         data.extend(&(key.len() as u32).to_be_bytes());
         data.extend(key);
-
         // значение - INT, а должно быть STR
         data.push(TAG_INT);
         data.extend(&(123i64).to_be_bytes());
 
         let mut cursor = Cursor::new(data);
-
         let err = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap_err();
-
         // Извлекаем ZdbError
         let zdb_err = err.downcast_ref::<ZdbError>().expect("Expected ZdbError");
-
         // Конвертируем в std::io::Error, чтобы проверить kind()
         let io_err: std::io::Error = zdb_err.clone().into();
 
@@ -1214,11 +1242,13 @@ mod tests {
     #[test]
     fn test_read_zset_empty() {
         let mut data = Vec::new();
+
         data.push(TAG_ZSET);
         data.extend(&(0u32).to_be_bytes());
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::ZSet { dict, sorted } => {
                 assert!(dict.is_empty());
@@ -1234,16 +1264,14 @@ mod tests {
         let key2 = b"key2";
         let score1 = 10.5f64;
         let score2 = -3.0f64;
-
         let mut data = Vec::new();
+
         data.push(TAG_ZSET);
         data.extend(&(2u32).to_be_bytes());
-
         // Первый элемент
         data.extend(&(key1.len() as u32).to_be_bytes());
         data.extend(key1);
         data.extend(&score1.to_be_bytes());
-
         // Второй элемент
         data.extend(&(key2.len() as u32).to_be_bytes());
         data.extend(key2);
@@ -1251,6 +1279,7 @@ mod tests {
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::ZSet { dict, sorted } => {
                 assert_eq!(dict.len(), 2);
@@ -1265,11 +1294,13 @@ mod tests {
     #[test]
     fn test_read_set_empty() {
         let mut data = Vec::new();
+
         data.push(TAG_SET);
         data.extend(&(0u32).to_be_bytes());
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::Set(set) => assert!(set.is_empty()),
             _ => panic!("Expected Value::Set"),
@@ -1279,8 +1310,8 @@ mod tests {
     #[test]
     fn test_read_set_with_entries() {
         let elems: &[&[u8]] = &[b"one", b"two", b"three"];
-
         let mut data = Vec::new();
+
         data.push(TAG_SET);
         data.extend(&(elems.len() as u32).to_be_bytes());
 
@@ -1291,6 +1322,7 @@ mod tests {
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         match val {
             Value::Set(set) => {
                 assert_eq!(set.len(), elems.len());
@@ -1306,8 +1338,8 @@ mod tests {
     fn test_read_hll_with_less_than_dense_size() {
         let n = 2usize; // меньше DENSE_SIZE
         let regs = vec![1u8, 2u8];
-
         let mut data = Vec::new();
+
         data.push(TAG_HLL);
         data.extend(&(n as u32).to_be_bytes());
         data.extend(&regs);
@@ -1324,7 +1356,7 @@ mod tests {
                         assert_eq!(*byte, 0);
                     }
                 }
-                _ => panic!("Expected HLL with Dense encoding"),
+                HllEncoding::Sparse(_) => panic!("Expected HLL with Dense encoding"),
             },
             _ => panic!("Expected Value::HyperLogLog"),
         }
@@ -1333,8 +1365,8 @@ mod tests {
     #[test]
     fn test_read_hll_with_exact_dense_size() {
         let regs = vec![7u8; DENSE_SIZE];
-
         let mut data = Vec::new();
+
         data.push(TAG_HLL);
         data.extend(&(DENSE_SIZE as u32).to_be_bytes());
         data.extend(&regs);
@@ -1346,11 +1378,12 @@ mod tests {
             Value::HyperLogLog(hll) => match &hll.encoding {
                 HllEncoding::Dense(dense) => {
                     assert_eq!(dense.data.len(), DENSE_SIZE);
-                    for &b in dense.data.iter() {
+
+                    for &b in &dense.data {
                         assert_eq!(b, 7);
                     }
                 }
-                _ => panic!("Expected HLL with Dense encoding"),
+                HllEncoding::Sparse(_) => panic!("Expected HLL with Dense encoding"),
             },
             _ => panic!("Expected Value::HyperLogLog"),
         }
@@ -1359,7 +1392,6 @@ mod tests {
     #[test]
     fn test_read_unknown_tag_error() {
         let data = vec![255];
-
         let mut cursor = Cursor::new(data);
         let err =
             read_value_with_version(&mut cursor, FormatVersion::current(), None, 0).unwrap_err();
@@ -1375,11 +1407,13 @@ mod tests {
         let raw =
             b"some longer string that will be compressed because length > MIN_COMPRESSION_SIZE";
         let mut inner = Vec::new();
+
         inner.push(TAG_STR);
         inner.extend(&(raw.len() as u32).to_be_bytes());
         inner.extend(raw);
 
         let mut compressed = compress_block(&inner).expect("compress failed");
+
         if compressed.is_empty() {
             // на всякий случай: если compress_block по каким-то настройкам вернул пусто,
             // сожмём через zstd напрямую (fallback).
@@ -1387,29 +1421,35 @@ mod tests {
         }
 
         let mut data = Vec::new();
+
         data.push(TAG_COMPRESSED);
         data.extend(&(compressed.len() as u32).to_be_bytes());
         data.extend(&compressed);
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(val, Value::Str(Sds::from_vec(raw.to_vec())));
     }
 
     #[test]
     fn test_read_array() {
         let mut data = Vec::new();
+
         data.push(TAG_ARRAY);
         data.extend(&(2u32).to_be_bytes());
         data.push(TAG_INT);
         data.extend(&5i64.to_be_bytes());
         data.push(TAG_STR);
+
         let s = b"x";
+
         data.extend(&(s.len() as u32).to_be_bytes());
         data.extend(s);
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         assert_eq!(
             val,
             Value::Array(vec![Value::Int(5), Value::Str(Sds::from_str("x"))])
@@ -1419,12 +1459,14 @@ mod tests {
     #[test]
     fn test_read_bitmap() {
         let mut data = Vec::new();
+
         data.push(TAG_BITMAP);
         data.extend(&(3u32).to_be_bytes());
         data.extend(&[1u8, 2, 3]);
 
         let mut cursor = Cursor::new(data);
         let val = read_value_with_version(&mut cursor, LEGACY, None, 0).unwrap();
+
         if let Value::Bitmap(bm) = val {
             assert_eq!(bm.as_bytes(), &[1, 2, 3]);
         } else {
@@ -1437,23 +1479,27 @@ mod tests {
     #[test]
     fn test_read_dump_bad_magic() {
         let mut buf = Vec::new();
+
         buf.extend(b"BAD");
         buf.push(FormatVersion::V1 as u8);
         buf.extend(&0u32.to_be_bytes());
         buf.extend(&0u32.to_be_bytes());
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
+
         assert!(!err.to_string().is_empty());
     }
 
     #[test]
     fn test_read_dump_wrong_version() {
         let mut buf = Vec::new();
+
         buf.extend(FILE_MAGIC);
         buf.push((FormatVersion::V2 as u8) + 1);
         buf.extend(&0u32.to_be_bytes());
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
+
         assert!(!err.to_string().is_empty());
     }
 
@@ -1464,19 +1510,23 @@ mod tests {
             (Sds::from_str("b"), Value::Str(Sds::from_str("c"))),
         ];
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.clone().into_iter()).unwrap();
 
         let reader = StreamReader::new(&buf[..]).unwrap();
         let got: Vec<_> = reader.map(|res| res.unwrap()).collect();
+
         assert_eq!(got, items);
     }
 
     #[test]
     fn test_stream_empty() {
         let mut buf = Vec::new();
+
         write_stream(&mut buf, Vec::<(Sds, Value)>::new().into_iter()).unwrap();
 
         let mut reader = StreamReader::new(&buf[..]).unwrap();
+
         assert!(reader.next().is_none());
     }
 
@@ -1484,9 +1534,11 @@ mod tests {
     fn doc_test_read_dump_crc_mismatch() {
         let items = vec![(Sds::from_str("key"), Value::Int(1))];
         let mut buf = Vec::new();
+
         write_dump(&mut buf, items.into_iter()).unwrap();
 
         let len = buf.len();
+
         buf[len - 1] ^= 0xFF;
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
@@ -1500,8 +1552,11 @@ mod tests {
     #[test]
     fn doc_test_dump_empty_crc() {
         let mut buf = Vec::new();
+
         write_dump(&mut buf, Vec::<(Sds, Value)>::new().into_iter()).unwrap();
+
         let got = read_dump(&mut &buf[..]).unwrap();
+
         assert!(got.is_empty());
     }
 
@@ -1510,6 +1565,7 @@ mod tests {
         let err = read_dump(&mut &b"\x00\x01\x02"[..]).unwrap_err();
         let zdb_err = err.downcast_ref::<ZdbError>().expect("Expected ZdbError");
         let io_err: std::io::Error = zdb_err.clone().into();
+
         assert_eq!(io_err.kind(), std::io::ErrorKind::InvalidData);
         assert!(io_err.to_string().to_lowercase().contains("file too small"));
     }
@@ -1520,22 +1576,27 @@ mod tests {
         let malicious_input = vec![0x0D, 0xC9, 0xC9, 0xC9, 0xC9];
         let mut cursor = Cursor::new(&malicious_input);
         let result = read_value_with_version(&mut cursor, FormatVersion::V1, None, 0);
+
         assert!(result.is_err());
     }
 
     #[test]
     fn test_compressed_size_at_limit() {
         let mut data = Vec::new();
+
         data.push(TAG_COMPRESSED);
         data.extend(&MAX_COMPRESSED_SIZE.to_be_bytes());
+
         let mut cursor = Cursor::new(data);
         let result = read_value_with_version(&mut cursor, FormatVersion::V1, None, 0);
+
         assert!(result.is_err());
     }
 
     #[test]
     fn test_reject_over_limit_compressed() {
         let mut data = Vec::new();
+
         data.push(TAG_COMPRESSED);
         data.extend(&(MAX_COMPRESSED_SIZE + 1).to_be_bytes());
 
@@ -1543,8 +1604,10 @@ mod tests {
         let result = read_value_with_version(&mut cursor, FormatVersion::V1, None, 0);
 
         assert!(result.is_err());
+
         if let Err(e) = result {
             let err_msg = e.to_string().to_lowercase();
+
             assert!(
                 err_msg.contains("compressed")
                     || err_msg.contains("size")

@@ -103,14 +103,14 @@ impl Default for SpanConfig {
     }
 }
 
-fn default_true() -> bool {
+const fn default_true() -> bool {
     true
 }
 
-fn default_false() -> bool {
+const fn default_false() -> bool {
     false
 }
 
-fn default_span_depth() -> usize {
+const fn default_span_depth() -> usize {
     5
 }

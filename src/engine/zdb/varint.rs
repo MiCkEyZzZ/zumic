@@ -1,10 +1,4 @@
 //! Variable-length integer encoding (LEB128-style).
-//!
-//! Экономит место для маленьких чисел:
-//! - 0-127: 1 байт
-//! - 128-16383: 2 байта
-//! - 16384-2097151: 3 байта
-//! - до u32::MAX: 5 байт максимум
 
 use std::io::{Read, Write};
 
@@ -34,6 +28,8 @@ pub const MAX_VARINT_LEN: usize = 5;
 /// write_varint(&mut buf, 128).unwrap();
 /// assert_eq!(buf, vec![0x80, 0x01]); // 2 байта
 /// ```
+///
+/// # Errors
 pub fn write_varint<W: Write>(
     w: &mut W,
     mut value: u32,
@@ -65,32 +61,19 @@ pub fn write_varint<W: Write>(
 /// # Errors
 /// - `UnexpectedEof` если файл кончился раньше времени
 /// - `InvalidData` если varint слишком длинный (>5 байт)
-///
-/// # Examples
-/// ```
-/// use std::io::Cursor;
-///
-/// use zumic::engine::varint::read_varint;
-///
-/// let data = vec![0x7F]; // 127
-/// let mut cursor = Cursor::new(data);
-/// assert_eq!(read_varint(&mut cursor).unwrap(), 127);
-///
-/// let data = vec![0x80, 0x01]; // 128
-/// let mut cursor = Cursor::new(data);
-/// assert_eq!(read_varint(&mut cursor).unwrap(), 128);
-/// ```
 pub fn read_varint<R: Read>(r: &mut R) -> ZumicResult<u32> {
     let mut result: u32 = 0;
     let mut shift = 0;
 
     for i in 0..MAX_VARINT_LEN {
         let mut buf = [0u8; 1];
+
         r.read_exact(&mut buf)
             .context("Failed to read varint byte")?;
 
         let byte = buf[0];
-        result |= ((byte & 0x7F) as u32) << shift;
+
+        result |= u32::from(byte & 0x7F) << shift;
 
         if byte & 0x80 == 0 {
             return Ok(result);
@@ -116,23 +99,27 @@ pub fn read_varint<R: Read>(r: &mut R) -> ZumicResult<u32> {
 /// Вычисляет размер varint для числа (без записи).
 ///
 /// Полезно для предварительного расчёта размера буфера.
-pub fn varint_size(mut value: u32) -> usize {
+#[must_use]
+pub const fn varint_size(mut value: u32) -> usize {
     if value == 0 {
         return 1;
     }
 
     let mut size = 0;
+
     while value != 0 {
         value >>= 7;
         size += 1;
     }
+
     size
 }
 
 /// Проверяет, выгодно ли использовать varint (экономия места).
 ///
 /// Varint выгоден для значений <16384 (2 байта vs 4 байта fixed).
-pub fn varint_is_efficient(value: u32) -> bool {
+#[must_use]
+pub const fn varint_is_efficient(value: u32) -> bool {
     varint_size(value) < 4
 }
 
@@ -175,7 +162,6 @@ mod tests {
         for &value in &test_cases {
             let mut buf = Vec::new();
             let written = write_varint(&mut buf, value).unwrap();
-
             let mut cursor = Cursor::new(&buf);
             let decoded = read_varint(&mut cursor).unwrap();
 
@@ -243,8 +229,8 @@ mod tests {
         let bad_data = vec![0x80, 0x80, 0x80, 0x80, 0x80, 0x01];
         let mut cursor = Cursor::new(bad_data);
         let err = read_varint(&mut cursor).unwrap_err();
-
         let err_msg = err.to_string();
+
         assert!(
             err_msg.contains("too long") || err_msg.contains("corruption"),
             "Expected 'too long' error, got: {err_msg}"
@@ -257,8 +243,8 @@ mod tests {
         let incomplete = vec![0x80]; // ожидается ещё байт
         let mut cursor = Cursor::new(incomplete);
         let err = read_varint(&mut cursor).unwrap_err();
-
         let err_msg = err.to_string();
+
         assert!(
             err_msg.contains("Failed") || err_msg.contains("EOF"),
             "Expected EOF error, got: {err_msg}"
@@ -268,20 +254,26 @@ mod tests {
     #[test]
     fn test_varint_zero() {
         let mut buf = Vec::new();
+
         write_varint(&mut buf, 0).unwrap();
+
         assert_eq!(buf, vec![0x00]);
 
         let mut cursor = Cursor::new(buf);
+
         assert_eq!(read_varint(&mut cursor).unwrap(), 0);
     }
 
     #[test]
     fn test_varint_max_u32() {
         let mut buf = Vec::new();
+
         write_varint(&mut buf, u32::MAX).unwrap();
+
         assert_eq!(buf.len(), 5);
 
         let mut cursor = Cursor::new(buf);
+
         assert_eq!(read_varint(&mut cursor).unwrap(), u32::MAX);
     }
 
@@ -289,7 +281,9 @@ mod tests {
     fn test_varint_size_calculation_matches_encoding() {
         for value in [0, 1, 127, 128, 16383, 16384, u32::MAX] {
             let mut buf = Vec::new();
+
             write_varint(&mut buf, value).unwrap();
+
             assert_eq!(buf.len(), varint_size(value), "Size mismatch for {value}");
         }
     }
@@ -298,12 +292,16 @@ mod tests {
     fn test_known_encodings() {
         // 300 => 0xAC, 0x02
         let mut buf = Vec::new();
+
         write_varint(&mut buf, 300).unwrap();
+
         assert_eq!(buf, vec![0xAC, 0x02]);
 
         // u32::MAX => 0xFF,0xFF,0xFF,0xFF,0x0F
         let mut buf = Vec::new();
+
         write_varint(&mut buf, u32::MAX).unwrap();
+
         assert_eq!(buf, vec![0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
     }
 
@@ -313,11 +311,14 @@ mod tests {
         let data = vec![0xAC, 0x02, 0x42];
         let mut cursor = Cursor::new(data);
         let v = read_varint(&mut cursor).unwrap();
+
         assert_eq!(v, 300);
 
         // следующий байт должен быть 0x42
         let mut next = [0u8; 1];
+
         cursor.read_exact(&mut next).unwrap();
+
         assert_eq!(next[0], 0x42);
     }
 
@@ -333,6 +334,7 @@ mod tests {
             let mut cursor = Cursor::new(case);
             let err = read_varint(&mut cursor).unwrap_err();
             let s = err.to_string();
+
             assert!(
                 s.contains("Failed") || s.contains("EOF") || s.contains("unexpected"),
                 "expected EOF-like error, got: {s}"

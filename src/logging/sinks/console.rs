@@ -1,12 +1,14 @@
 use std::error::Error;
 
-/// Возвращаем boxed trait-объект — согласованно с build_formatter_from_config.
+/// Возвращаем boxed trait-объект — согласованно с
+/// [`build_formatter_from_config`].
 use tracing_subscriber::layer::Layer as LayerTrait;
 use tracing_subscriber::registry::LookupSpan;
 
 use crate::logging::{config::LoggingConfig, formatter};
 
 /// Старая ф-я - базовый console layer.
+#[must_use]
 pub fn layer<S>() -> impl LayerTrait<S>
 where
     S: tracing::Subscriber + for<'a> LookupSpan<'a>,
@@ -15,6 +17,8 @@ where
 }
 
 /// Create console layer с конфигурацией
+///
+/// # Errors
 pub fn layer_with_config<S>(
     config: &LoggingConfig
 ) -> Result<Box<dyn LayerTrait<S> + Send + Sync>, Box<dyn Error>>

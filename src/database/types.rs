@@ -9,98 +9,113 @@ use crate::{
     StoreError, StoreResult,
 };
 
-/// Представляет универсальное значение в движке хранения данных.
-///
-/// Это основной контейнер для различных поддерживаемых типов данных:
-/// строк, целых и числовых значений с плавающей точкой, `null`,
-/// коллекций (списки, множества, хеши, отсортированные множества),
-/// а также более сложных структур — HyperLogLog и потоков.
+/// A dynamically typed value supported by the storage engine.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Value {
-    /// Безопасная бинарная строка.
+    /// A binary-safe string
     Str(Sds),
-    /// Целое 64-битное число.
+
+    /// A signed 64-bit integer
     Int(i64),
-    /// Число с плавающей точкой двойной точности (64-бит).
+
+    /// A 64-bit floating-point number
     Float(f64),
-    /// Булево значение.
+
+    /// A boolean value
     Bool(bool),
-    /// Тип `null` — отсутствие значения или удаление.
+
+    /// Represents the absence of a value or a null result
     Null,
-    /// Список бинарных строк, реализованный через `QuickList`.
+
+    /// A list of binary-safe strings backed by a quick list
     List(QuickList<Sds>),
-    /// Массив произвольных значений RESP (Array в протоколе).
-    /// Используется для ответов на команды, возвращающие массивы
-    /// разнородных Value.
+
+    /// A heterogeneous array of values
     Array(Vec<Value>),
-    /// Хэш-таблица (словарь), реализованная через `SmartHash`.
+
+    /// A hash table backed by the `SmartHash` data structure
     Hash(SmartHash),
-    /// Отсортированное множество с упорядочиванием по скору.
-    ///
-    /// Поле `dict` сопоставляет элементу его скор,
-    /// а `sorted` поддерживает порядок элементов по значению скора.
+
+    /// A sorted set that associates each member with a floating-point score
     ZSet {
-        /// Отображение элементов в их скор.
+        /// Maps each member to its score
         dict: Dict<Sds, f64>,
-        /// Структура для поддержания сортировки по скору.
+
+        /// Maintains members ordered by score
         sorted: SkipList<OrderedFloat<f64>, Sds>,
     },
-    /// Множество уникальных строковых элементов.
+
+    /// A set of unique binary-safe string members
     Set(HashSet<Sds>),
-    /// Структура HyperLogLog для приблизительного подсчёта количества
-    /// уникальных элементов.
+
+    /// A [`HyperLogLog`] structure for approximate cardinality estimation
     HyperLogLog(Box<Hll>),
-    /// Поток записей, каждая из которых идентифицируется ID и набором полей.
+
+    /// A stream containing entries identified by IDs and field-value data
     SStream(Vec<StreamEntry>),
-    /// Битовый массив для команд SETBIT/GETBIT/BITCOUNT/BITOP
+
+    /// A bit array used by bit-oriented commands such as `SETBIT`, `GETBIT`,
+    /// `BITCOUNT`, and `BITOP`
     Bitmap(Bitmap),
 }
 
 impl Value {
-    /// Сериализует значение в бинарный формат через ZDB encode.
+    /// Serializes this value using the ZDB binary encoding.
     ///
-    /// Возвращает вектор байт с закодированным значением.
+    /// # Panics
     ///
-    /// # Паника
-    ///
-    /// Паника при ошибке сериализации, так как предполагается
-    /// корректность данных.
+    /// Panics if serialization fails. This method treats serialization
+    /// failures as unrecoverable because values are expected to satisfy the
+    /// encoder's invariants.
+    #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = Vec::new();
         encode::write_value(&mut buf, self).expect("ZDB serialization failed");
         buf
     }
 
-    /// Десериализует значение из бинарного формата через ZDB decode.
+    /// Deserializes a value from the ZDB binary encoding.
     ///
-    /// Возвращает результат с десериализованным значением или ошибку.
+    /// # Errors
+    ///
+    /// - `StoreError::SerdeError` if the input cannot be decoded. The
+    ///   underlying decoding error is converted to its string representation.
     pub fn from_bytes(bytes: &[u8]) -> StoreResult<Value> {
         let mut cursor = Cursor::new(bytes);
         decode::read_value(&mut cursor).map_err(|e| StoreError::SerdeError(e.to_string()))
     }
 
-    pub fn as_array(&self) -> Option<&Vec<Value>> {
+    /// Returns the array contents if this value is an array.
+    #[must_use]
+    pub const fn as_array(&self) -> Option<&Vec<Value>> {
         match self {
             Value::Array(v) => Some(v),
             _ => None,
         }
     }
 
-    pub fn as_array_mut(&mut self) -> Option<&mut Vec<Value>> {
+    /// Returns a mutable reference to the array contents if this value is an
+    /// array.
+    #[must_use]
+    pub const fn as_array_mut(&mut self) -> Option<&mut Vec<Value>> {
         match self {
             Value::Array(v) => Some(v),
             _ => None,
         }
     }
 
-    pub fn as_str(&self) -> Option<&Sds> {
+    /// Returns the string contents if this value is a string.
+    #[must_use]
+    pub const fn as_str(&self) -> Option<&Sds> {
         match self {
             Value::Str(s) => Some(s),
             _ => None,
         }
     }
 
-    pub fn as_int(&self) -> Option<i64> {
+    /// Returns the integer value if this value is an integer.
+    #[must_use]
+    pub const fn as_int(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
             _ => None,

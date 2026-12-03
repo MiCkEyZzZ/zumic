@@ -16,6 +16,8 @@ use crate::{
 };
 
 /// Сериализует значение с авто-сжатием (как в оригинальном коде).
+///
+/// # Errors
 pub fn write_value<W: Write>(
     w: &mut W,
     v: &Value,
@@ -24,6 +26,8 @@ pub fn write_value<W: Write>(
 }
 
 /// Сериализация значения с явной версией и авто-сжатием.
+///
+/// # Errors
 pub fn write_value_versioned<W: Write>(
     w: &mut W,
     v: &Value,
@@ -54,7 +58,9 @@ pub fn write_value_versioned<W: Write>(
 }
 
 /// Обёртка: то же самое, но без авто-сжатия (пишет напрямую через
-/// write_value_inner). Полезно для streaming/writer-ориентированных путей.
+/// `write_value_inner`). Полезно для streaming/writer-ориентированных путей.
+///
+/// # Errors
 pub fn write_value_no_compress<W: Write>(
     w: &mut W,
     v: &Value,
@@ -64,6 +70,8 @@ pub fn write_value_no_compress<W: Write>(
 
 /// Внутренняя сериализация (пишет напрямую в переданный Writer).
 /// Не делает авто-сжатия, рекурсивно использует себя для вложенных значений.
+///
+/// # Errors
 pub fn write_value_inner<W: Write>(
     w: &mut W,
     v: &Value,
@@ -126,25 +134,35 @@ pub fn write_value_inner<W: Write>(
         }
         Value::ZSet { dict, sorted } => {
             w.write_u8(TAG_ZSET).context("Failed to write ZSET tag")?;
+
             write_length(w, dict.len() as u32, version)?;
-            for (score_wrapper, key) in sorted.iter() {
+
+            for (score_wrapper, key) in sorted {
                 let score = score_wrapper.into_inner();
                 let kb = key.as_bytes();
+
                 write_length(w, kb.len() as u32, version)?;
+
                 w.write_all(kb).context("Failed to write zset key")?;
                 w.write_f64::<BigEndian>(score)
                     .context("Failed to write zset score")?;
             }
+
             Ok(())
         }
         Value::Set(s) => {
             w.write_u8(TAG_SET).context("Failed to write SET tag")?;
+
             write_length(w, s.len() as u32, version)?;
+
             for member in s.iter() {
                 let mb = member.as_bytes();
+
                 write_length(w, mb.len() as u32, version)?;
+
                 w.write_all(mb).context("Failed to write set member")?;
             }
+
             Ok(())
         }
         Value::HyperLogLog(hll) => {
@@ -153,6 +171,7 @@ pub fn write_value_inner<W: Write>(
             match &hll.encoding {
                 HllEncoding::Dense(dense) => {
                     write_length(w, dense.data.len() as u32, version)?;
+
                     w.write_all(&dense.data)
                         .context("Failed to write HLL data")?;
                 }
@@ -162,6 +181,7 @@ pub fn write_value_inner<W: Write>(
                     let dense = HllDense::from_sparse(sparse);
 
                     write_length(w, dense.data.len() as u32, version)?;
+
                     w.write_all(&dense.data)
                         .context("Failed to write converted dense HLL data")?;
                 }
@@ -173,16 +193,22 @@ pub fn write_value_inner<W: Write>(
             w.write_u8(TAG_SSTREAM)
                 .context("Failed to write SSTREAM tag")?;
             write_length(w, entries.len() as u32, version)?;
+
             for entry in entries {
                 w.write_u64::<BigEndian>(entry.id.ms_time)
                     .context("Failed to write stream entry ms_time")?;
                 w.write_u64::<BigEndian>(entry.id.sequence)
                     .context("Failed to write stream entry sequence")?;
+
                 write_length(w, entry.data.len() as u32, version)?;
+
                 for (field, val) in entry.data.iter() {
                     let fb = field.as_bytes();
+
                     write_length(w, fb.len() as u32, version)?;
+
                     w.write_all(fb).context("Failed to write stream field")?;
+
                     write_value_inner(w, val, version)?;
                 }
             }
@@ -199,8 +225,10 @@ pub fn write_value_inner<W: Write>(
     }
 }
 
-/// Оригинальный write_dump (собирает всё в память) — оставлен для
+/// Оригинальный `write_dump` (собирает всё в память) — оставлен для
 /// совместимости.
+///
+/// # Errors
 pub fn write_dump<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -208,7 +236,9 @@ pub fn write_dump<W: Write>(
     write_dump_versioned(w, kvs, FormatVersion::current())
 }
 
-/// write_dump с явной версией.
+/// `write_dump` с явной версией.
+///
+/// # Errors
 pub fn write_dump_versioned<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -242,6 +272,8 @@ pub fn write_dump_versioned<W: Write>(
 
 /// Streaming-версия записи дампа: не собирает все элементы в память.
 /// Требует `ExactSizeIterator` (чтобы знать count заранее).
+///
+/// # Errors
 pub fn write_dump_streaming<W: Write, I>(
     w: &mut W,
     kvs: I,
@@ -253,6 +285,8 @@ where
 }
 
 /// Streaming с явной версией.
+///
+/// # Errors
 pub fn write_dump_streaming_versioned<W: Write, I>(
     w: &mut W,
     kvs: I,
@@ -297,6 +331,8 @@ where
 }
 
 /// Запись стрима (header + записи в виде [keylen,key,value] + EOF tag).
+///
+/// # Errors
 pub fn write_stream<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -304,7 +340,9 @@ pub fn write_stream<W: Write>(
     write_stream_versioned(w, kvs, FormatVersion::current())
 }
 
-/// write_stream с явной версией.
+/// `write_stream` с явной версией.
+///
+/// # Errors
 pub fn write_stream_versioned<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -325,7 +363,7 @@ pub fn write_stream_versioned<W: Write>(
     Ok(())
 }
 
-/// Записывает длину: u32 BigEndian (V1/V2) or varint (V3).
+/// Записывает длину: u32 `BigEndian` (V1/V2) or varint (V3).
 #[inline]
 fn write_length<W: Write>(
     w: &mut W,
@@ -358,13 +396,15 @@ mod tests {
 
     #[test]
     fn test_write_read_int() {
-        let original = Value::Int(-123456);
+        let original = Value::Int(-123_456);
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
         let decoded =
             read_value_with_version(&mut cursor, FormatVersion::current(), None, 0).unwrap();
+
         assert_eq!(decoded, original);
     }
 
@@ -372,6 +412,7 @@ mod tests {
     fn test_write_read_float() {
         let original = Value::Float(std::f64::consts::PI);
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
@@ -388,6 +429,7 @@ mod tests {
     fn test_write_read_bool() {
         let original = Value::Bool(true);
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
@@ -401,6 +443,7 @@ mod tests {
     fn test_write_read_null() {
         let original = Value::Null;
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
@@ -414,11 +457,13 @@ mod tests {
     fn test_write_read_str() {
         let original = Value::Str(Sds::from_str("hello"));
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
         let decoded =
             read_value_with_version(&mut cursor, FormatVersion::current(), None, 0).unwrap();
+
         assert_eq!(decoded, original);
     }
 
@@ -437,18 +482,24 @@ mod tests {
         // small data: compress_block still works, but write logic won't use it
         let compressed = compress_block(data).expect("compress failed");
         let decompressed = decompress_block(&compressed).expect("decompress failed");
+
         assert_eq!(&decompressed, data);
     }
 
     #[test]
     fn test_compress_decompress_roundtrip_large() {
         // generate > MIN_COMPRESSION_SIZE bytes
-        let data: Vec<u8> = (0..200).map(|i| (i % 256) as u8).collect();
+        let data: Vec<u8> = (0u16..200).map(|i| (i % 256) as u8).collect();
+
         assert!(should_compress(data.len()));
+
         let compressed = compress_block(&data).expect("compress failed");
+
         // compressed buffer must be smaller or at least non-zero
         assert!(!compressed.is_empty());
+
         let decompressed = decompress_block(&compressed).expect("decompress failed");
+
         assert_eq!(decompressed, data);
     }
 
@@ -457,6 +508,7 @@ mod tests {
         // random bytes should error
         let bad = vec![0u8; 10];
         let err = decompress_block(&bad).unwrap_err();
+
         // error kind is Other (from zstd)
         assert_eq!(err.kind(), std::io::ErrorKind::Other);
     }
@@ -468,19 +520,23 @@ mod tests {
             (Sds::from_str("b"), Value::Str(Sds::from_str("c"))),
         ];
         let mut buf = Vec::new();
+
         write_stream(&mut buf, items.clone().into_iter()).unwrap();
 
         let reader = StreamReader::new(&buf[..]).unwrap();
         let got: Vec<_> = reader.map(|res| res.unwrap()).collect();
+
         assert_eq!(got, items);
     }
 
     #[test]
     fn test_stream_empty() {
         let mut buf = Vec::new();
+
         write_stream(&mut buf, Vec::<(Sds, Value)>::new().into_iter()).unwrap();
 
         let mut reader = StreamReader::new(&buf[..]).unwrap();
+
         assert!(reader.next().is_none());
     }
 
@@ -488,16 +544,19 @@ mod tests {
     fn doc_test_dump_crc_mismatch() {
         let items = vec![(Sds::from_str("key"), Value::Bool(false))];
         let mut buf = Vec::new();
+
         write_dump(&mut buf, items.into_iter()).unwrap();
 
         // «Поломаем» последний (CRC) байт
         let last = buf.len() - 1;
+
         buf[last] ^= 0xFF;
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
 
         // Проверяем что это ошибка CRC - тип ошибки может варьироваться
         let err_msg = err.to_string();
+
         assert!(
             err_msg.contains("CRC") || err_msg.contains("mismatch") || err_msg.contains("checksum"),
             "Expected CRC-related error, got: {err_msg}"
@@ -507,14 +566,18 @@ mod tests {
     #[test]
     fn doc_test_dump_empty() {
         let mut buf = Vec::new();
+
         write_dump(&mut buf, Vec::<(Sds, Value)>::new().into_iter()).unwrap();
+
         let got = read_dump(&mut &buf[..]).unwrap();
+
         assert!(got.is_empty());
     }
 
     #[test]
     fn doc_test_dump_bad_magic() {
         let mut buf = Vec::new();
+
         buf.extend(b"BAD"); // неправильная магия
         buf.push(FormatVersion::V1 as u8);
         buf.extend(&0u32.to_be_bytes()); // count = 0
@@ -527,25 +590,31 @@ mod tests {
     fn test_write_read_array() {
         let original = Value::Array(vec![Value::Int(42), Value::Str(Sds::from_str("foo"))]);
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
         let decoded =
             read_value_with_version(&mut cursor, FormatVersion::current(), None, 0).unwrap();
+
         assert_eq!(decoded, original);
     }
 
     #[test]
     fn test_write_read_bitmap() {
         let mut bm = Bitmap::new();
+
         bm.bytes = vec![0xAA, 0xBB, 0xCC];
+
         let original = Value::Bitmap(bm.clone());
         let mut buf = Vec::new();
+
         write_value(&mut buf, &original).unwrap();
 
         let mut cursor = Cursor::new(buf);
         let decoded =
             read_value_with_version(&mut cursor, FormatVersion::current(), None, 0).unwrap();
+
         if let Value::Bitmap(decoded_bm) = decoded {
             assert_eq!(decoded_bm.as_bytes(), &bm.bytes[..]);
         } else {
@@ -556,11 +625,13 @@ mod tests {
     #[test]
     fn test_write_stream_eof() {
         let mut buf = Vec::new();
+
         buf.extend(FILE_MAGIC);
         buf.push(FormatVersion::V1 as u8);
         buf.push(TAG_EOF);
 
         let mut reader = StreamReader::new(&buf[..]).unwrap();
+
         assert!(reader.next().is_none());
     }
 }

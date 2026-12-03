@@ -18,6 +18,7 @@ lazy_static::lazy_static! {
     pub static ref ROTATION_METRICS: Arc<RotationMetrics> = Arc::new(RotationMetrics::new());
 }
 
+/// # Errors
 pub fn layer_with_config<S>(
     config: &LoggingConfig
 ) -> Result<(DynLayer<S>, WorkerGuard), Box<dyn std::error::Error>>
@@ -64,6 +65,7 @@ where
 }
 
 /// Получение текущих метрик ротации.
+#[must_use]
 pub fn get_rotation_stats() -> super::rotation::RotationStats {
     ROTATION_METRICS.get_stats()
 }

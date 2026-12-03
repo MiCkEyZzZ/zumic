@@ -16,7 +16,7 @@ use crate::ZspDecodeError;
 /// это значение, произойдет ошибка декодирования.
 pub const MAX_LINE_LENGTH: usize = 1024 * 1024;
 
-/// Максимальный размер BulkString (512 МБ).
+/// Максимальный размер [`BulkString`] (512 МБ).
 /// Эта константа ограничивает размер бинарных строк в
 /// протоколе ZSP. Если длина бинарной строки превышает
 /// это значение, декодирование завершится ошибкой.
@@ -69,12 +69,14 @@ pub struct ZspDecoder<'a> {
 }
 
 impl<'a> ZspDecoder<'a> {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             state: ZspDecodeState::Initial,
         }
     }
 
+    /// # Errors
     pub fn decode(
         &mut self,
         slice: &mut &'a [u8],
@@ -214,6 +216,7 @@ impl<'a> ZspDecoder<'a> {
         slice: &mut &'a [u8],
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         let line = self.read_line(slice)?;
+
         Ok(Some(ZspFrame::SimpleString(Cow::Borrowed(line))))
     }
 
@@ -222,6 +225,7 @@ impl<'a> ZspDecoder<'a> {
         slice: &mut &'a [u8],
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         let line = self.read_line(slice)?;
+
         Ok(Some(ZspFrame::FrameError(line.to_string())))
     }
 
@@ -233,6 +237,7 @@ impl<'a> ZspDecoder<'a> {
         let num = line
             .parse::<i64>()
             .map_err(|_| ZspDecodeError::InvalidData("Invalid integer".to_string()))?;
+
         Ok(Some(ZspFrame::Integer(num)))
     }
 
@@ -264,11 +269,15 @@ impl<'a> ZspDecoder<'a> {
         if slice.len() < 3 {
             return Err(ZspDecodeError::UnexpectedEof("Incomplete boolean".into()));
         }
+
         let b = slice[0];
+
         if slice[1] != b'\r' || slice[2] != b'\n' {
             return Err(ZspDecodeError::InvalidData("Invalid boolean format".into()));
         }
+
         *slice = &slice[3..];
+
         match b {
             b't' => Ok(Some(ZspFrame::Bool(true))),
             b'f' => Ok(Some(ZspFrame::Bool(false))),
@@ -286,7 +295,9 @@ impl<'a> ZspDecoder<'a> {
         if slice[0] != b'\r' || slice[1] != b'\n' {
             return Err(ZspDecodeError::InvalidData("Invalid null format".into()));
         }
+
         *slice = &slice[2..];
+
         Ok(Some(ZspFrame::Null))
     }
 
@@ -610,7 +621,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Push(std::mem::take(items))))
     }
 
-    /// ZSP: ZSet -
+    /// ZSP: [`ZSet`] -
     /// ^2\r\n$7\r\nmember1\r\n,1.5\r\n$7\r\nmember2\r\n,2.5\r\n
     fn parse_zset(
         &mut self,
@@ -722,7 +733,7 @@ impl<'a> ZspDecoder<'a> {
         Err(ZspDecodeError::UnexpectedEof("Incomplete line".to_string()))
     }
 
-    #[inline(always)]
+    #[inline]
     fn expect_crlf(
         &self,
         slice: &mut &'a [u8],

@@ -1,10 +1,3 @@
-//! Тесты для проверки memory usage при парсинге больших дампов.
-//!
-//! Запуск:
-//! ```bash
-//! cargo test --test memory_usage --release -- --ignored --nocapture
-//! ```
-
 #[cfg(target_os = "linux")]
 use std::fs;
 use std::{

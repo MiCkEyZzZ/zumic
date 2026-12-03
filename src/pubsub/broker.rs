@@ -22,10 +22,13 @@ use crate::{
 pub struct Broker {
     /// Каналы для обычных подписок (точные имена каналов)
     channels: DashMap<Arc<str>, broadcast::Sender<Message>>,
+
     /// Статистика по каналам
     stats: DashMap<Arc<str>, ChannelStats>,
+
     /// Конфигурация брокера
     config: BrokerConfig,
+
     /// Глобальные метрики
     metrics: Arc<BrokerMetrics>,
 }
@@ -35,14 +38,19 @@ pub struct Broker {
 pub struct BrokerConfig {
     /// Размер буфера для каналов по умолчанию
     pub default_channel_capacity: usize,
+
     /// Максимальное количество подписчиков на канал
     pub max_subscribers_per_channel: Option<usize>,
+
     /// Максимальный размер сообщения в байтах
     pub max_message_size: Option<usize>,
+
     /// Время жизни пустого канала (после которого он удаляется)
     pub channel_ttl: Option<Duration>,
+
     /// Включить сжатие больших сообщений
     pub enable_compression: bool,
+
     /// Порог размера для сжатия (в байтах)
     pub compression_threshold: usize,
 }
@@ -52,14 +60,19 @@ pub struct BrokerConfig {
 pub struct ChannelStats {
     /// Общее количество отправленных сообщений
     pub messages_sent: u64,
+
     /// Общее количество байт отправленных данных
     pub bytes_sent: u64,
+
     /// Текущее количество подписчиков
     pub subscriber_count: usize,
+
     /// Время создания канала
     pub created_at: Instant,
+
     /// Время последней активности
     pub last_activity: Instant,
+
     /// Счетчик отброшенных сообщений (из-за переполнения буфера)
     pub dropped_messages: u64,
 }
@@ -69,10 +82,13 @@ pub struct ChannelStats {
 pub struct BrokerMetrics {
     /// Общее количество каналов
     pub total_channels: AtomicUsize,
+
     /// Общее количество сообщений
     pub total_messages: AtomicU64,
+
     /// Общее количество байт
     pub total_bytes: AtomicU64,
+
     /// Количество активных подписчиков
     pub active_subscribers: AtomicUsize,
 }
@@ -82,10 +98,13 @@ pub struct BrokerMetrics {
 pub struct PublishResult {
     /// Количество подписчиков, получивших сообщение
     pub subscribers_reached: usize,
+
     /// ID сообщения (если был установлен)
     pub message_id: Option<String>,
+
     /// Размер сериализованного сообщения
     pub message_size: usize,
+
     /// Был ли использован компрессия
     pub compressed: bool,
 }
@@ -95,12 +114,16 @@ pub struct PublishResult {
 pub struct PublishOptions {
     /// Формат сериализации для объектов
     pub serialization_format: Option<SerializationFormat>,
+
     /// Принудительно сжать сообщение
     pub force_compression: bool,
+
     /// Таймаут для публикации
     pub timeout: Option<Duration>,
+
     /// Добавить временную метку
     pub add_timestamp: bool,
+
     /// Пользовательские заголовки
     pub headers: Option<HashMap<String, String>>,
 }
@@ -109,8 +132,11 @@ pub struct PublishOptions {
 #[derive(Debug, Clone)]
 pub struct BrokerSnapshot {
     pub channels: Vec<ChannelSnapshot>,
+
     pub config: BrokerConfig,
+
     pub metrics: BrokerMetrics,
+
     pub timestamp: std::time::SystemTime,
 }
 
@@ -118,17 +144,21 @@ pub struct BrokerSnapshot {
 #[derive(Debug, Clone)]
 pub struct ChannelSnapshot {
     pub name: String,
+
     pub subscriber_count: usize,
+
     pub stats: ChannelStats,
 }
 
 impl Broker {
     /// Создаёт новый брокер с конфигурацией по умолчанию
+    #[must_use]
     pub fn new() -> Self {
         Self::with_config(BrokerConfig::default())
     }
 
     /// Создаёт новый брокер с заданной конфигурацией.
+    #[must_use]
     pub fn with_config(config: BrokerConfig) -> Self {
         Self {
             channels: DashMap::new(),
@@ -139,6 +169,8 @@ impl Broker {
     }
 
     /// Публикует сообщение в канал.
+    ///
+    /// # Errors
     pub fn publish<S>(
         &self,
         channel: S,
@@ -151,6 +183,8 @@ impl Broker {
     }
 
     /// Публикует сообщение в канал
+    ///
+    /// # Errors
     pub fn publish_with_options<S>(
         &self,
         channel: S,
@@ -228,6 +262,8 @@ impl Broker {
     }
 
     /// Публикует сериализуемый объект.
+    ///
+    /// # Errors
     pub fn publish_serializable<S, T>(
         &self,
         channel: S,
@@ -243,6 +279,8 @@ impl Broker {
     }
 
     /// Создаёт подписчика на канал.
+    ///
+    /// # Errors
     pub fn subscribe<S>(
         &self,
         channel: S,
@@ -253,6 +291,9 @@ impl Broker {
         self.subscribe_with_options(channel, SubscriptionOptions::default())
     }
 
+    /// Subscribe
+    ///
+    /// # Errors
     pub fn subscribe_with_options<S>(
         &self,
         channel: S,
@@ -305,6 +346,8 @@ impl Broker {
     }
 
     /// Создаёт подписчика на несколько каналов.
+    ///
+    /// # Errors
     pub fn subscriber_multiple<S>(
         &self,
         channels: &[S],
@@ -320,6 +363,7 @@ impl Broker {
     }
 
     /// Отписывается от канала (закрывает подписчика).
+    #[must_use]
     pub fn unsubscribe(
         &self,
         channel: &str,
@@ -351,6 +395,7 @@ impl Broker {
     }
 
     /// Возвращает вписок всех активных каналов.
+    #[must_use]
     pub fn active_channels(&self) -> Vec<String> {
         self.channels
             .iter()
@@ -371,6 +416,7 @@ impl Broker {
     }
 
     /// Возвращает глобальные метрики брокера.
+    #[must_use]
     pub fn metrics(&self) -> BrokerMetrics {
         BrokerMetrics {
             total_channels: AtomicUsize::new(self.metrics.total_channels.load(Ordering::Relaxed)),
@@ -383,6 +429,7 @@ impl Broker {
     }
 
     /// Очищает неактивные каналы.
+    #[must_use]
     pub fn cleanup_inactive_channels(&self) -> usize {
         let mut removed_count = 0;
         let now = Instant::now();
@@ -414,6 +461,8 @@ impl Broker {
     }
 
     /// Публикует сообщение с таймаутом
+    ///
+    /// # Errors
     pub async fn publish_with_timeout<S>(
         &self,
         channel: S,
@@ -441,6 +490,8 @@ impl Broker {
     }
 
     /// Ожидает сообщение в канале (polling)
+    ///
+    /// # Errors
     pub async fn wait_for_message<S>(
         &self,
         channel: S,
@@ -458,6 +509,7 @@ impl Broker {
     }
 
     /// Создаёт снимок состояния брокера для диагностики.
+    #[must_use]
     pub fn snapshot(&self) -> BrokerSnapshot {
         let channels: Vec<_> = self
             .channels
@@ -555,6 +607,8 @@ impl Broker {
 
 impl Broker {
     /// Быстрая публикация строки.
+    ///
+    /// # Errors
     pub fn publish_str<S, T>(
         &self,
         channel: S,
@@ -568,6 +622,8 @@ impl Broker {
     }
 
     /// Быстрая публикация в JSON.
+    ///
+    /// # Errors
     pub fn publish_json<S, T>(
         &self,
         channel: S,
@@ -582,6 +638,9 @@ impl Broker {
         self.publish(channel, MessagePayload::Json(json_value))
     }
 
+    /// Publish
+    ///
+    /// # Errors
     pub fn publish_bytes<S, B>(
         &self,
         channel: S,
@@ -665,15 +724,16 @@ mod tests {
 
     /// Helper: создает брокера и подписывается на него, возвращая
     /// (брокеру, получателю)
-    async fn setup_one() -> (Broker, Subscriber) {
+    fn setup_one() -> (Broker, Subscriber) {
         let broker = Broker::new();
         let sub = broker.subscribe("chan").expect("subscribe failed");
+
         (broker, sub)
     }
 
     #[tokio::test]
     async fn test_publish_and_receive() {
-        let (broker, mut sub) = setup_one().await;
+        let (broker, mut sub) = setup_one();
 
         broker
             .publish(

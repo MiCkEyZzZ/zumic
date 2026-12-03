@@ -1,3 +1,15 @@
+//! Core in-memory data structures used by the storage engine.
+//!
+//! This module collects the primitive types and containers behind Zumic values:
+//! strings ([`Sds`]), dictionaries, skip lists, lists, sets, hashes, streams,
+//! bitmaps, geospatial indexes, `HyperLogLog` structures, expiration tracking,
+//! and the shared [`Value`] enum.
+//!
+//! The engine builds higher-level commands on top of these modules. Most
+//! callers should use the engine or command layer; these modules are exposed
+//! for embedders, tests, and tools that need direct access to the data
+//! structures.
+
 pub mod bitmap;
 pub mod dict;
 pub mod expire;

@@ -22,8 +22,11 @@ impl CommandExecute for LPushCommand {
         };
 
         list.push_front(element);
+
         let len = list.len() as i64;
+
         store.set(&key, Value::List(list))?;
+
         Ok(Value::Int(len))
     }
 
@@ -54,8 +57,11 @@ impl CommandExecute for RPushCommand {
         };
 
         list.push_back(element);
+
         let len = list.len() as i64;
+
         store.set(&key, Value::List(list))?;
+
         Ok(Value::Int(len))
     }
 
@@ -140,6 +146,7 @@ impl CommandExecute for LLenCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let key = Sds::from_str(&self.key);
+
         match store.get(&key)? {
             Some(Value::List(list)) => Ok(Value::Int(list.len() as i64)),
             Some(_) => Err(StoreError::InvalidType),
@@ -257,23 +264,26 @@ mod tests {
     #[test]
     fn test_lpush_and_llen_and_lpop() {
         let mut store = create_store();
-
         let cmd = LPushCommand {
             key: "l".into(),
             value: "one".into(),
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(1));
 
         let cmd2 = LPushCommand {
             key: "l".into(),
             value: "two".into(),
         };
+
         assert_eq!(cmd2.execute(&mut store).unwrap(), Value::Int(2));
 
         let llen = LLenCommand { key: "l".into() };
+
         assert_eq!(llen.execute(&mut store).unwrap(), Value::Int(2));
 
         let lpop = LPopCommand { key: "l".into() };
+
         assert_eq!(
             lpop.execute(&mut store).unwrap(),
             Value::Str(Sds::from_str("two"))
@@ -287,19 +297,22 @@ mod tests {
     #[test]
     fn test_rpush_and_rpop() {
         let mut store = create_store();
-
         let cmd = RPushCommand {
             key: "r".into(),
             value: "a".into(),
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(1));
+
         let cmd2 = RPushCommand {
             key: "r".into(),
             value: "b".into(),
         };
+
         assert_eq!(cmd2.execute(&mut store).unwrap(), Value::Int(2));
 
         let rpop = RPopCommand { key: "r".into() };
+
         assert_eq!(
             rpop.execute(&mut store).unwrap(),
             Value::Str(Sds::from_str("b"))
@@ -313,6 +326,7 @@ mod tests {
     #[test]
     fn test_lrange_positive_and_negative() {
         let mut store = create_store();
+
         for v in &["x", "y", "z"] {
             RPushCommand {
                 key: "lr".into(),
@@ -332,6 +346,7 @@ mod tests {
             Value::List(l) => l.into_iter().collect::<Vec<_>>(),
             _ => panic!(),
         };
+
         assert_eq!(
             list,
             vec![Sds::from_str("x"), Sds::from_str("y"), Sds::from_str("z"),]
@@ -347,6 +362,7 @@ mod tests {
             Value::List(l) => l.into_iter().collect::<Vec<_>>(),
             _ => panic!(),
         };
+
         assert_eq!(list2, vec![Sds::from_str("y")]);
     }
 
@@ -371,6 +387,7 @@ mod tests {
         // Если ключ существует, но это не список, то LPush должен вернуть ошибку
         // InvalidType.
         store.set(&Sds::from_str("k"), Value::Int(5)).unwrap();
+
         assert!(matches!(
             LPushCommand {
                 key: "k".into(),

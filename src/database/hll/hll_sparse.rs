@@ -5,23 +5,26 @@ use serde::{Deserialize, Serialize};
 /// Пороговое значение для автоматического переключения sparse->dense.
 pub const DEFAULT_SPARSE_THRESHOLD: usize = 3000;
 
-/// Разреженное представление HyperLogLog с настраиваемой точностью.
+/// Разреженное представление [`HyperLogLog`] с настраиваемой точностью.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HllSparse<const P: usize> {
     /// Карта ненулевых регистров: индекс -> значение
     registers: BTreeMap<usize, u8>,
+
     /// Порог для переключения на dense encoding
     threshold: usize,
 }
 
 impl<const P: usize> HllSparse<P> {
     /// Создаёт новый sparse HLL с порогом по умолчанию.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_threshold(DEFAULT_SPARSE_THRESHOLD)
     }
 
     /// Создаёт новый sparse HLL с заданным порогом.
-    pub fn with_threshold(threshold: usize) -> Self {
+    #[must_use]
+    pub const fn with_threshold(threshold: usize) -> Self {
         Self {
             registers: BTreeMap::new(),
             threshold,
@@ -49,6 +52,7 @@ impl<const P: usize> HllSparse<P> {
     }
 
     /// Возвращает значение регистра (0 если не установлен).
+    #[must_use]
     #[inline]
     pub fn get_register(
         &self,
@@ -58,15 +62,18 @@ impl<const P: usize> HllSparse<P> {
     }
 
     /// Проверяет, нужно ли конвертировать в dense.
+    #[must_use]
     pub fn should_convert_to_dense(&self) -> bool {
         self.registers.len() > self.threshold
     }
 
     /// Проверяет, пустой ли sparse HLL.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.registers.is_empty()
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.registers.len()
     }
@@ -75,12 +82,13 @@ impl<const P: usize> HllSparse<P> {
         self.registers.iter().map(|(&k, &v)| (k, v))
     }
 
-    /// Возвращает приблизительную память кучи, используемую BTreeMap в байтах.
-    /// (не включает size_of::<HllSparse>(), чтобы не дублировать при суммарном
-    /// подсчёте)
+    /// Возвращает приблизительную память кучи, используемую [`BTreeMap`] в
+    /// байтах. (не включает size_of::<HllSparse>(), чтобы не дублировать
+    /// при суммарном подсчёте)
     pub fn memory_footprint(&self) -> usize {
         // Эвристика: ~32 байта на узел BTreeMap (можно скорректировать)
         const BTREE_NODE_OVERHEAD: usize = 32;
+
         self.registers.len().saturating_mul(BTREE_NODE_OVERHEAD)
     }
 
@@ -122,6 +130,7 @@ mod tests {
     #[test]
     fn test_new_sparse() {
         let sparse = HllSparse::<14>::new();
+
         assert!(sparse.is_empty());
         assert_eq!(sparse.len(), 0);
         assert_eq!(sparse.threshold, DEFAULT_SPARSE_THRESHOLD);
@@ -131,22 +140,15 @@ mod tests {
     fn test_set_and_get_register() {
         let mut sparse = HllSparse::<14>::new();
 
-        // Установка значения
         assert!(sparse.set_register(100, 5));
         assert_eq!(sparse.get_register(100), 5);
         assert_eq!(sparse.len(), 1);
-
-        // Попытка установить меньшее значение
         assert!(!sparse.set_register(100, 3));
         assert_eq!(sparse.get_register(100), 5);
         assert_eq!(sparse.len(), 1);
-
-        // Установка большего значения
         assert!(sparse.set_register(100, 7));
         assert_eq!(sparse.get_register(100), 7);
         assert_eq!(sparse.len(), 1);
-
-        // Получение неустановленного регистра
         assert_eq!(sparse.get_register(200), 0);
     }
 
@@ -154,7 +156,6 @@ mod tests {
     fn test_zero_value_not_stored() {
         let mut sparse = HllSparse::<14>::new();
 
-        // Нулевые значения не должны храниться
         assert!(!sparse.set_register(100, 0));
         assert!(sparse.is_empty());
     }
@@ -167,24 +168,27 @@ mod tests {
         for i in 0..10 {
             sparse.set_register(i, 1);
         }
+
         assert!(!sparse.should_convert_to_dense());
 
         // Добавляем больше threshold
         sparse.set_register(10, 1);
+
         assert!(sparse.should_convert_to_dense());
     }
 
     #[test]
     fn test_merge() {
         let mut sparse1 = HllSparse::<14>::new();
+
         sparse1.set_register(100, 5);
         sparse1.set_register(200, 3);
 
         let mut sparse2 = HllSparse::<14>::new();
+
         sparse2.set_register(100, 3); // меньше, чем в sparse1
         sparse2.set_register(200, 7); // больше, чем в sparse1
         sparse2.set_register(300, 4); // новый регистр
-
         sparse1.merge(&sparse2);
 
         assert_eq!(sparse1.get_register(100), 5); // max(5, 3)
@@ -196,6 +200,7 @@ mod tests {
     #[test]
     fn test_count_zeros() {
         let mut sparse = HllSparse::<14>::new();
+
         sparse.set_register(0, 1);
         sparse.set_register(1, 2);
         sparse.set_register(2, 3);
@@ -214,17 +219,21 @@ mod tests {
         }
 
         let filled_size = sparse.memory_footprint();
+
         assert!(filled_size > empty_size);
     }
 
     #[test]
     fn test_clear() {
         let mut sparse = HllSparse::<14>::new();
+
         sparse.set_register(100, 5);
         sparse.set_register(200, 3);
 
         assert!(!sparse.is_empty());
+
         sparse.clear();
+
         assert!(sparse.is_empty());
         assert_eq!(sparse.len(), 0);
     }
@@ -232,6 +241,7 @@ mod tests {
     #[test]
     fn test_iter() {
         let mut sparse = HllSparse::<14>::new();
+
         sparse.set_register(100, 5);
         sparse.set_register(50, 3);
         sparse.set_register(200, 7);
@@ -260,13 +270,11 @@ mod tests {
     #[test]
     fn test_serialization() {
         let mut sparse = HllSparse::<14>::new();
+
         sparse.set_register(100, 5);
         sparse.set_register(200, 3);
 
-        // Сериализация
         let serialized = bincode::serialize(&sparse).unwrap();
-
-        // Десериализация
         let deserialized: HllSparse<14> = bincode::deserialize(&serialized).unwrap();
 
         assert_eq!(sparse, deserialized);
@@ -281,6 +289,7 @@ mod tests {
         }
 
         let before = sparse.clone();
+
         sparse.merge(&before);
 
         assert_eq!(sparse, before);
@@ -293,8 +302,11 @@ mod tests {
 
         for i in 0..200 {
             sparse.set_register(i, 1);
+
             let now = sparse.memory_footprint();
+
             assert!(now >= last);
+
             last = now;
         }
     }

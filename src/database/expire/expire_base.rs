@@ -17,6 +17,7 @@ pub struct ExpireMap {
 
 impl ExpireMap {
     /// Создаёт новый пустой `ExpireMap`.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             deadlines: HashMap::new(),
@@ -125,6 +126,7 @@ mod tests {
     #[test]
     fn test_set_and_get() {
         let mut map = ExpireMap::new();
+
         map.set(key("foo"), Duration::from_secs(1));
 
         assert!(map.get(b"foo"));
@@ -134,30 +136,38 @@ mod tests {
     #[test]
     fn test_expire_after_duration() {
         let mut map = ExpireMap::new();
+
         map.set(key("expiring"), Duration::from_millis(100));
 
         assert!(map.get(b"expiring"));
+
         sleep(Duration::from_millis(120));
+
         assert!(!map.get(b"expiring"));
     }
 
     #[test]
     fn test_remove() {
         let mut map = ExpireMap::new();
+
         map.set(key("delete_me"), Duration::from_secs(10));
+
         assert!(map.get(b"delete_me"));
 
         map.remove(b"delete_me");
+
         assert!(!map.get(b"delete_me"));
     }
 
     #[test]
     fn test_purge_returns_expired_keys() {
         let mut map = ExpireMap::new();
+
         map.set(key("a"), Duration::from_millis(50));
         map.set(key("b"), Duration::from_secs(1));
 
         sleep(Duration::from_millis(70));
+
         let expired = map.purge();
 
         assert!(expired.contains(&key("a")));
@@ -169,17 +179,22 @@ mod tests {
     #[test]
     fn test_reinsert_key_updates_deadline() {
         let mut map = ExpireMap::new();
+
         map.set(key("foo"), Duration::from_millis(50));
+
         sleep(Duration::from_millis(30));
+
         map.set(key("foo"), Duration::from_secs(1));
 
         sleep(Duration::from_millis(40));
+
         assert!(map.get(b"foo"));
     }
 
     #[test]
     fn test_default_impl() {
-        let mut map: ExpireMap = Default::default();
+        let mut map = ExpireMap::default();
+
         assert!(!map.get(b"nope"));
     }
 }

@@ -16,11 +16,14 @@ use flate2::{write::GzEncoder, Compression};
 pub enum FileNaming {
     /// Simple: zumic.log
     Simple,
+
     /// Dated: zumic-2025-10-06.log
     #[default]
     Dated,
+
     /// Sequential: zumic-001.log, zumic-002.log
     Sequential,
+
     /// Full: zumic-2025-10-06-001.log
     Full,
 }
@@ -30,10 +33,13 @@ pub enum FileNaming {
 pub struct RotationMetrics {
     /// Кол-во событий ротаций
     pub rotation_count: AtomicU64,
+
     /// Кол-во сжатых файлов
     pub compressed_count: AtomicU64,
+
     /// Кол-во удалённых файлов (retention)
     pub deleted_count: AtomicU64,
+
     /// Общий размер удалённых файлов (байты)
     pub deleted_bytes: AtomicU64,
 }
@@ -51,8 +57,10 @@ pub struct RotationStats {
 pub struct RetentionPolicy {
     /// Максимальный возраст файлов (дни)
     pub max_age_days: Option<u32>,
+
     /// Максимальное количество файлов
     pub max_files: Option<usize>,
+
     /// Максимальный общий размер (байты)
     pub max_total_size_bytes: Option<u64>,
 }
@@ -69,6 +77,7 @@ pub struct SizeRotatingWriter {
 }
 
 impl RotationMetrics {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -100,6 +109,7 @@ impl RotationMetrics {
 }
 
 impl RetentionPolicy {
+    #[must_use]
     pub fn should_delete(
         &self,
         file_path: &Path,
@@ -122,6 +132,7 @@ impl RetentionPolicy {
 }
 
 impl SizeRotatingWriter {
+    /// # Errors
     pub fn new(
         base_path: PathBuf,
         max_size_mb: u64,
@@ -146,6 +157,7 @@ impl SizeRotatingWriter {
         Ok(writer)
     }
 
+    /// # Errors
     pub fn rotate(&self) -> io::Result<()> {
         let new_path = self.get_next_filename();
         let new_file = File::create(&new_path)?;
@@ -167,6 +179,7 @@ impl SizeRotatingWriter {
         Ok(())
     }
 
+    /// # Errors
     pub fn write_all(
         &self,
         buf: &[u8],
@@ -251,6 +264,8 @@ impl Default for RetentionPolicy {
 }
 
 /// Сжатие старых log файлов в gzip.
+///
+/// # Errors
 pub fn compress_log_file(
     path: &Path,
     metrics: &Arc<RotationMetrics>,
@@ -287,6 +302,8 @@ pub fn compress_log_file(
 }
 
 /// Применение retention policy к директории с логами.
+///
+/// # Errors
 pub fn apply_retention_policy(
     log_dir: &Path,
     policy: &RetentionPolicy,

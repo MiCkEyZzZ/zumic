@@ -16,14 +16,19 @@ use crate::{
 pub struct RecoveryManager {
     /// Путь к AOF файлу
     aof_path: PathBuf,
+
     /// Опциональный менеджер компакции
     compaction_manager: Option<CompactionManager>,
+
     /// Стратегия восстановления
     recovery_strategy: RecoveryStrategy,
+
     /// Время последнего восстановления (Unix-время в секундах)
     last_recovery_time: AtomicU64,
+
     /// Количество ключей, восстановленных при последнем запуске
     keys_recovered: AtomicUsize,
+
     /// Продолжительность последнего восстановления в наносекундах
     recovery_duration_ns: AtomicU64,
 }
@@ -31,27 +36,37 @@ pub struct RecoveryManager {
 /// Структура, содержащая статистику восстановления
 #[derive(Debug, Default, Clone)]
 pub struct RecoveryStats {
-    /// Использованная стратегия восстановления (например, "aof_only",
-    /// "snapshot_plus_aof")
+    /// Использованная стратегия восстановления (например, `aof_only`,
+    /// `snapshot_plus_aof`)
     pub strategy_used: String,
+
     /// Был ли использован снимок
     pub snapshot_used: bool,
+
     /// Размер файла снимка в байтах
     pub snapshot_size_bytes: u64,
+
     /// Время создания снимка (Unix-время)
     pub snapshot_timestamp: u64,
+
     /// Размер AOF файла в байтах
     pub aof_size_bytes: u64,
+
     /// Всего времени восстановления в миллисекундах
     pub total_duration_ms: u64,
+
     /// Количество воспроизведённых операций из AOF
     pub operations_replayed: usize,
+
     /// Итоговое количество загруженных ключей
     pub keys_loaded: usize,
+
     /// Количество добавленных ключей в процессе восстановления
     pub keys_added: usize,
+
     /// Количество обновленных ключей
     pub keys_updated: usize,
+
     /// Количество удалённых ключей
     pub keys_deleted: usize,
 }
@@ -61,14 +76,17 @@ pub struct RecoveryStats {
 pub struct RecoveryMetrics {
     /// Время последнего восстановления (Unix-время)
     pub last_recovery_time: u64,
+
     /// Количество ключей, восстановленных за последнее восстановление
     pub keys_recovered: usize,
+
     /// Продолжительность последнего восстановления в наносекундах
     pub recovery_duration_ns: u64,
 }
 
 impl RecoveryManager {
     /// Создаёт новый менеджер восстановления.
+    #[must_use]
     pub fn new(
         aof_path: PathBuf,
         _compaction_config: Option<CompactionConfig>,
@@ -86,6 +104,8 @@ impl RecoveryManager {
 
     /// Инициализация менеджера восстановления с шардингом и конфигурацией
     /// компакции.
+    ///
+    /// # Errors
     pub fn initialize(
         &mut self,
         index: Arc<ShardedIndex<Vec<u8>>>,
@@ -100,6 +120,10 @@ impl RecoveryManager {
     }
 
     /// Выполняет восстановление данных в соответствии со стратегией.
+    ///
+    /// # Errors
+    ///
+    /// # Panics
     pub fn recover(
         &self,
         index: &ShardedIndex<Vec<u8>>,
@@ -153,9 +177,8 @@ impl RecoveryManager {
             return Ok(stats);
         }
 
-        let file_size = std::fs::metadata(&self.aof_path)
-            .map(|m| m.len())
-            .unwrap_or(0);
+        let file_size = std::fs::metadata(&self.aof_path).map_or(0, |m| m.len());
+
         stats.aof_size_bytes = file_size;
 
         // Создаём временный AOF лог для повтора
@@ -246,17 +269,19 @@ impl RecoveryManager {
     }
 
     /// Получить ссылку на менеджер компакции, если он инициализирован.
-    pub fn compaction_manager(&self) -> Option<&CompactionManager> {
+    pub const fn compaction_manager(&self) -> Option<&CompactionManager> {
         self.compaction_manager.as_ref()
     }
 
     /// Получить изменяемую ссылку на менеджер компакции, если он
     /// инициализирован.
-    pub fn compaction_manager_mut(&mut self) -> Option<&mut CompactionManager> {
+    pub const fn compaction_manager_mut(&mut self) -> Option<&mut CompactionManager> {
         self.compaction_manager.as_mut()
     }
 
     /// Запустить ручную компакцию через менеджер.
+    ///
+    /// # Errors
     pub fn trigger_compaction(&self) -> StoreResult<()> {
         if let Some(ref manager) = self.compaction_manager {
             manager.trigger_compaction();
@@ -269,6 +294,8 @@ impl RecoveryManager {
     }
 
     /// Создать снимок вручную.
+    ///
+    /// # Errors
     pub fn create_snapshot(&self) -> StoreResult<SnapshotInfo> {
         if let Some(ref manager) = self.compaction_manager {
             manager.create_snapshot()
@@ -289,6 +316,8 @@ impl RecoveryManager {
     }
 
     /// Корректно завершить работу менеджера восстановления.
+    ///
+    /// # Errors
     pub fn shutdown(&mut self) -> StoreResult<()> {
         if let Some(ref mut manager) = self.compaction_manager {
             manager.shutdown()?;
@@ -299,6 +328,7 @@ impl RecoveryManager {
 
 impl RecoveryStats {
     /// Рассчитать скорость восстановления ключей (ключей в секунду)
+    #[must_use]
     pub fn recovery_rate_keys_per_sec(&self) -> f64 {
         if self.total_duration_ms == 0 {
             0.0
@@ -308,6 +338,7 @@ impl RecoveryStats {
     }
 
     /// Рассчитать скорость воспроизведения операций (операций в секунду)
+    #[must_use]
     pub fn operation_rate_ops_per_sec(&self) -> f64 {
         if self.total_duration_ms == 0 {
             0.0
@@ -317,11 +348,13 @@ impl RecoveryStats {
     }
 
     /// Получить общее количество обработанных данных в байтах
-    pub fn total_bytes_processed(&self) -> u64 {
+    #[must_use]
+    pub const fn total_bytes_processed(&self) -> u64 {
         self.snapshot_size_bytes + self.aof_size_bytes
     }
 
     /// Рассчитать скорость обработки данных в мегабайтах в секунду (MB/s)
+    #[must_use]
     pub fn data_rate_mbps(&self) -> f64 {
         if self.total_duration_ms == 0 {
             0.0
@@ -367,7 +400,6 @@ mod tests {
     fn test_recover_from_aof_only_empty_file() {
         let dir = tempdir().unwrap();
         let aof_path = dir.path().join("appendonly.aof");
-
         // пустого файла нет
         let mgr = RecoveryManager::new(aof_path.clone(), None, RecoveryStrategy::AofOnly);
         let index = make_index();
@@ -387,8 +419,10 @@ mod tests {
         {
             let mut log =
                 AofLog::open(&aof_path, SyncPolicy::Always, CorruptionPolicy::Log).unwrap();
+
             log.append_set(b"key", b"value").unwrap();
             log.append_del(b"key").unwrap();
+
             drop(log); // закрываем файл, чтобы всё сбросилось
         }
 
@@ -411,7 +445,9 @@ mod tests {
         {
             let mut log =
                 AofLog::open(&aof_path, SyncPolicy::Always, CorruptionPolicy::Log).unwrap();
+
             log.append_set(b"key", b"value").unwrap();
+
             // при необходимости можно добавить и append_del
             drop(log); // гарантируем flush/закрытие
         }
@@ -419,8 +455,8 @@ mod tests {
         let mgr = RecoveryManager::new(aof_path.clone(), None, RecoveryStrategy::AofOnly);
         let index = make_index();
         let stats = mgr.recover(&index).unwrap();
-
         let metrics = mgr.recovery_metrics();
+
         assert!(metrics.last_recovery_time > 0);
         assert_eq!(metrics.keys_recovered, stats.keys_loaded);
         assert!(metrics.recovery_duration_ns > 0);
@@ -430,9 +466,9 @@ mod tests {
     fn test_trigger_compaction_without_init() {
         let dir = tempdir().unwrap();
         let aof_path = dir.path().join("appendonly.aof");
-
         let mgr = RecoveryManager::new(aof_path, None, RecoveryStrategy::AofOnly);
         let res = mgr.trigger_compaction();
+
         assert!(matches!(res, Err(StoreError::InvalidOperation(_))));
     }
 
@@ -440,9 +476,9 @@ mod tests {
     fn test_create_snapshot_without_init() {
         let dir = tempdir().unwrap();
         let aof_path = dir.path().join("appendonly.aof");
-
         let mgr = RecoveryManager::new(aof_path, None, RecoveryStrategy::AofOnly);
         let res = mgr.create_snapshot();
+
         assert!(matches!(res, Err(StoreError::InvalidOperation(_))));
     }
 
@@ -454,6 +490,7 @@ mod tests {
             ..Default::default()
         };
         let rate = stats.recovery_rate_keys_per_sec();
+
         assert!((rate - 50.0).abs() < f64::EPSILON);
     }
 }

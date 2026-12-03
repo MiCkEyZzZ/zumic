@@ -4,9 +4,6 @@ use bytes::Bytes;
 use tokio::time::timeout;
 use zumic::{Broker, MessagePayload, RecvError, TryRecvError};
 
-/// Тест проверяет реальный сценарий использования:
-/// подписчики на точный канал и на шаблон, сбор нескольких сообщений
-/// в отдельных задачах и корректную доставку пользователю и администратору.
 #[tokio::test]
 async fn test_real_world_usage_example() -> Result<(), Box<dyn std::error::Error>> {
     let broker = Arc::new(Broker::new());
@@ -103,9 +100,6 @@ async fn test_real_world_usage_example() -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
-/// Тест проверяет смешанное синхронное и асинхронное чтение:
-/// `try_recv().await` для немедленного получения из буфера
-/// и `recv().await` для ожидания следующего события.
 #[tokio::test]
 async fn test_mixed_sync_async_usage() {
     let broker = Broker::new();
@@ -144,9 +138,6 @@ async fn test_mixed_sync_async_usage() {
     assert_eq!(msg3.payload, MessagePayload::Bytes(Bytes::from("async1")));
 }
 
-/// Тест проверяет поведение отписки:
-/// после `unsubscribe` один подписчик не получает событий,
-/// а другой остаётся активным и продолжает принимать.
 #[tokio::test]
 async fn test_unsubscribe_behavior() {
     let broker = Broker::new();
@@ -189,9 +180,6 @@ async fn test_unsubscribe_behavior() {
     );
 }
 
-/// Тест проверяет корректность статистики:
-/// счётчик `publish_count` не меняется при чтении,
-/// но увеличивается при публикации.
 #[tokio::test]
 async fn test_broker_statistics_with_async_api() {
     let broker = Broker::new();

@@ -38,7 +38,8 @@ impl Bitmap {
     /// Создаёт новый пустой `Bitmap`.
     ///
     /// Массив автоматически расширяется при установке битов.
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             bytes: Vec::new(),
             strategy: None,
@@ -50,6 +51,7 @@ impl Bitmap {
     ///
     /// # Аргументы
     /// * `bits` — количество битов, которые нужно зарезервировать.
+    #[must_use]
     pub fn with_capacity(bits: usize) -> Self {
         let byte_len = bits.div_ceil(8);
         Self {
@@ -92,6 +94,7 @@ impl Bitmap {
     /// Возвращает значение бита по смещению `bit_offset`.
     ///
     /// Если бит выходит за границы массива, возвращает `false`.
+    #[must_use]
     pub fn get_bit(
         &self,
         bit_offset: usize,
@@ -112,6 +115,7 @@ impl Bitmap {
     ///
     /// Использует SIMD-ускоренные инструкции (AVX2, POPCNT)
     /// когда доступны, автоматически выбирая оптимальную реализацию.
+    #[must_use]
     pub fn bitcount(
         &self,
         start: usize,
@@ -152,11 +156,13 @@ impl Bitmap {
     }
 
     /// Подсчитывает все установленные биты используя SIMD-ускорение
+    #[must_use]
     pub fn bitcount_all(&self) -> usize {
         bitcount_auto(&self.bytes)
     }
 
     /// Подсчитывает биты с конкретной стратегией
+    #[must_use]
     pub fn bitcount_with_strategy(
         &self,
         start: usize,
@@ -198,21 +204,25 @@ impl Bitmap {
     }
 
     /// Возвращает длину битового массива в битах (кратно 8).
-    pub fn bit_len(&self) -> usize {
+    #[must_use]
+    pub const fn bit_len(&self) -> usize {
         self.bytes.len() * 8
     }
 
     /// Возвращает ссылку на внутренний байтовый массив (`&[u8]`).
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// Получить информацию о доступных CPU features
+    #[must_use]
     pub fn cpu_features() -> CpuFeatures {
         CpuFeatures::detect()
     }
 
     /// Получить оптимальную стратегию для текущего CPU
+    #[must_use]
     pub fn best_strategy() -> BitcountStrategy {
         Self::cpu_features().best_strategy()
     }
@@ -307,6 +317,7 @@ mod tests {
     #[test]
     fn test_set_get_bit() {
         let mut bitmap = Bitmap::new();
+
         assert!(!bitmap.set_bit(5, true));
         assert!(bitmap.get_bit(5));
         assert!(bitmap.set_bit(5, false));
@@ -316,9 +327,11 @@ mod tests {
     #[test]
     fn test_bitcount() {
         let mut bitmap = Bitmap::new();
+
         bitmap.set_bit(0, true);
         bitmap.set_bit(3, true);
         bitmap.set_bit(15, true);
+
         assert_eq!(bitmap.bitcount(0, 16), 3);
         assert_eq!(bitmap.bitcount(4, 15), 0);
     }
@@ -349,8 +362,10 @@ mod tests {
     #[test]
     fn test_bitop_not() {
         let mut bitmap = Bitmap::with_capacity(8);
+
         bitmap.set_bit(1, true);
         bitmap.set_bit(7, true);
+
         let not = &bitmap.not();
 
         assert!(!not.get_bit(1));

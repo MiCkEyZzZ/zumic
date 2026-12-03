@@ -1,24 +1,32 @@
-//! Реализация всех поддерживаемых команд Zumic и их диспетчеризация.
+//! Command implementations and dispatch for Zumic.
 //!
-//! Этот модуль объединяет команды для различных типов данных и операций,
-//! сгруппированные по функциональным подмодулям:
+//! This module groups commands by functional area and exposes them through a
+//! uniform execution model. Commands are parsed outside this layer, converted
+//! into executable command values, and then run against a storage engine.
 //!
-//! - [`auth`] — аутентификация и управление доступом.
-//! - [`keys`] — базовые утилитарные команды (например, `ping`, `echo`,
-//!   `select`).
-//! - [`bitmap`] — битовые операции (`SETBIT`, `GETBIT`, `BITCOUNT`, `BITOP`).
-//! - [`execute`] — диспетчеризация и единый интерфейс выполнения команд.
-//! - [`float`] — операции с числами с плавающей точкой.
-//! - [`geo`] — географические структуры и команды.
-//! - [`hash`] — ассоциативные массивы (hash).
-//! - [`int`] — целочисленные операции и счётчики.
-//! - [`list`] — списки (push, pop, range и т. д.).
-//! - [`set`] — неупорядоченные множества.
-//! - [`string`] — строки и операции над ними.
-//! - [`zset`] — отсортированные множества (sorted set).
+//! Functional groups:
 //!
-//! Все команды реализуют трейт [`CommandExecute`] и могут быть вызваны через
-//! единый интерфейс.
+//! - [`auth`] — authentication and access control.
+//! - [`bitmap`] — bit operations such as `SETBIT`, `GETBIT`, and `BITCOUNT`.
+//! - [`execute`] — command dispatch and the shared [`CommandExecute`] trait.
+//! - [`float`] — floating-point commands.
+//! - [`geo`] — geospatial commands and structures.
+//! - [`hash`] — hash field operations.
+//! - [`hll`] — [`HyperLogLog`] commands.
+//! - [`int`] — integer commands and counters.
+//! - [`keys`] — generic and utility commands such as `PING`, `ECHO`, and
+//!   `SELECT`.
+//! - [`list`] — list commands.
+//! - [`pubsub`] — publish/subscribe commands.
+//! - [`server`] — server introspection and control commands.
+//! - [`set`] — set commands.
+//! - [`stream`] — stream commands.
+//! - [`string`] — string commands.
+//! - [`timeseries`] — time-series commands.
+//! - [`zset`] — sorted set commands.
+//!
+//! Every command implements [`CommandExecute`], so callers can execute any
+//! supported command through the same interface.
 
 pub mod auth;
 pub mod bitmap;

@@ -8,10 +8,12 @@ use crate::ZspEncodeError;
 pub struct ZspEncoder;
 
 impl ZspEncoder {
+    #[must_use]
     pub fn new() -> Self {
         ZspEncoder
     }
 
+    /// # Errors
     pub fn encode(frame: &ZspFrame) -> Result<Vec<u8>, ZspEncodeError> {
         Self::encode_frame(frame, 0)
     }
@@ -183,6 +185,7 @@ mod tests {
     fn test_simple_string() {
         let frame = ZspFrame::SimpleString("OK".into());
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b"+OK\r\n");
     }
 
@@ -190,39 +193,46 @@ mod tests {
     fn test_error() {
         let frame = ZspFrame::FrameError("ERR unknown command".into());
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b"-ERR unknown command\r\n");
     }
 
     #[test]
     fn test_integer() {
         let frame = ZspFrame::Integer(42);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b":42\r\n");
     }
 
     #[test]
     fn test_float() {
         let frame = ZspFrame::Float(PI);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b",3.14159\r\n");
     }
 
     #[test]
     fn test_float_infinity() {
         let frame = ZspFrame::Float(f64::INFINITY);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b",inf\r\n");
 
         let frame = ZspFrame::Float(f64::NEG_INFINITY);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b",-inf\r\n");
     }
 
     #[test]
     fn test_bool_true() {
         let frame = ZspFrame::Bool(true);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"#t\r\n");
     }
 
     #[test]
     fn test_bool_false() {
         let frame = ZspFrame::Bool(false);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"#f\r\n");
     }
 
@@ -230,24 +240,28 @@ mod tests {
     fn test_binary_string() {
         let frame = ZspFrame::BulkString(Some(b"hello".to_vec()));
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b"$5\r\nhello\r\n");
     }
 
     #[test]
     fn test_null_binary_string() {
         let frame = ZspFrame::BulkString(None);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"$-1\r\n");
     }
 
     #[test]
     fn test_null() {
         let frame = ZspFrame::Null;
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"_\r\n");
     }
 
     #[test]
     fn test_empty_array() {
         let frame = ZspFrame::Array(vec![]);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"*0\r\n");
     }
 
@@ -258,6 +272,7 @@ mod tests {
             ZspFrame::Integer(42),
         ]);
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b"*2\r\n+test\r\n:42\r\n");
     }
 
@@ -268,6 +283,7 @@ mod tests {
             ZspFrame::Bool(true),
         ]);
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b"*2\r\n*2\r\n:1\r\n:2\r\n#t\r\n");
     }
 
@@ -275,16 +291,19 @@ mod tests {
     fn test_empty_map() {
         let frame = ZspFrame::Map(HashMap::new());
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b"%0\r\n");
     }
 
     #[test]
     fn test_map_with_binary_string_keys() {
         let mut items = HashMap::new();
-        items.insert("key1".into(), ZspFrame::SimpleString("value1".into()));
-        let frame = ZspFrame::Map(items);
 
+        items.insert("key1".into(), ZspFrame::SimpleString("value1".into()));
+
+        let frame = ZspFrame::Map(items);
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         // Ключи теперь BinaryString
         assert_eq!(encoded, b"%1\r\n$4\r\nkey1\r\n+value1\r\n");
     }
@@ -292,17 +311,20 @@ mod tests {
     #[test]
     fn test_empty_set() {
         let frame = ZspFrame::Set(HashSet::new());
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"~0\r\n");
     }
 
     #[test]
     fn test_set() {
         let mut members = HashSet::new();
+
         members.insert(ZspFrame::SimpleString("member1".into()));
         members.insert(ZspFrame::SimpleString("member2".into()));
-        let frame = ZspFrame::Set(members);
 
+        let frame = ZspFrame::Set(members);
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         // Порядок может быть любой из-за HashSet
         assert!(encoded.starts_with(b"~2\r\n"));
     }
@@ -314,14 +336,15 @@ mod tests {
             ZspFrame::SimpleString("channel".into()),
             ZspFrame::BulkString(Some(b"payload".to_vec())),
         ]);
-
         let encoded = ZspEncoder::encode(&frame).unwrap();
+
         assert_eq!(encoded, b">3\r\n+message\r\n+channel\r\n$7\r\npayload\r\n");
     }
 
     #[test]
     fn test_zset_empty() {
         let frame = ZspFrame::ZSet(vec![]);
+
         assert_eq!(ZspEncoder::encode(&frame).unwrap(), b"^0\r\n");
     }
 
@@ -342,6 +365,7 @@ mod tests {
     fn test_invalid_simple_string() {
         let frame = ZspFrame::SimpleString("bad\r\nstring".into());
         let result = ZspEncoder::encode(&frame);
+
         assert!(result.is_err());
     }
 
@@ -349,6 +373,7 @@ mod tests {
     fn test_invalid_error_string() {
         let frame = ZspFrame::FrameError("bad\nerror".into());
         let result = ZspEncoder::encode(&frame);
+
         assert!(result.is_err());
     }
 }

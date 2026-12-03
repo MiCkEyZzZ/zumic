@@ -7,11 +7,14 @@
 pub struct ListPack {
     /// Внутренний буфер с элементами и терминатором
     data: Vec<u8>,
+
     /// Индекс начала первого элемента (или позиции для вставки в начало)
     head: usize,
+
     /// Индекс конца последнего элемента + терминатор (или позиции для вставки в
     /// конец)
     tail: usize,
+
     /// Количество элементов в списке
     num_entries: usize,
 }
@@ -22,20 +25,14 @@ impl ListPack {
     /// Внутренний буфер инийиализируется с заранее выделенно ёмкостью, а
     /// байт-завершитель (`0xFF`) размещается по центру буфера для обеспечения
     /// эффективных вставок как в начало, так и в конец списка.
-    ///
-    /// # Инициализация
-    /// - Буфер создаётся с начальной ёмкостью по умолчанию;
-    /// - `head` и `tail` устанавливаются таким образом, что список изначально
-    ///   пуст и корректно терминрован.
-    ///
-    /// # Гарантии
-    /// - После создания `len() == 0`;
-    /// - Внутренние инварианты структуры соблюдены.
+    #[must_use]
     pub fn new() -> Self {
         let cap = 1024;
         let mut data = vec![0; cap];
         let head = cap / 2;
+
         data[head] = 0xFF;
+
         Self {
             data,
             head,
@@ -45,10 +42,6 @@ impl ListPack {
     }
 
     /// Вставляет значение в начало списка.
-    ///
-    /// Значение добавляется перед всеми существующими элементами.
-    /// Длина элемента предварительно кодируется в формате varint и сохраняется
-    /// вместе с данными во внутреннем буфере.
     pub fn push_front(
         &mut self,
         value: &[u8],
@@ -73,11 +66,6 @@ impl ListPack {
     }
 
     /// Вставляет значение в конец списка.
-    ///
-    /// Значение добавляется после всех существующих элементов.
-    /// Перед записью данные кодируются во внутреннем бинарном формате: длина
-    /// элемента сохраняется в формате varint, за которой следуют сами данные и
-    /// терминатор списка.
     pub fn push_back(
         &mut self,
         value: &[u8],
@@ -108,10 +96,6 @@ impl ListPack {
     }
 
     /// Удаляет и возвращает элемент из начала списка.
-    ///
-    /// # Возвращает
-    /// - `Some(Vec<u8>)` - данные удалённого элемента
-    /// - `None` - если список пуст
     pub fn pop_front(&mut self) -> Option<Vec<u8>> {
         if self.num_entries == 0 {
             return None;
@@ -145,10 +129,6 @@ impl ListPack {
     }
 
     /// Удаляет и возвращает элемент из конца списка.
-    ///
-    /// # Возвращает
-    /// - `Some(Vec<u8>)` - данные удалённого элемента
-    /// - `None` - если список пуст
     pub fn pop_back(&mut self) -> Option<Vec<u8>> {
         if self.num_entries == 0 {
             return None;
@@ -203,16 +183,6 @@ impl ListPack {
     }
 
     /// Очищает список, удаляя все элементы.
-    ///
-    /// После вызова этого метода список становится пустым.
-    ///
-    /// Обратите внимание, что этот метод **не освобождает и не уменьшает**
-    /// выделенный буфер — внутренняя ёмкость `ListPack` остаётся прежней,
-    /// что позволяет повторно использовать память без дополнительных
-    /// аллокаций.
-    ///
-    /// Внутренние указатели начала и конца сбрасываются в исходное состояние,
-    /// а в буфер записывается терминатор `0xFF`.
     #[inline]
     pub fn clear(&mut self) {
         let cap = self.data.len();
@@ -223,12 +193,6 @@ impl ListPack {
     }
 
     /// Укорачивает список, оставляя первые `len` элементов и удаляя остальные.
-    ///
-    /// Если `len` больше либо равно текущему кол-ву элементов, метод не
-    /// оказывает никакого эффекта.
-    ///
-    /// Порядок оставшихся элементов сохраняется.
-    /// Ёмкость внутреннего буфера при этом **не изменяется**.
     pub fn truncate(
         &mut self,
         len: usize,
@@ -267,45 +231,42 @@ impl ListPack {
     }
 
     /// Возвращает количество элементов в списке.
-    ///
-    /// Это значение также может рассматриваться как *длина* списка.
+    #[must_use]
     #[inline]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.num_entries
     }
 
     /// Возвращает `true`, если список не содержит элементов.
+    #[must_use]
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.num_entries == 0
     }
 
     /// Возвращает ёмкость внетреннуго буфера в байтах.
-    ///
-    /// Это значение соответствует `data.len()` и показывает, сколько байт
-    /// памяти выделено под `ListPack`, а не максимальное кол-во элементов.
+    #[must_use]
     #[inline]
-    pub fn capacity(&self) -> usize {
+    pub const fn capacity(&self) -> usize {
         self.data.len()
     }
 
     /// Кол-во байт, занятых элементами и терминатором.
+    #[must_use]
     #[inline]
-    pub fn used_bytes(&self) -> usize {
+    pub const fn used_bytes(&self) -> usize {
         self.tail - self.head
     }
 
     /// Кол-во неиспользуемых байт в буфере.
+    #[must_use]
     #[inline]
-    pub fn free_bytes(&self) -> usize {
+    pub const fn free_bytes(&self) -> usize {
         self.len() - self.used_bytes()
     }
 
     /// Возвращает ссылку на элемент по указанному индексу, если он существует.
-    ///
-    /// # Возвращает
-    /// - `Some(&[u8])` - срез данных элемента по указанному индексу
-    /// - `None` - если индекс выходит за границу списка
+    #[must_use]
     pub fn get(
         &self,
         index: usize,
@@ -334,10 +295,6 @@ impl ListPack {
     }
 
     /// Возвращает итератор по всем элементам списка в порядке хранения.
-    ///
-    /// # Возвращает
-    /// - итератор с элементами типа `&[u8]`, где каждый элемент является
-    ///   представлением соответствующего значения списка
     pub fn iter(&self) -> impl Iterator<Item = &[u8]> {
         let data = &self.data;
         let mut pos = self.head;
@@ -357,6 +314,7 @@ impl ListPack {
     }
 
     /// Возвращает reverse iterator по всем элементам списка.
+    #[must_use]
     pub fn iter_rev(&self) -> impl DoubleEndedIterator<Item = &[u8]> {
         let positions = self.collect_element_positions();
         let data_ptr = self.data.as_ptr();
@@ -367,10 +325,6 @@ impl ListPack {
     }
 
     /// Удаляет элемент по указанному индексу.
-    ///
-    /// # Возвращает:
-    /// - `true` - если элемент был успешно удалён
-    /// - `false` - если индекс выходит за границы списка
     pub fn remove(
         &mut self,
         index: usize,
@@ -423,13 +377,7 @@ impl ListPack {
     }
 
     /// Кодирует значение `usize` в формате переменной длины (varint).
-    ///
-    /// Возвращает вектор байт, содержащий varint-представление значения.
-    ///
-    /// # Гарантии
-    /// - Для значений `0..=127` результат содержит ровно один байт;
-    /// - Размер результата не превышает `ceil(size_of::<usize>() * 8 / 7)`
-    ///   байт.
+    #[must_use]
     pub fn encode_varint(mut value: usize) -> Vec<u8> {
         let mut buf = Vec::new();
         loop {
@@ -438,19 +386,17 @@ impl ListPack {
             if value == 0 {
                 buf.push(byte); // последний байт без бита продолжения
                 break;
-            } else {
-                buf.push(byte | 0x80); // устанавливаем бит продолжения
             }
+
+            buf.push(byte | 0x80); // устанавливаем бит продолжения
         }
+
         buf
     }
 
     /// Декодирует целое число в формате переменной длины (varint) из начала
     /// переданного среза байт.
-    ///
-    /// # Возвращает:
-    /// - `value` - декодированное целое число
-    /// - `consumed` - кол-во байт, прочитанных из среза
+    #[must_use]
     pub fn decode_varint(data: &[u8]) -> Option<(usize, usize)> {
         let mut result = 0usize;
         let mut shift = 0;
@@ -468,11 +414,6 @@ impl ListPack {
     }
 
     /// Находит позицию элемента по индексу.
-    ///
-    /// # Возвращает:
-    /// - `start` - позиция начала length varint в буфере
-    /// - `len` - длина данных элемента
-    /// - `consumed` - кол-во байт занятое length varint
     fn find_element_pos(
         &self,
         index: usize,
@@ -609,18 +550,21 @@ mod tests {
     #[test]
     fn test_pop_front_empty() {
         let mut lp = ListPack::new();
+
         assert_eq!(lp.pop_front(), None);
     }
 
     #[test]
     fn test_pop_back_empty() {
         let mut lp = ListPack::new();
+
         assert_eq!(lp.pop_back(), None);
     }
 
     #[test]
     fn test_pop_front_single_element() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"hello");
 
         assert_eq!(lp.len(), 1);
@@ -632,6 +576,7 @@ mod tests {
     #[test]
     fn test_pop_back_single_element() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"world");
 
         assert_eq!(lp.len(), 1);
@@ -643,6 +588,7 @@ mod tests {
     #[test]
     fn test_pop_front_multiple_elements() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"first");
         lp.push_back(b"second");
         lp.push_back(b"third");
@@ -660,6 +606,7 @@ mod tests {
     #[test]
     fn test_pop_back_multiple_elements() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"first");
         lp.push_back(b"second");
         lp.push_back(b"third");
@@ -691,10 +638,10 @@ mod tests {
     #[test]
     fn test_pop_front_maintains_remaining_elements() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.push_back(b"c");
-
         lp.pop_front();
 
         assert_eq!(lp.get(0), Some(b"b".as_ref()));
@@ -704,10 +651,10 @@ mod tests {
     #[test]
     fn test_pop_back_maintains_remaining_elements() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.push_back(b"c");
-
         lp.pop_back();
 
         assert_eq!(lp.get(0), Some(b"a".as_ref()));
@@ -730,20 +677,16 @@ mod tests {
             lp.pop_front();
         }
 
-        // head должен был сдвинуться и возможно произошло рецентрирование
-        // Проверяем что данные всё ещё доступны
         assert_eq!(lp.len(), 40);
         assert_eq!(lp.get(0), Some(&[60][..]));
-
-        // После рецентрирования head не должен быть слишком близко к концу
         assert!(lp.head < lp.data.len() * 3 / 4);
     }
 
     #[test]
     fn test_pop_operations_with_large_elements() {
         let mut lp = ListPack::new();
-
         let large_data = vec![42u8; 1000];
+
         lp.push_back(&large_data);
         lp.push_back(b"small");
         lp.push_back(&large_data);
@@ -795,6 +738,7 @@ mod tests {
         lp.pop_back();
 
         let collected: Vec<Vec<u8>> = lp.iter().map(|x| x.to_vec()).collect();
+
         assert_eq!(collected.len(), 7);
         assert_eq!(collected[0], vec![2]);
         assert_eq!(collected[6], vec![8]);
@@ -843,15 +787,18 @@ mod tests {
     fn test_iter_rev_empty() {
         let lp = ListPack::new();
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 0);
     }
 
     #[test]
     fn test_iter_rev_single_element() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"only");
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 1);
         assert_eq!(collected[0], b"only");
     }
@@ -859,11 +806,13 @@ mod tests {
     #[test]
     fn test_iter_rev_multiple_elements() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"first");
         lp.push_back(b"second");
         lp.push_back(b"third");
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 3);
         assert_eq!(collected[0], b"third");
         assert_eq!(collected[1], b"second");
@@ -873,6 +822,7 @@ mod tests {
     #[test]
     fn test_iter_rev_count_matches_forwatd() {
         let mut lp = ListPack::new();
+
         for i in 0..10 {
             lp.push_back(&[i]);
         }
@@ -887,6 +837,7 @@ mod tests {
     #[test]
     fn test_iter_rev_reverse_of_forward() {
         let mut lp = ListPack::new();
+
         for i in 0u8..5 {
             lp.push_back(&[i]);
         }
@@ -895,8 +846,10 @@ mod tests {
         let reverse: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
 
         assert_eq!(forward.len(), reverse.len());
+
         for (i, fwd_item) in forward.iter().enumerate() {
             let rev_item = &reverse[reverse.len() - 1 - i];
+
             assert_eq!(fwd_item, rev_item);
         }
     }
@@ -904,6 +857,7 @@ mod tests {
     #[test]
     fn test_iter_rev_after_removals() {
         let mut lp = ListPack::new();
+
         for i in 0..10 {
             lp.push_back(&[i]);
         }
@@ -912,6 +866,7 @@ mod tests {
         lp.pop_back();
 
         let collected: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
+
         assert_eq!(collected.len(), 8);
         assert_eq!(collected[0], vec![8]);
         assert_eq!(collected[7], vec![1]);
@@ -929,6 +884,7 @@ mod tests {
         lp.push_back(&large3);
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 3);
         assert_eq!(collected[0], &large3[..]);
         assert_eq!(collected[1], &large2[..]);
@@ -938,6 +894,7 @@ mod tests {
     #[test]
     fn test_iter_rev_double_ended() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.push_back(b"c");
@@ -955,15 +912,16 @@ mod tests {
     #[test]
     fn test_iter_rev_after_clear_and_refill() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"old1");
         lp.push_back(b"old2");
         lp.clear();
-
         lp.push_back(b"new1");
         lp.push_back(b"new2");
         lp.push_back(b"new3");
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 3);
         assert_eq!(collected[0], b"new3");
         assert_eq!(collected[2], b"new1");
@@ -972,6 +930,7 @@ mod tests {
     #[test]
     fn test_iter_rev_after_truncate() {
         let mut lp = ListPack::new();
+
         for i in 0..10 {
             lp.push_back(&[i]);
         }
@@ -979,6 +938,7 @@ mod tests {
         lp.truncate(5);
 
         let collected: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
+
         assert_eq!(collected.len(), 5);
         assert_eq!(collected[0], vec![4]);
         assert_eq!(collected[4], vec![0]);
@@ -987,11 +947,13 @@ mod tests {
     #[test]
     fn test_iter_rev_after_resize_grow() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.resize(5, b"x");
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 5);
         assert_eq!(collected[0], b"x");
         assert_eq!(collected[1], b"x");
@@ -1003,13 +965,13 @@ mod tests {
     #[test]
     fn test_multiple_iter_rev() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"1");
         lp.push_back(b"2");
         lp.push_back(b"3");
 
         let iter1 = lp.iter_rev();
         let iter2 = lp.iter_rev();
-
         let collected1: Vec<&[u8]> = iter1.collect();
         let collected2: Vec<&[u8]> = iter2.collect();
 
@@ -1019,6 +981,7 @@ mod tests {
     #[test]
     fn test_forward_and_reverse_iteration_combined() {
         let mut lp = ListPack::new();
+
         for i in 0..5 {
             lp.push_back(&[i]);
         }
@@ -1043,11 +1006,13 @@ mod tests {
         }
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), n);
 
         for (i, elem) in collected.iter().enumerate() {
             let expected = n - 1 - i;
             let value = usize::from_le_bytes((*elem).try_into().unwrap());
+
             assert_eq!(value, expected);
         }
     }
@@ -1055,12 +1020,14 @@ mod tests {
     #[test]
     fn test_iter_rev_variable_length_elements() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"bb");
         lp.push_back(b"ccc");
         lp.push_back(b"dddd");
 
         let collected: Vec<&[u8]> = lp.iter_rev().collect();
+
         assert_eq!(collected.len(), 4);
         assert_eq!(collected[0], b"dddd");
         assert_eq!(collected[1], b"ccc");
@@ -1072,7 +1039,9 @@ mod tests {
     fn test_clear_empty_list() {
         let mut lp = ListPack::new();
         let cap = lp.data.len();
+
         lp.clear();
+
         assert_eq!(lp.len(), 0);
         assert_eq!(lp.pop_front(), None);
         assert_eq!(lp.pop_back(), None);
@@ -1084,10 +1053,14 @@ mod tests {
     #[test]
     fn test_clear_non_empty_list() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
+
         assert_eq!(lp.len(), 2);
+
         lp.clear();
+
         assert_eq!(lp.len(), 0);
         assert_eq!(lp.get(0), None);
         assert_eq!(lp.pop_front(), None);
@@ -1098,9 +1071,11 @@ mod tests {
     #[test]
     fn test_clear_then_reuse() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"x");
         lp.clear();
         lp.push_back(b"y");
+
         assert_eq!(lp.len(), 1);
         assert_eq!(lp.pop_front(), Some(b"y".to_vec()));
     }
@@ -1109,10 +1084,13 @@ mod tests {
     fn test_clear_reuses_buffer() {
         let mut lp = ListPack::new();
         let original_cap = lp.data.len();
+
         for i in 0..10 {
             lp.push_back(&[i]);
         }
+
         lp.clear();
+
         assert_eq!(lp.data.len(), original_cap);
         assert_eq!(lp.head, original_cap / 2);
         assert_eq!(lp.tail, lp.head + 1);
@@ -1122,11 +1100,15 @@ mod tests {
     #[test]
     fn test_truncate_no_op_when_len_greater() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.push_back(b"c");
+
         let before = lp.len();
+
         lp.truncate(10);
+
         assert_eq!(lp.len(), before);
         assert_eq!(lp.get(0), Some(b"a".as_ref()));
         assert_eq!(lp.get(2), Some(b"c".as_ref()));
@@ -1135,10 +1117,14 @@ mod tests {
     #[test]
     fn test_truncate_no_op_when_len_equal() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"1");
         lp.push_back(b"2");
+
         let before = lp.len();
+
         lp.truncate(before);
+
         assert_eq!(lp.len(), before);
         assert_eq!(lp.get(0), Some(b"1".as_ref()));
         assert_eq!(lp.get(1), Some(b"2".as_ref()));
@@ -1147,11 +1133,15 @@ mod tests {
     #[test]
     fn test_truncate_to_smaller_length() {
         let mut lp = ListPack::new();
+
         for ch in b'0'..=b'4' {
             lp.push_back(&[ch]);
         }
+
         assert_eq!(lp.len(), 5);
+
         lp.truncate(2);
+
         assert_eq!(lp.len(), 2);
         assert_eq!(lp.get(0), Some(&b"0"[..]));
         assert_eq!(lp.get(1), Some(&b"1"[..]));
@@ -1161,14 +1151,18 @@ mod tests {
     #[test]
     fn test_truncate_to_zero() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.truncate(0);
+
         assert_eq!(lp.len(), 0);
         assert_eq!(lp.pop_front(), None);
         assert_eq!(lp.pop_back(), None);
+
         // head/tail восстановлены
         let cap = lp.data.len();
+
         assert_eq!(lp.head, cap / 2);
         assert_eq!(lp.tail, lp.head + 1);
     }
@@ -1176,9 +1170,11 @@ mod tests {
     #[test]
     fn test_resize_grow() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"one");
         lp.push_back(b"two");
         lp.resize(5, b"x");
+
         assert_eq!(lp.len(), 5);
         assert_eq!(lp.get(0), Some(b"one".as_ref()));
         assert_eq!(lp.get(1), Some(b"two".as_ref()));
@@ -1189,10 +1185,12 @@ mod tests {
     #[test]
     fn test_resize_shrink() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"a");
         lp.push_back(b"b");
         lp.push_back(b"c");
         lp.resize(1, b"x");
+
         assert_eq!(lp.len(), 1);
         assert_eq!(lp.get(0), Some(b"a".as_ref()));
         assert_eq!(lp.get(1), None);
@@ -1201,9 +1199,13 @@ mod tests {
     #[test]
     fn test_resize_no_change() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"alpha");
+
         let before = lp.len();
+
         lp.resize(before, b"fill");
+
         assert_eq!(lp.len(), before);
         assert_eq!(lp.get(0), Some(b"alpha".as_ref()));
     }
@@ -1211,8 +1213,10 @@ mod tests {
     #[test]
     fn test_resize_to_zero() {
         let mut lp = ListPack::new();
+
         lp.push_back(b"z");
         lp.resize(0, b"fill");
+
         assert_eq!(lp.len(), 0);
         assert_eq!(lp.pop_front(), None);
     }
@@ -1220,7 +1224,9 @@ mod tests {
     #[test]
     fn test_resize_from_empty() {
         let mut lp = ListPack::new();
+
         lp.resize(3, b"F");
+
         assert_eq!(lp.len(), 3);
         assert_eq!(lp.get(0), Some(b"F".as_ref()));
         assert_eq!(lp.get(2), Some(b"F".as_ref()));
@@ -1230,7 +1236,9 @@ mod tests {
     fn test_resize_with_large_fill() {
         let mut lp = ListPack::new();
         let big_fill = vec![7u8; 300];
+
         lp.resize(2, &big_fill);
+
         assert_eq!(lp.len(), 2);
         assert_eq!(lp.get(0), Some(&big_fill[..]));
         assert_eq!(lp.get(1), Some(&big_fill[..]));
