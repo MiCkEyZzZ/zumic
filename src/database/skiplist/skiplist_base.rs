@@ -382,9 +382,7 @@ where
 
             let head = self.head.as_mut();
 
-            for slot in &mut head.forward {
-                *slot = None;
-            }
+            head.forward.fill(None);
 
             head.backward = None;
 
