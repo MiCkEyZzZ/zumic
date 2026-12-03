@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **database/sds**
+  - Added allocation-free numeric conversions for `Sds`:
+    - `Sds::from_i64` and `Sds::from_u64` format integers directly into
+      stack/inline storage without `format!`.
+    - `Sds::from_f64` formats into a 512-byte stack buffer, safe for
+      `f64::MAX`, `f64::MIN`, subnormals, and special values without panics.
+    - `Sds::to_i64` and `Sds::to_u64` parse bytes directly with overflow
+      detection and no intermediate `String`.
+    - `Sds::to_f64` parses after UTF-8 validation.
+    - `Sds::is_integer` performs a fast sign and digit check.
+  - `INCR`, `DECR`, `INCRBY`, and `DECRBY` now use `Sds::to_i64` instead of
+    allocating temporary strings.
+  - Added integration tests in `tests/sds_numeric_tests.rs` covering numeric
+    boundaries, overflow, malformed input, and extreme `f64` values.
+  - Added Criterion benchmarks in
+    `benches/benches/sds_benchmark/sds_numeric_bench.rs`.
+  - Added module-level documentation for the SDS modules.
+
 - **database/dict**
   - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):
     - `or_insert_hit` — measures access performance for existing keys.
