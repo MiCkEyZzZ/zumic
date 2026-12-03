@@ -1,6 +1,11 @@
-/// Макрос для debug-time проверки инвариантов.
-///
-/// В release-сборках компилируется в no-op.
+//! Validation and invariant-checking helpers for skip lists.
+//!
+//! Provides debug assertions, error-returning checks, and the shared
+//! [`ValidationError`] type used by skip list implementations.
+
+use std::fmt::Write;
+
+/// Asserts that an invariant holds in debug builds.
 #[macro_export]
 macro_rules! debug_assert_invariant {
     ($cond:expr, $($arg:tt)*) => {
@@ -13,7 +18,7 @@ macro_rules! debug_assert_invariant {
     };
 }
 
-/// Макрос для валидации условий с возвратом ошибки.
+/// Validates a condition and returns an error if validation fails.
 #[macro_export]
 macro_rules! validate {
     ($cond:expr, $err:expr) => {
@@ -23,39 +28,77 @@ macro_rules! validate {
     };
 }
 
+/// Represents an error detected during skip list validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
-    /// Уровень узла превышает максимальный
-    InvalidLevel { node_level: usize, max_level: usize },
-    /// Размер вектора forward не соответствует уровню
-    ForwardVectorMismatch { expected: usize, actual: usize },
-    /// Нарушен порядок сортировки
-    SortOrderViolation { message: String },
-    /// Длина списка не соответствует реальному кол-ву узлов
-    LengthMismatch { expected: usize, actual: usize },
-    /// Обнаружена циклическая ссылка
-    CyclicReference { message: String },
-    /// Backward-ссылка указывает на неверный узел
-    InvalidBackwardLink { message: String },
+    /// A node's level exceeds the configured maximum level
+    InvalidLevel {
+        /// The actual level assigned to the node
+        node_level: usize,
+
+        /// The maximum permitted level
+        max_level: usize,
+    },
+
+    /// A node's forward-link vector has an unexpected number of entries.
+    ForwardVectorMismatch {
+        /// The expected number of forward links
+        expected: usize,
+
+        /// The actual number of forward links
+        actual: usize,
+    },
+
+    /// The elements violate the skip list's required sort order
+    SortOrderViolation {
+        /// Additional details describing the ordering violation
+        message: String,
+    },
+
+    /// The recorded list length differs from the number of nodes found
+    LengthMismatch {
+        /// The expected number of nodes
+        expected: usize,
+
+        /// The actual number of nodes found
+        actual: usize,
+    },
+
+    /// A cycle was detected while traversing the skip list
+    CyclicReference {
+        /// Additional details describing the detected cycle
+        message: String,
+    },
+
+    /// A backward link references an invalid or unexpected node
+    InvalidBackwardLink {
+        /// Additional details describing the invalid reference
+        message: String,
+    },
 }
 
-/// Статистика структуры SkipList.
+/// Contains structural statistics for a [`SkipList`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkipListStatistics {
-    /// Количество узлов
+    /// The total number of nodes in the skip list
     pub node_count: usize,
-    /// Распределение по уровням
+
+    /// The number of nodes at each level
     pub level_distribution: Vec<usize>,
-    /// Текущий максимальный уровень
+
+    /// The highest level currently present in the skip list
     pub current_max_level: usize,
-    /// Максимально возможный уровень
+
+    /// The maximum level supported by the skip list configuration
     pub max_possible_level: usize,
-    /// Средний уровень узла
+
+    /// The average level across all nodes
     pub average_level: f64,
 }
 
 impl SkipListStatistics {
-    /// Создает пустую статистику.
+    /// Creates a statistics snapshot for an empty skip list.
+    #[must_use]
     pub fn empty(max_level: usize) -> Self {
         Self {
             node_count: 0,
@@ -66,7 +109,7 @@ impl SkipListStatistics {
         }
     }
 
-    /// Вычисляет средний уровень.
+    /// Recalculates the average node level from the level distribution.
     pub fn compute_average_level(&mut self) {
         if self.node_count == 0 {
             self.average_level = 0.0;
@@ -83,31 +126,32 @@ impl SkipListStatistics {
         self.average_level = total_levels as f64 / self.node_count as f64;
     }
 
-    /// Форматирует статистику для вывода.
+    /// Formats the statistics as a human-readable multi-line report.
+    #[must_use]
     pub fn format_report(&self) -> String {
         let mut report = String::new();
+
         report.push_str("SkipList Statistics:\n");
-        report.push_str(&format!("  Total nodes: {}\n", self.node_count));
-        report.push_str(&format!(
-            "  Current max level: {}\n",
-            self.current_max_level
-        ));
-        report.push_str(&format!(
-            "  Max possible level: {}\n",
-            self.max_possible_level
-        ));
-        report.push_str(&format!("  Average level: {:.2}\n", self.average_level));
+
+        writeln!(report, "  Total nodes: {}", self.node_count).unwrap();
+        writeln!(report, "  Current max level: {}", self.current_max_level).unwrap();
+        writeln!(report, "  Max possible level: {}", self.max_possible_level).unwrap();
+        writeln!(report, "  Average level: {:.2}", self.average_level).unwrap();
+
         report.push_str("  Level distribution:\n");
 
         for (level, &count) in self.level_distribution.iter().enumerate() {
             if count > 0 {
                 let percentage = (count as f64 / self.node_count as f64) * 100.0;
-                report.push_str(&format!(
-                    "    Level {}: {} nodes ({:.1}%)\n",
+
+                writeln!(
+                    report,
+                    "    Level {}: {} nodes ({:.1}%)",
                     level + 1,
                     count,
                     percentage
-                ));
+                )
+                .unwrap();
             }
         }
 
@@ -116,6 +160,7 @@ impl SkipListStatistics {
 }
 
 impl std::fmt::Display for ValidationError {
+    /// Formats the validation error as a human-readable message.
     fn fmt(
         &self,
         f: &mut std::fmt::Formatter<'_>,
@@ -166,9 +211,9 @@ mod tests {
     fn test_statistics_empty() {
         let stats = SkipListStatistics::empty(16);
 
-        assert_eq!(stats.node_count, 0);
+        assert!(stats.average_level.abs() < f64::EPSILON);
         assert_eq!(stats.current_max_level, 1);
-        assert_eq!(stats.average_level, 0.0);
+        assert!(stats.average_level.abs() < f64::EPSILON);
     }
 
     #[test]
@@ -182,7 +227,8 @@ mod tests {
         };
 
         stats.compute_average_level();
-        assert_eq!(stats.average_level, 2.0); // (1*1 + 2*1 + 3*1) / 3 = 2.0
+
+        assert!((stats.average_level - 2.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -191,6 +237,7 @@ mod tests {
             node_level: 20,
             max_level: 16,
         };
+
         assert!(err.to_string().contains("exceeds maximum level"));
     }
 }

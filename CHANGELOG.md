@@ -388,9 +388,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Replaced legacy `Makefile` with `justfile`, preserving existing development workflows and recipes.
+
 - Rewrote `AGENTS.md` in English and aligned it with Zumic workflow conventions.
+
 - Updated `.zed/settings.json` with project-oriented Rust/TOML/Markdown and rust-analyzer settings.
+
 - Translated configuration and metadata comments to English and cleaned up formatting in `taplo.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `clippy.toml`, `deny.toml`, `.gitignore`, `.env.example`, and `.gitattributes`.
+
 - Updated GitHub Actions workflow branch triggers from `master` to `main` where they referred to repository branches.
 
 - **HLL module (`hll_base`)**
