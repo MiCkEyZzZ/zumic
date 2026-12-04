@@ -306,7 +306,7 @@ mod tests {
         let mut d: Dict<u32, Vec<u32>> = Dict::new();
         let v = d.entry(5).or_default();
 
-        assert!(v.is_empty());
+        assert_eq!(v.len(), 0);
     }
 
     #[test]
@@ -461,7 +461,7 @@ mod tests {
             panic!("expected Vacant");
         }
 
-        assert!(d.is_empty());
+        assert_eq!(d.len(), 0);
     }
 
     #[test]

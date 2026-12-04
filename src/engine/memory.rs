@@ -739,7 +739,6 @@ mod tests {
     fn test_len_and_is_empty() {
         let storage = InMemoryStore::new();
 
-        assert!(storage.sessions.is_empty());
         assert_eq!(storage.sessions.len(), 0);
 
         storage.sessions.insert(
@@ -747,7 +746,7 @@ mod tests {
             SessionData::new("anton", None, Duration::from_hours(1)),
         );
 
-        assert!(!storage.sessions.is_empty());
+        assert_ne!(storage.sessions.len(), 0);
         assert_eq!(storage.sessions.len(), 1);
     }
 

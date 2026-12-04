@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(cfg.level, "debug");
         assert_eq!(cfg.log_dir, PathBuf::from("/tmp/zumic_logs_test"));
         assert_eq!(cfg.format, LogFormat::Json);
-        assert!(!cfg.module_levels.is_empty());
+        assert_ne!(cfg.module_levels.len(), 0);
 
         // Restore env
         if let Some(v) = prev_level {

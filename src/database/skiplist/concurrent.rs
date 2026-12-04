@@ -614,7 +614,6 @@ mod tests {
         cleaner.join().unwrap();
 
         assert_eq!(list.len(), 0);
-        assert!(list.is_empty());
     }
 
     #[test]

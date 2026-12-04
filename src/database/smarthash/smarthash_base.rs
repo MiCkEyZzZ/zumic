@@ -315,7 +315,7 @@ mod tests {
 
         assert!(sh.remove(&k));
         assert!(!sh.contains(&k));
-        assert!(sh.is_empty());
+        assert_eq!(sh.len(), 0);
     }
 
     #[test]

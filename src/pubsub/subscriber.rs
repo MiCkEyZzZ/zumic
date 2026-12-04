@@ -1111,7 +1111,7 @@ mod tests {
         // recv_all should get at least one (maybe two depending timing)
         let all = ms.recv_all().await.unwrap();
 
-        assert!(!all.is_empty());
+        assert_ne!(all, [] as [(usize, super::super::Message); 0]);
 
         // channels vector should reflect subscribers
         let channels = ms.channels();

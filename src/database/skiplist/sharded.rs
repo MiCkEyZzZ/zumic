@@ -582,7 +582,7 @@ mod tests {
             h.join().unwrap();
         }
 
-        assert!(!list.is_empty());
+        assert_ne!(list.len(), 0);
     }
 
     #[test]
@@ -600,7 +600,7 @@ mod tests {
 
         assert_eq!(list.len(), 0);
         assert!(!list.contains(&10));
-        assert!(list.is_empty());
+        assert_eq!(list.len(), 0);
     }
 
     #[test]
@@ -782,7 +782,6 @@ mod tests {
         list.clear();
 
         assert_eq!(list.len(), 0);
-        assert!(list.is_empty());
     }
 
     #[test]

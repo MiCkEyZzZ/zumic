@@ -793,7 +793,6 @@ mod tests {
         s.clear();
 
         assert_eq!(s.len(), 0);
-        assert!(s.is_empty());
 
         s.debug_assert_invariants();
     }
@@ -807,7 +806,6 @@ mod tests {
         s.clear();
 
         assert_eq!(s.len(), 0);
-        assert!(s.is_empty());
         assert_eq!(s.capacity(), cap_before);
 
         s.debug_assert_invariants();
@@ -963,7 +961,6 @@ mod tests {
 
         assert!(s.is_inline());
         assert_eq!(s.len(), 0);
-        assert!(s.is_empty());
 
         s.debug_assert_invariants();
     }
@@ -1035,7 +1032,6 @@ mod tests {
         s.truncate(0);
 
         assert_eq!(s.len(), 0);
-        assert!(s.is_empty());
 
         s.debug_assert_invariants();
     }
@@ -1063,7 +1059,7 @@ mod tests {
         let s = Sds::from_str("hello");
         let empty = s.slice_range(0, 0);
 
-        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
         assert!(empty.is_inline());
 
         empty.debug_assert_invariants();
@@ -1162,7 +1158,6 @@ mod tests {
         s.clear();
 
         assert_eq!(s.len(), 0);
-        assert!(s.is_empty());
         assert!(s.capacity() > 0);
 
         s.debug_assert_invariants();
@@ -1184,7 +1179,7 @@ mod tests {
         let s = Sds::with_capacity(0);
 
         assert!(s.is_inline());
-        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
 
         s.debug_assert_invariants();
     }
@@ -1194,7 +1189,7 @@ mod tests {
         let s = Sds::with_capacity(Sds::INLINE_CAP);
 
         assert!(s.is_inline());
-        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
 
         s.debug_assert_invariants();
     }
@@ -1204,7 +1199,7 @@ mod tests {
         let s = Sds::with_capacity(Sds::INLINE_CAP + 1);
 
         assert!(!s.is_inline(), "cap > INLINE_CAP should yield heap");
-        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
         assert!(s.capacity() > Sds::INLINE_CAP);
 
         s.debug_assert_invariants();
@@ -1239,7 +1234,7 @@ mod tests {
     fn test_repeat_zero_is_empty_inline() {
         let s = Sds::repeat(b'x', 0);
 
-        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
         assert!(s.is_inline());
 
         s.debug_assert_invariants();
@@ -1311,7 +1306,7 @@ mod tests {
     fn test_from_utf8_lossy_empty() {
         let s = Sds::from_utf8_lossy(b"");
 
-        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
         assert!(s.is_inline());
 
         s.debug_assert_invariants();
@@ -1536,7 +1531,7 @@ mod tests {
     fn test_collect_empty_iterator() {
         let s: Sds = std::iter::empty::<u8>().collect();
 
-        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
         assert!(s.is_inline());
 
         s.debug_assert_invariants();

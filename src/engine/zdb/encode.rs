@@ -551,7 +551,7 @@ mod tests {
         let compressed = compress_block(&data).expect("compress failed");
 
         // compressed buffer must be smaller or at least non-zero
-        assert!(!compressed.is_empty());
+        assert_ne!(compressed, [] as [u8; 0]);
 
         let decompressed = decompress_block(&compressed).expect("decompress failed");
 
@@ -624,7 +624,7 @@ mod tests {
 
         let got = read_dump(&mut &buf[..]).unwrap();
 
-        assert!(got.is_empty());
+        assert_eq!(got.len(), 0);
     }
 
     #[test]

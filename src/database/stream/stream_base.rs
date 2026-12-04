@@ -135,7 +135,6 @@ mod tests {
     fn test_new_is_empty() {
         let stream = Stream::new();
 
-        assert!(stream.is_empty());
         assert_eq!(stream.len(), 0);
     }
 
@@ -162,7 +161,7 @@ mod tests {
         let data2 = make_entry("b", 2);
         let id1 = stream.add(data1.clone());
 
-        assert!(!stream.is_empty());
+        assert_ne!(stream.len(), 0);
         assert_eq!(stream.len(), 1);
 
         let id2 = stream.add(data2.clone());

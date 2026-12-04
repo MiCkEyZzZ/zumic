@@ -376,7 +376,7 @@ mod tests {
         // После rebalance нагрузка должна немного перераспределиться
         let load_after = slot_manager.get_load_distribution();
 
-        assert!(!load_after.is_empty());
+        assert_ne!(load_after.len(), 0);
     }
 
     #[test]

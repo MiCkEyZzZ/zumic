@@ -759,7 +759,6 @@ mod tests {
 
         list.clear();
 
-        assert!(list.is_empty());
         assert_eq!(list.len(), 0);
         assert_eq!(list.segments.len(), 0);
         assert_eq!(list.segment_starts, vec![0]);

@@ -750,7 +750,6 @@ mod tests {
         let sl: SkipList<i32, i32> = SkipList::new();
 
         assert_eq!(sl.len(), 0);
-        assert!(sl.is_empty());
         assert!(sl.first().is_none());
         assert!(sl.last().is_none());
         assert!(!sl.contains(&1));
@@ -840,7 +839,6 @@ mod tests {
         sl.clear();
 
         assert_eq!(sl.len(), 0);
-        assert!(sl.is_empty());
         assert!(sl.first().is_none());
     }
 

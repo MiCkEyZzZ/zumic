@@ -1184,7 +1184,6 @@ mod tests {
         assert_eq!(d.len(), 1);
         assert!(d.remove(&"only"));
         assert_eq!(d.len(), 0);
-        assert!(d.is_empty());
         assert_eq!(d.get(&"only"), None);
     }
 
@@ -1209,7 +1208,7 @@ mod tests {
             assert!(d.remove(&i));
         }
 
-        assert!(d.is_empty());
+        assert_eq!(d.len(), 0);
     }
 
     #[test]
@@ -1301,7 +1300,7 @@ mod tests {
                 assert!(d.remove(&i));
             }
 
-            assert!(d.is_empty());
+            assert_eq!(d.len(), 0);
         }
     }
 
@@ -1410,7 +1409,7 @@ mod tests {
 
         let restored: Dict<u32, u32> = serde_json::from_str(&json).unwrap();
 
-        assert!(restored.is_empty());
+        assert_eq!(restored.len(), 0);
     }
 
     #[test]

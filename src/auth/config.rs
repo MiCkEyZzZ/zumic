@@ -102,7 +102,7 @@ mod tests {
         let config = ServerConfig::parse(content).unwrap();
 
         assert_eq!(config.requirepass.unwrap(), "kinzaza");
-        assert!(config.users.is_empty());
+        assert_eq!(config.users.len(), 0);
     }
 
     #[test]

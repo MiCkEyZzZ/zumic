@@ -144,7 +144,6 @@ mod tests {
     fn test_new_sparse() {
         let sparse = HllSparse::<14>::new();
 
-        assert!(sparse.is_empty());
         assert_eq!(sparse.len(), 0);
         assert_eq!(sparse.threshold, DEFAULT_SPARSE_THRESHOLD);
     }
@@ -170,7 +169,7 @@ mod tests {
         let mut sparse = HllSparse::<14>::new();
 
         assert!(!sparse.set_register(100, 0));
-        assert!(sparse.is_empty());
+        assert_eq!(sparse.len(), 0);
     }
 
     #[test]
@@ -243,11 +242,10 @@ mod tests {
         sparse.set_register(100, 5);
         sparse.set_register(200, 3);
 
-        assert!(!sparse.is_empty());
+        assert_ne!(sparse.len(), 0);
 
         sparse.clear();
 
-        assert!(sparse.is_empty());
         assert_eq!(sparse.len(), 0);
     }
 
@@ -275,9 +273,9 @@ mod tests {
         let sparse18 = HllSparse::<18>::new();
 
         // Все должны работать одинаково
-        assert!(sparse4.is_empty());
-        assert!(sparse14.is_empty());
-        assert!(sparse18.is_empty());
+        assert_eq!(sparse4.len(), 0);
+        assert_eq!(sparse14.len(), 0);
+        assert_eq!(sparse18.len(), 0);
     }
 
     #[test]

@@ -498,12 +498,12 @@ mod tests {
         let m = Message::new("", Vec::<u8>::new());
 
         assert_eq!(&*m.channel, "");
-        assert!(m.payload.is_empty());
+        assert_eq!(m.payload.len(), 0);
 
         let m_static = Message::from_static("", b"");
 
         assert_eq!(&*m_static.channel, "");
-        assert!(m_static.payload.is_empty());
+        assert_eq!(m_static.payload.len(), 0);
     }
 
     #[test]

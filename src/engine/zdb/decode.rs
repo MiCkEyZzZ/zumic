@@ -1320,8 +1320,8 @@ mod tests {
 
         match val {
             Value::ZSet { dict, sorted } => {
-                assert!(dict.is_empty());
-                assert!(sorted.is_empty());
+                assert_eq!(dict.len(), 0);
+                assert_eq!(sorted.len(), 0);
             }
             _ => panic!("Expected Value::ZSet"),
         }
