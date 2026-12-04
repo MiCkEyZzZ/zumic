@@ -693,7 +693,10 @@ fn decode_geohash_bits(hash: u64) -> (f64, f64) {
         }
     }
 
-    ((lon_min + lon_max) * 0.5, (lat_min + lat_max) * 0.5)
+    (
+        f64::midpoint(lon_min, lon_max),
+        f64::midpoint(lat_min, lat_max),
+    )
 }
 
 /// Calculates the spherical distance between two points using the Haversine

@@ -338,7 +338,7 @@ pub fn manhattan_distance(
     p2: GeoPoint,
 ) -> f64 {
     // Возьмём среднюю широту для симметричности
-    let lat_avg = (p1.lat + p2.lat) * 0.5;
+    let lat_avg = f64::midpoint(p1.lat, p2.lat);
     let lat_diff = (p2.lat - p1.lat).abs() * METERS_PER_DEGREE_LAT;
     let lon_diff =
         (p2.lon - p1.lon).abs() * METERS_PER_DEGREE_LAT * lat_avg.to_radians().cos().abs();
@@ -353,7 +353,7 @@ pub fn euclidean_distance(
     p1: GeoPoint,
     p2: GeoPoint,
 ) -> f64 {
-    let lat_avg = (p1.lat + p2.lat) * 0.5; // для симметричности берём среднюю широту.
+    let lat_avg = f64::midpoint(p1.lat, p2.lat); // Use the average latitude for symmetry.
     let dx = (p2.lon - p1.lon) * METERS_PER_DEGREE_LAT * lat_avg.to_radians().cos();
     let dy = (p2.lat - p1.lat) * METERS_PER_DEGREE_LAT;
 

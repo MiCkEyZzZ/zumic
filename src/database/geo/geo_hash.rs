@@ -175,8 +175,8 @@ impl Geohash {
         let cell_height = bbox.max_lat - bbox.min_lat;
 
         let center = GeoPoint {
-            lon: (bbox.min_lon + bbox.max_lon) * 0.5,
-            lat: (bbox.min_lat + bbox.max_lat) * 0.5,
+            lon: f64::midpoint(bbox.min_lon, bbox.max_lon),
+            lat: f64::midpoint(bbox.min_lat, bbox.max_lat),
         };
 
         let new_point = match direction {
