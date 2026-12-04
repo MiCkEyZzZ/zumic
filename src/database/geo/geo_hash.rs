@@ -350,7 +350,7 @@ fn encode_base32(
         } else {
             (lat, &mut lat_min, &mut lat_max)
         };
-        let mid = (*min + *max) * 0.5;
+        let mid = f64::midpoint(*min, *max);
 
         if v >= mid {
             bits |= 1 << (4 - (bit_count % 5));
@@ -376,8 +376,8 @@ fn decode_base32(hash: &str) -> GeoPoint {
     let bbox = decode_bbox(hash);
 
     GeoPoint {
-        lon: (bbox.min_lon + bbox.max_lon) * 0.5,
-        lat: (bbox.min_lat + bbox.max_lat) * 0.5,
+        lon: f64::midpoint(bbox.min_lon, bbox.max_lon),
+        lat: f64::midpoint(bbox.min_lat, bbox.max_lat),
     }
 }
 
@@ -404,7 +404,7 @@ fn decode_bbox(hash: &str) -> BoundingBox {
             } else {
                 (&mut lat_min, &mut lat_max)
             };
-            let mid = (*min + *max) * 0.5;
+            let mid = f64::midpoint(*min, *max);
 
             if bit == 1 {
                 *min = mid;

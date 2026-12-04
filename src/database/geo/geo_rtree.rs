@@ -200,10 +200,10 @@ impl BoundingBox {
 
     /// Returns the geographic-coordinate midpoint of this bounding box.
     #[must_use]
-    pub fn center(&self) -> GeoPoint {
+    pub const fn center(&self) -> GeoPoint {
         GeoPoint {
-            lon: (self.min_lon + self.max_lon) * 0.5,
-            lat: (self.min_lat + self.max_lat) * 0.5,
+            lon: f64::midpoint(self.min_lon, self.max_lon),
+            lat: f64::midpoint(self.min_lat, self.max_lat),
         }
     }
 }
