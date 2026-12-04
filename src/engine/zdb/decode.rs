@@ -812,7 +812,7 @@ fn read_hash_value<R: Read>(
         let entry_key_str = String::from_utf8_lossy(entry_key.as_bytes()).to_string();
 
         let raw = read_value_with_version(r, version, Some(&entry_key_str), offset).with_context(
-            || format!("Failed to read hash value at index {i} (entry key: {entry_key_str})",),
+            || format!("Failed to read hash value at index {i} (entry key: {entry_key_str})"),
         )?;
 
         let Value::Str(val) = raw else {

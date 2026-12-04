@@ -223,7 +223,7 @@ impl IntSet {
     }
 
     /// Creates an iterator over all elements in descending order.
-    #[must_use]
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
     #[inline]
     pub fn rev_iter(&self) -> impl DoubleEndedIterator<Item = i64> + ExactSizeIterator + '_ {
         self.iter().rev()

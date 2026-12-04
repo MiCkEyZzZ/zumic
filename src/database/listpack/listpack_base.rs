@@ -314,7 +314,7 @@ impl ListPack {
     }
 
     /// Creates a reverse iterator over the elements.
-    #[must_use]
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
     pub fn iter_rev(&self) -> impl DoubleEndedIterator<Item = &[u8]> {
         let positions = self.collect_element_positions();
         let data_ptr = self.data.as_ptr();

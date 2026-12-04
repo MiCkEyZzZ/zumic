@@ -516,11 +516,11 @@ impl Broker {
             .map(|entry| {
                 let channel_name = entry.key().as_ref().to_string();
                 let subscriber_count = entry.value().receiver_count();
-                let stats = self
-                    .stats
-                    .get(entry.key())
-                    .map(|stats| stats.value().clone())
-                    .unwrap_or_default();
+
+                let stats = match self.stats.get(entry.key()) {
+                    Some(stats) => stats.value().clone(),
+                    None => ChannelStats::default(),
+                };
 
                 ChannelSnapshot {
                     name: channel_name,
