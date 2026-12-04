@@ -333,9 +333,10 @@ mod tests {
 
         // Нет нагрузки - ребаланс не нужен
         assert_eq!(rebalancer.evaluate_rebalancing_need(), None);
-        assert!(rebalancer
-            .plan_rebalancing(&RebalanceTrigger::ManualTrigger)
-            .is_empty());
+        assert_eq!(
+            rebalancer.plan_rebalancing(&RebalanceTrigger::ManualTrigger),
+            [] as [(u16, usize, usize); 0]
+        );
     }
 
     #[test]

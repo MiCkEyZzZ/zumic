@@ -509,7 +509,7 @@ mod tests {
         let bbox = BoundingBox::new(-0.5, 0.5, -0.5, 0.5);
         let ranges = geohash_ranges_for_bbox(&bbox, GeohashPrecision::Medium);
 
-        assert!(!ranges.is_empty());
+        assert_ne!(ranges, [] as [std::string::String; 0]);
     }
 
     #[test]

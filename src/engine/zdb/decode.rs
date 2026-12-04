@@ -1556,7 +1556,7 @@ mod tests {
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
 
-        assert!(!err.to_string().is_empty());
+        assert_ne!(err.to_string(), "");
     }
 
     #[test]
@@ -1569,7 +1569,7 @@ mod tests {
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
 
-        assert!(!err.to_string().is_empty());
+        assert_ne!(err.to_string(), "");
     }
 
     #[test]
@@ -1626,7 +1626,10 @@ mod tests {
 
         let got = read_dump(&mut &buf[..]).unwrap();
 
-        assert!(got.is_empty());
+        assert_eq!(
+            got,
+            [] as [(database::sds::sds_base::Sds, database::types::Value); 0]
+        );
     }
 
     #[test]

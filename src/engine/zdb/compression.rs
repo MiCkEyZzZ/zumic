@@ -78,7 +78,7 @@ mod tests {
         let compressed = compress_block(&data).expect("compress failed");
 
         // Убедимся, что что-то действительно сжалось
-        assert!(!compressed.is_empty());
+        assert_ne!(compressed, [] as [u8; 0]);
 
         let decompressed = decompress_block(&compressed).expect("decompress failed");
 

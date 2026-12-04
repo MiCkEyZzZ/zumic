@@ -899,7 +899,7 @@ mod tests {
         };
         let results = gs.radius_with_options(0.0, 0.0, 5000.0, opts);
 
-        assert!(!results.is_empty());
+        assert_ne!(results, [] as [(std::string::String, f64); 0]);
     }
 
     #[test]
@@ -1029,7 +1029,7 @@ mod tests {
             DistanceMethod::Vincenty,
         );
 
-        assert!(!results.is_empty());
+        assert_ne!(results, [] as [(std::string::String, f64); 0]);
 
         // Все результаты должны быть в пределах 5км
         for (_member, dist) in &results {
