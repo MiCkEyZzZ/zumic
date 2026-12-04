@@ -1626,10 +1626,7 @@ mod tests {
 
         let got = read_dump(&mut &buf[..]).unwrap();
 
-        assert_eq!(
-            got,
-            [] as [(database::sds::sds_base::Sds, database::types::Value); 0]
-        );
+        assert_eq!(got, [] as [(Sds, Value); 0]);
     }
 
     #[test]

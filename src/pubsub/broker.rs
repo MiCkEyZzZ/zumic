@@ -507,7 +507,7 @@ impl Broker {
             .map(Some)
     }
 
-    /// Создаёт снимок состояния брокера для диагностики.
+    /// Creates a broker state snapshot for diagnostic purposes.
     #[must_use]
     pub fn snapshot(&self) -> BrokerSnapshot {
         let channels: Vec<_> = self
@@ -519,7 +519,7 @@ impl Broker {
                 let stats = self
                     .stats
                     .get(entry.key())
-                    .map(|s| s.clone())
+                    .map(|stats| stats.value().clone())
                     .unwrap_or_default();
 
                 ChannelSnapshot {

@@ -73,7 +73,7 @@ pub fn read_varint<R: Read>(r: &mut R) -> ZumicResult<u32> {
         if i == MAX_VARINT_LEN - 1 {
             return Err(ZdbError::ParseError {
                 structure: "varint".to_string(),
-                reason: format!("Varint too long (>{MAX_VARINT_LEN} bytes), possible corruption",),
+                reason: format!("Varint too long (>{MAX_VARINT_LEN} bytes), possible corruption"),
                 offset: None,
                 key: None,
             }
