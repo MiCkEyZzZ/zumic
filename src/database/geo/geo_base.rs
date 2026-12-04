@@ -634,7 +634,7 @@ fn refine_bit(
     min: &mut f64,
     max: &mut f64,
 ) -> u64 {
-    let mid = (*min + *max) * 0.5;
+    let mid = f64::midpoint(*min, *max);
 
     if v >= mid {
         *min = mid;
@@ -676,7 +676,7 @@ fn decode_geohash_bits(hash: u64) -> (f64, f64) {
         let bit_idx = 2 * (25 - i);
         let bit_lon = (hash >> (bit_idx + 1)) & 1;
         let bit_lat = (hash >> bit_idx) & 1;
-        let mid_lon = (lon_min + lon_max) * 0.5;
+        let mid_lon = f64::midpoint(lon_min, lon_max);
 
         if bit_lon == 1 {
             lon_min = mid_lon;
@@ -684,7 +684,7 @@ fn decode_geohash_bits(hash: u64) -> (f64, f64) {
             lon_max = mid_lon;
         }
 
-        let mid_lat = (lat_min + lat_max) * 0.5;
+        let mid_lat = f64::midpoint(lat_min, lat_max);
 
         if bit_lat == 1 {
             lat_min = mid_lat;

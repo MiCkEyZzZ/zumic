@@ -242,8 +242,8 @@ impl TokenManager {
         self.verify_token(token).await
     }
 
-    #[allow(clippy::unused_async)]
-    pub async fn cleanup_expired(&self) -> usize {
+    #[must_use]
+    pub fn cleanup_expired(&self) -> usize {
         let now = Self::current_timestamp();
         let mut removed = 0;
 
@@ -261,12 +261,15 @@ impl TokenManager {
     async fn cleanup_loop(&self) {
         let interval = {
             let config = self.config.read().await;
+
             Duration::from_secs(config.cleanup_interval)
         };
 
         loop {
             tokio::time::sleep(interval).await;
-            let removed = self.cleanup_expired().await;
+
+            let removed = self.cleanup_expired();
+
             if removed > 0 {
                 tracing::debug!("Cleaned up {} expired revoked tokens", removed);
             }
