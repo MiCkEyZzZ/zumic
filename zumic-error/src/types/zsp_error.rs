@@ -530,6 +530,7 @@ mod tests {
             .any(|(k, v)| *k == "serialization_kind" && v == "json"));
     }
 
+    #[allow(clippy::io_other_error)]
     #[test]
     fn test_from_from_io_error_and_source() {
         let io_err = io::Error::new(io::ErrorKind::Other, "disk failure");
@@ -594,7 +595,7 @@ mod tests {
         let err = ZspEncodeError::InvalidState {
             reason: "broken".to_string(),
         };
-        let any_ref: &dyn Any = (&err).as_any();
+        let any_ref: &dyn Any = (err).as_any();
 
         assert!(any_ref.downcast_ref::<ZspEncodeError>().is_some());
     }
@@ -604,7 +605,7 @@ mod tests {
         let err = ZspDecodeError::InvalidInteger {
             context: "not an int".to_string(),
         };
-        let any_ref: &dyn Any = (&err).as_any();
+        let any_ref: &dyn Any = (err).as_any();
 
         assert!(any_ref.downcast_ref::<ZspDecodeError>().is_some());
     }
@@ -614,7 +615,7 @@ mod tests {
         let err = ZspParserError::UnknownCommand {
             command: "FOO".to_string(),
         };
-        let any_ref: &dyn Any = (&err).as_any();
+        let any_ref: &dyn Any = (err).as_any();
 
         assert!(any_ref.downcast_ref::<ZspParserError>().is_some());
     }
