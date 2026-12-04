@@ -12,6 +12,7 @@ use crate::{AclError, AuthError, PasswordError};
 /// временной блокировкой.
 const MAX_FAILS: u8 = 5;
 
+#[allow(clippy::duration_suboptimal_units)]
 /// Длительность блокировки после превышения `MAX_FAILS`.
 const BLOCK_DURATION: Duration = Duration::from_secs(60);
 
@@ -36,6 +37,7 @@ pub struct AuthManager {
 
 impl AuthManager {
     /// Создаёт нового `AuthManager` без «pepper».
+    #[must_use]
     pub fn new() -> Self {
         Self {
             acl: Arc::new(RwLock::new(Acl::default())),
@@ -55,6 +57,8 @@ impl AuthManager {
     }
 
     /// Создаёт пользователя с паролем и набором ACL-правил.
+    ///
+    /// # Errors
     pub async fn create_user(
         &self,
         username: &str,
@@ -62,20 +66,25 @@ impl AuthManager {
         permissions: &[&str],
     ) -> Result<(), AuthError> {
         let hash = hash_password(password, self.pepper.as_deref())?;
-        let mut rules: Vec<String> = vec![format!(">{}", hash), "on".into()];
-        rules.extend(permissions.iter().map(|s| s.to_string()));
-        let rules_ref: Vec<&str> = rules.iter().map(|s| s.as_str()).collect();
+        let mut rules: Vec<String> = vec![format!(">{hash}"), "on".into()];
 
+        rules.extend(permissions.iter().map(ToString::to_string));
+
+        let rules_ref: Vec<&str> = rules.iter().map(String::as_str).collect();
         let acl = self.acl.write().await;
+
         if acl.acl_getuser(username).is_some() {
             return Err(AuthError::UserAlreadyExists);
         }
 
         acl.acl_setuser(username, &rules_ref)?;
+
         Ok(())
     }
 
     /// Аутентифицирует пользователя по имени и паролю.
+    ///
+    /// # Errors
     pub async fn authenticate(
         &self,
         username: &str,
@@ -115,20 +124,26 @@ impl AuthManager {
 
         if ok {
             let mut failures = self.failures.write().await;
+
             failures.remove(username);
+
             Ok(())
         } else {
             let mut failures = self.failures.write().await;
             let entry = failures
                 .entry(username.to_string())
                 .or_insert((0, Instant::now()));
+
             entry.0 += 1;
+
             Err(AuthError::AuthenticationFailed)
         }
     }
 
     /// Проверяет, разрешена ли пользователю команда в заданной
     /// категории.
+    ///
+    /// # Errors
     pub async fn authorize_command(
         &self,
         username: &str,
@@ -138,7 +153,6 @@ impl AuthManager {
         // Читать из RwLock нечасто, это не «горячий» путь.
         let acl = self.acl.read().await;
         let user = acl.acl_getuser(username).ok_or(AuthError::UserNotFound)?;
-
         // Подготовка вне горячего пути:
         let cat = parse_category(category);
         let cmd_idx = lookup_cmd_idx(command);
@@ -152,6 +166,8 @@ impl AuthManager {
     }
 
     /// Проверяет доступ пользователя к конкретному ключу.
+    ///
+    /// # Errors
     pub async fn authorize_key(
         &self,
         username: &str,
@@ -167,7 +183,9 @@ impl AuthManager {
     }
 
     /// Инициализирует `AuthManager` из конфигурации сервера.
-    pub async fn from_config(config: &ServerConfig) -> Result<Self, AuthError> {
+    ///
+    /// # Errors
+    pub fn from_config(config: &ServerConfig) -> Result<Self, AuthError> {
         let pepper = config.auth_pepper.clone();
         let acl = Acl::default();
 
@@ -175,7 +193,7 @@ impl AuthManager {
         if let Some(pass) = &config.requirepass {
             let hash = hash_password(pass, pepper.as_deref())?;
             let rules = [format!(">{hash}"), "on".into(), "~*".into(), "+@all".into()];
-            let refs: Vec<&str> = rules.iter().map(|s| s.as_str()).collect();
+            let refs: Vec<&str> = rules.iter().map(String::as_str).collect();
 
             if acl.acl_getuser("default").is_some() {
                 // Если пользователь существует, обновляем его настройки
@@ -193,6 +211,7 @@ impl AuthManager {
             if !user_config.nopass {
                 if let Some(pass) = &user_config.password {
                     let hash = hash_password(pass, pepper.as_deref())?;
+
                     rules.push(format!(">{hash}"));
                 }
             }
@@ -206,7 +225,8 @@ impl AuthManager {
             rules.extend(user_config.keys.iter().cloned());
             rules.extend(user_config.permissions.iter().cloned());
 
-            let refs: Vec<&str> = rules.iter().map(|s| s.as_str()).collect();
+            let refs: Vec<&str> = rules.iter().map(String::as_str).collect();
+
             acl.acl_setuser(&user_config.username, &refs)?;
         }
 
@@ -219,6 +239,7 @@ impl AuthManager {
 
     /// Возвращает клонированный `Arc<RwLock<Acl>>`, чтобы можно
     /// было проверить или изменить ACL извне.
+    #[must_use]
     pub fn acl(&self) -> Arc<RwLock<Acl>> {
         Arc::clone(&self.acl)
     }
@@ -260,19 +281,25 @@ mod tests {
             .create_user("anton", "secret", &["+get", "+@read"])
             .await
             .unwrap();
+
         // Успешная аутентификация по правильному паролю.
         assert!(manager.authenticate("anton", "secret").await.is_ok());
+
         // Ошибка при попытке входа с неправильным паролем.
         let err = manager.authenticate("anton", "wrong").await.unwrap_err();
+
         assert!(matches!(err, AuthError::AuthenticationFailed));
+
         // Ошибка при попытке входа несуществующим пользователем.
         let err = manager.authenticate("nobody", "any").await.unwrap_err();
+
         assert!(matches!(err, AuthError::UserNotFound));
     }
 
     #[tokio::test]
     async fn test_authorize_command() {
         let manager = AuthManager::new();
+
         manager
             .create_user("anton", "pw", &["+@write", "+get"])
             .await
@@ -289,17 +316,20 @@ mod tests {
             .authorize_command("anton", "any", "get")
             .await
             .is_ok());
+
         // Запрет на read-команду set (не разрешена ни категорией, ни индивидуально).
         let err = manager
             .authorize_command("anton", "read", "set")
             .await
             .unwrap_err();
+
         assert!(matches!(err, AuthError::Acl(AclError::PermissionDenied)));
     }
 
     #[tokio::test]
     async fn test_authorize_key() {
         let manager = AuthManager::new();
+
         // Пользователь с доступом только к ключам вида data:*
         manager
             .create_user("anton", "pw", &["~data:*"])
@@ -312,12 +342,14 @@ mod tests {
 
         // Ключ, не попадающий под шаблон, запрещён.
         let err = manager.authorize_key("anton", "other").await.unwrap_err();
+
         assert!(matches!(err, AuthError::Acl(AclError::PermissionDenied)));
     }
 
     #[tokio::test]
     async fn test_rate_limiting() {
         let manager = AuthManager::new();
+
         manager.create_user("d", "x", &[]).await.unwrap();
 
         // Совершаем MAX_FAILS неудачных попыток.
@@ -327,14 +359,18 @@ mod tests {
 
         // После превышения лимита должна сработать блокировка.
         let err = manager.authenticate("d", "wrong").await.unwrap_err();
+
         assert!(matches!(err, AuthError::TooManyAttempts));
     }
 
     #[tokio::test]
     async fn test_create_user_duplicate() {
         let m = AuthManager::new();
+
         m.create_user("anton", "pw", &[]).await.unwrap();
+
         let err = m.create_user("anton", "pw", &[]).await.unwrap_err();
+
         assert!(matches!(err, AuthError::UserAlreadyExists));
     }
 
@@ -342,6 +378,7 @@ mod tests {
     async fn test_pepper_changes_hash() {
         let m1 = AuthManager::new();
         let m2 = AuthManager::with_pepper("pep");
+
         m1.create_user("anton", "secret", &[]).await.unwrap();
         m2.create_user("anton2", "secret", &[]).await.unwrap();
 
@@ -356,12 +393,15 @@ mod tests {
     #[tokio::test]
     async fn test_block_expires() {
         tokio::time::pause();
+
         let manager = AuthManager::new();
+
         manager.create_user("u", "p", &[]).await.unwrap();
 
         for _ in 0..MAX_FAILS {
             let _ = manager.authenticate("u", "wrong").await;
         }
+
         // сейчас заблокирован
         assert!(matches!(
             manager.authenticate("u", "p").await.unwrap_err(),
@@ -370,6 +410,7 @@ mod tests {
 
         // двигаем время вперёд на BLOCK_DURATION
         tokio::time::advance(BLOCK_DURATION).await;
+
         // блокировка сброшена
         assert!(manager.authenticate("u", "p").await.is_ok());
     }
@@ -377,13 +418,16 @@ mod tests {
     #[tokio::test]
     async fn test_clone_shares_state() {
         let m1 = AuthManager::new();
+
         m1.create_user("u", "p", &[]).await.unwrap();
+
         let m2 = m1.clone();
 
         // несколько неудачных попыток через m1
         for _ in 0..MAX_FAILS {
             let _ = m1.authenticate("u", "wrong").await;
         }
+
         // m2 тоже видит блокировку
         assert!(matches!(
             m2.authenticate("u", "p").await.unwrap_err(),

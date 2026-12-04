@@ -1,9 +1,12 @@
 use super::CommandExecute;
 
-/// Команда XADD — добавляет запись в поток.
+/// Adds a new entry to a stream.
 #[derive(Debug)]
 pub struct XAddCommand {
+    /// Key identifying the stream
     pub key: String,
+
+    /// Field-value pairs associated with the new stream entry
     pub fileds: Vec<(String, String)>,
 }
 
@@ -20,10 +23,15 @@ impl CommandExecute for XAddCommand {
     }
 }
 
-/// Команда XREAD — читает записи из одного или нескольких потоков.
+/// Reads entries from one or more streams.
 #[derive(Debug)]
 pub struct XReadCommand {
+    /// Stream keys and corresponding IDs from which to read entries.
     pub streams: Vec<(String, String)>,
+
+    /// Maximum number of entries to return per stream.
+    ///
+    /// If `None`, no explicit entry limit is specified.
     pub count: Option<usize>,
 }
 
@@ -40,11 +48,15 @@ impl CommandExecute for XReadCommand {
     }
 }
 
-/// Команда XRANGE — возвращает записи из потока в диапазоне ID.
+/// Returns stream entries within the specified ID range.
 #[derive(Debug)]
 pub struct XRangeCommand {
+    /// Key identifying the stream.
     pub key: String,
+    /// Inclusive lower bound of the entry ID range.
     pub start: String,
+
+    /// Inclusive upper bound of the entry ID range.
     pub end: String,
 }
 
@@ -61,11 +73,16 @@ impl CommandExecute for XRangeCommand {
     }
 }
 
-/// Команда XREVRANGE — возвращает записи из потока в обратном порядке.
+/// Returns stream entries within the specified ID range in reverse order.
 #[derive(Debug)]
 pub struct XRevRangeCommand {
+    /// Key identifying the stream.
     pub key: String,
+
+    /// Starting boundary of the entry ID range.
     pub start: String,
+
+    /// Ending boundary of the entry ID range.
     pub end: String,
 }
 
@@ -82,9 +99,10 @@ impl CommandExecute for XRevRangeCommand {
     }
 }
 
-/// Команда XLEN — возвращает количество записей в потоке.
+/// Returns the number of entries in a stream.
 #[derive(Debug)]
 pub struct XLenCommand {
+    /// Key identifying the stream.
     pub key: String,
 }
 
@@ -101,10 +119,13 @@ impl CommandExecute for XLenCommand {
     }
 }
 
-/// Команда XDEL — удаляет записи по их ID.
+/// Deletes stream entries identified by their IDs.
 #[derive(Debug)]
 pub struct XDelCommand {
+    /// Key identifying the stream.
     pub key: String,
+
+    /// IDs of the entries to delete.
     pub ids: Vec<String>,
 }
 
@@ -121,11 +142,13 @@ impl CommandExecute for XDelCommand {
     }
 }
 
-/// Команда XTRIM — обрезает поток, оставляя только последние `max_len`
-/// записей.
+/// Trims a stream to retain at most the specified number of entries.
 #[derive(Debug)]
 pub struct XTrimCommand {
+    /// Key identifying the stream.
     pub key: String,
+
+    /// Maximum number of entries to retain.
     pub max_len: usize,
 }
 
@@ -142,11 +165,16 @@ impl CommandExecute for XTrimCommand {
     }
 }
 
-/// Команда XGROUP CREATE — создаёт группу потребителей для потока.
+/// Creates a consumer group for a stream.
 #[derive(Debug)]
 pub struct XGroupCreateCommand {
+    /// Key identifying the stream.
     pub key: String,
+
+    /// Name of the consumer group to create.
     pub group: String,
+
+    /// Stream entry ID from which the group should begin reading.
     pub id: String,
 }
 
@@ -163,11 +191,16 @@ impl CommandExecute for XGroupCreateCommand {
     }
 }
 
-/// Команда XACK — подтверждает получение записей группой потребителей.
+/// Acknowledges processing of stream entries by a consumer group.
 #[derive(Debug)]
 pub struct XAckCommand {
+    /// Key identifying the stream.
     pub key: String,
+
+    /// Name of the consumer group acknowledging the entries.
     pub group: String,
+
+    /// IDs of the entries to acknowledge.
     pub ids: Vec<String>,
 }
 

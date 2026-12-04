@@ -10,6 +10,7 @@ trait IntoExecutable {
     fn into_executable(self) -> Result<StoreCommand, ParseError>;
 }
 
+#[allow(clippy::match_same_arms)]
 impl IntoExecutable for ZSPCommand {
     fn into_executable(self) -> Result<StoreCommand, ParseError> {
         match self {
@@ -79,6 +80,7 @@ fn parse_raw_command(frame: ZspFrame) -> Result<ZSPCommand, ParseError> {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 /// Parsing command string and arguments from [`ZspFrame`] array →
 /// [`RawCommand`]
 fn parse_from_str_command(
@@ -403,7 +405,7 @@ mod tests {
 
         match get_cmd {
             StoreCommand::Get(get) => {
-                assert_eq!(get.key, "anton")
+                assert_eq!(get.key, "anton");
             }
             _ => panic!("Expected GetCommand"),
         }

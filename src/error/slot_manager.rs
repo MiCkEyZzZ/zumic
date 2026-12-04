@@ -2,7 +2,7 @@ use std::sync::PoisonError;
 
 use thiserror::Error;
 
-/// Ошибки SlotManager'а (migration/rebalance рантайм ошибки).
+/// Ошибки [`SlotManager`] (migration/rebalance рантайм ошибки).
 #[derive(Debug, Error)]
 pub enum SlotManagerError {
     /// Попытка запустить миграцию для слота, где миграция уже идёт.
@@ -38,10 +38,10 @@ pub enum SlotManagerError {
     Other(String),
 }
 
-/// Удобный алиас результата для SlotManager API.
+/// Удобный алиас результата для [`SlotManager`] API.
 pub type Result<T> = std::result::Result<T, SlotManagerError>;
 
-/// Преобразование из PoisonError<T> в SlotManagerError::PoisonedLock
+/// Преобразование из [`PoisonError<T>`] в [`SlotManagerError::PoisonedLock`]
 impl<T> From<PoisonError<T>> for SlotManagerError {
     fn from(_: PoisonError<T>) -> Self {
         SlotManagerError::PoisonedLock

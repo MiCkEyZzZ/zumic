@@ -38,7 +38,11 @@ pub enum FileNamingStrategy {
     Full,
 }
 
-/// Конфигурация консольного вывода.
+/// Configuration for console output.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "These flags control independent console output options."
+)]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ConsoleConfig {
     #[serde(default = "default_true")]
@@ -86,18 +90,23 @@ pub struct LoggingConfig {
     /// Глобальный уровень логирования
     #[serde(default = "default_level")]
     pub level: String,
+
     /// Формат вывода логов
     #[serde(default)]
     pub format: LogFormat,
+
     /// Директория для файлов логов
     #[serde(default = "default_log_dir")]
     pub log_dir: PathBuf,
+
     /// Политика ротации файлов
     #[serde(default)]
     pub rotation: RotationPolicy,
+
     /// Включить консольный вывод
     #[serde(default = "default_true")]
     pub console_enabled: bool,
+
     /// Включить запись в файл
     #[serde(default = "default_true")]
     pub file_enabled: bool,
@@ -265,10 +274,12 @@ impl LoggingConfig {
             self.level.clone()
         } else {
             let mut directive = format!("zumic={}", self.level);
+
             for module_level in &self.module_levels {
                 directive.push(',');
                 directive.push_str(module_level);
             }
+
             directive
         }
     }
@@ -474,6 +485,7 @@ mod tests {
             level: "nope".to_string(),
             ..Default::default()
         };
+
         assert!(
             cfg.validate().is_err(),
             "Некорректный level должен провалить валидацию"
@@ -485,6 +497,7 @@ mod tests {
             max_file_size_mb: 0,
             ..Default::default()
         };
+
         assert!(
             cfg.validate().is_err(),
             "max_file_size_mb == 0 должен провалить валидацию"
@@ -495,6 +508,7 @@ mod tests {
             retention_days: 0,
             ..Default::default()
         };
+
         assert!(
             cfg.validate().is_err(),
             "retention_days == 0 должен провалить валидацию"
@@ -506,6 +520,7 @@ mod tests {
             module_levels: vec!["bad_directive".to_string()],
             ..Default::default()
         };
+
         assert!(
             cfg.validate().is_err(),
             "module_levels без '=' должен провалить валидацию"
@@ -515,6 +530,7 @@ mod tests {
     #[test]
     fn test_validate_success() {
         let cfg = LoggingConfig::default();
+
         assert!(cfg.validate().is_ok());
     }
 
@@ -532,6 +548,7 @@ mod tests {
         env::set_var("RUST_LOG", "zumic::engine=debug,zumic=info");
 
         let mut cfg = LoggingConfig::default();
+
         cfg.module_levels.clear();
         cfg.apply_env_overrides();
 
@@ -602,6 +619,7 @@ mod tests {
             file: FileConfig::default(),
             ..Default::default()
         };
+
         assert_eq!(cfg.file_rotation(), RotationPolicy::Daily);
     }
 
@@ -615,8 +633,8 @@ mod tests {
             ],
             ..Default::default()
         };
-
         let directive = cfg.build_filter_directive();
+
         assert!(directive.starts_with("zumic=warn"));
         assert!(directive.contains("zumic::engine=debug"));
         assert!(directive.contains("zumic::network=trace"));
@@ -626,7 +644,6 @@ mod tests {
     fn test_ensure_log_dir_and_log_path() {
         let tmp = unique_tmp_dir("logs");
         let _ = fs::remove_dir_all(&tmp);
-
         let cfg = LoggingConfig {
             log_dir: tmp.clone(),
             file: FileConfig {
@@ -640,6 +657,7 @@ mod tests {
         assert!(tmp.exists() && tmp.is_dir());
 
         let path = cfg.log_file_path();
+
         assert!(path.ends_with("test_zumic.log"));
 
         let _ = fs::remove_dir_all(&tmp);

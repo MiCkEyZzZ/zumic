@@ -127,13 +127,17 @@ mod tests {
         Registry::default().with(SlowQueryLayer::new())
     }
 
-    /// Вспомогательная функция: захватывает lock и настраивает конфиг
-    /// Использует [`unwrap_or_else`] для обработки [`PoisonError`]
+    /// Acquires the test lock and configures the slow log settings.
+    ///
+    /// Uses [`PoisonError::into_inner`] to recover the guard if the mutex is
+    /// poisoned.
     fn setup_test(
         threshold_ms: u64,
         sample_rate: f64,
     ) -> std::sync::MutexGuard<'static, ()> {
-        let guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut config = SLOW_LOG_CONFIG.write();
 
         config.threshold = Duration::from_millis(threshold_ms);
@@ -226,11 +230,12 @@ mod tests {
                     target: "zumic::command::get",
                     "command_execution"
                 );
-                let _enter = span.enter();
+
+                let enter = span.enter();
 
                 std::thread::sleep(Duration::from_millis(20));
 
-                drop(_enter);
+                drop(enter);
             }
         });
 
@@ -260,11 +265,12 @@ mod tests {
                     "command_execution",
                     command = cmd
                 );
-                let _enter = span.enter();
+
+                let enter = span.enter();
 
                 std::thread::sleep(Duration::from_millis(20));
 
-                drop(_enter);
+                drop(enter);
             }
         });
 

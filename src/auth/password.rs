@@ -1,9 +1,10 @@
+use std::sync::LazyLock;
+
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Algorithm, Argon2, Params, Version,
 };
 use num_cpus;
-use once_cell::sync::Lazy;
 use rand::rngs::OsRng;
 
 use crate::PasswordError;
@@ -14,22 +15,25 @@ const MEMORY_COST_KIB: u32 = 64 * 1024; // 64 MiB
 const TIME_COST: u32 = 3;
 
 /// Один экземпляр Argon2 для всего приложения
-static ARGON2: Lazy<Argon2> = Lazy::new(|| {
+static ARGON2: LazyLock<Argon2> = LazyLock::new(|| {
     // Получаем число потоков динамически
     let parallelism = num_cpus::get() as u32;
-
     let params = Params::new(MEMORY_COST_KIB, TIME_COST, parallelism, None)
         .expect("Неверные параметры Argon2");
+
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
 });
 
 /// Хэширует `password`, опционально добавляя `pepper` (секрет
 /// из конфига).
+///
+/// # Errors
 pub fn hash_password(
     password: &str,
     pepper: Option<&str>,
 ) -> Result<String, PasswordError> {
-    let mut pwd = String::with_capacity(password.len() + pepper.map_or(0, |p| p.len()));
+    let mut pwd = String::with_capacity(password.len() + pepper.map_or(0, str::len));
+
     pwd.push_str(password);
 
     if let Some(pep) = pepper {
@@ -46,18 +50,23 @@ pub fn hash_password(
 
 /// Проверяет, что `password` (+ тот же `pepper`) соответствует
 /// ранее сгенерированному `hash`.
+///
+/// # Errors
 pub fn verify_password(
     hash: &str,
     password: &str,
     pepper: Option<&str>,
 ) -> Result<bool, PasswordError> {
-    let mut pwd = String::with_capacity(password.len() + pepper.map_or(0, |p| p.len()));
+    let mut pwd = String::with_capacity(password.len() + pepper.map_or(0, str::len));
+
     pwd.push_str(password);
+
     if let Some(pep) = pepper {
         pwd.push_str(pep);
     }
 
     let parsed = PasswordHash::new(hash).map_err(|_| PasswordError::Verify)?;
+
     Ok(ARGON2.verify_password(pwd.as_bytes(), &parsed).is_ok())
 }
 
@@ -75,6 +84,7 @@ mod tests {
     fn test_hash_and_verify_no_pepper() {
         let password = "password123";
         let hash = hash_password(password, None).expect("Hash should succeed");
+
         assert!(verify_password(&hash, password, None).unwrap());
     }
 
@@ -82,6 +92,7 @@ mod tests {
     fn test_hash_and_verify_with_pepper() {
         let password = "password123";
         let hash = hash_password(password, Some(TEST_PEPPER)).expect("Hash should succeed");
+
         assert!(!verify_password(&hash, password, None).unwrap());
         assert!(verify_password(&hash, password, Some(TEST_PEPPER)).unwrap());
     }
@@ -89,6 +100,7 @@ mod tests {
     #[test]
     fn test_verify_password_failure() {
         let hash = hash_password("correct", None).unwrap();
+
         assert!(!verify_password(&hash, "wrong", None).unwrap());
     }
 

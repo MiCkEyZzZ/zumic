@@ -1,4 +1,7 @@
-use std::{fs, sync::Arc};
+use std::{
+    fs,
+    sync::{Arc, LazyLock},
+};
 
 use tracing_appender::{non_blocking, non_blocking::WorkerGuard, rolling};
 use tracing_subscriber::{layer::Layer as LayerTrait, registry::LookupSpan};
@@ -13,10 +16,9 @@ use crate::logging::{
 
 type DynLayer<S> = Box<dyn LayerTrait<S> + Send + Sync>;
 
-// Глобальные метрики ротации (для мониторинга).
-lazy_static::lazy_static! {
-    pub static ref ROTATION_METRICS: Arc<RotationMetrics> = Arc::new(RotationMetrics::new());
-}
+/// Глобальные метрики ротации (для мониторинга).
+pub static ROTATION_METRICS: LazyLock<Arc<RotationMetrics>> =
+    LazyLock::new(|| Arc::new(RotationMetrics::new()));
 
 /// # Errors
 pub fn layer_with_config<S>(
@@ -59,7 +61,7 @@ where
         formatter::build_file_formatter_from_config(config, format, non_blocking_writer);
 
     // Запускаем background задачи для rotation
-    start_rotation_tasks(config)?;
+    start_rotation_tasks(config);
 
     Ok((boxed_layer, guard))
 }
@@ -70,38 +72,35 @@ pub fn get_rotation_stats() -> super::rotation::RotationStats {
     ROTATION_METRICS.get_stats()
 }
 
-/// Запускает background задачи для rotation.
-fn start_rotation_tasks(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error>> {
+/// Starts background tasks for log rotation.
+fn start_rotation_tasks(config: &LoggingConfig) {
     let log_dir = config.log_dir.clone();
     let compress_old = config.file.compress_old;
     let retention_days = config.file.retention_days.unwrap_or(config.retention_days);
 
-    // Если нет текущего tokio runtime — пропускаем запуск фоновой таски (удобно для
-    // unit-тестов).
+    // Skip background task if no Tokio runtime is available.
     if tokio::runtime::Handle::try_current().is_err() {
         tracing::debug!("No tokio runtime found, skipping rotation background task (test mode).");
-        return Ok(());
+        return;
     }
 
-    // Background задача для compression и retention.
     tokio::spawn(async move {
+        #[allow(clippy::duration_suboptimal_units)]
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
 
         loop {
             interval.tick().await;
 
-            // Compression старых файлов
             if compress_old {
                 if let Err(e) = compress_old_logs(&log_dir) {
                     tracing::error!(error = %e, "Failed to compress old logs");
                 }
             }
 
-            // Retention policy
             let policy = RetentionPolicy {
-                max_age_days: Some(retention_days),
-                max_files: None,
-                max_total_size_bytes: None,
+                age_days: Some(retention_days),
+                files: None,
+                total_size_bytes: None,
             };
 
             if let Err(e) = apply_retention_policy(&log_dir, &policy, &ROTATION_METRICS) {
@@ -118,8 +117,6 @@ fn start_rotation_tasks(config: &LoggingConfig) -> Result<(), Box<dyn std::error
             );
         }
     });
-
-    Ok(())
 }
 
 /// Сжимает старые log файлы (не .gz).
@@ -179,10 +176,7 @@ mod tests {
 
     #[test]
     fn test_layer_with_config_creates_dir_and_returns_guard() {
-        // tmp dir
         let dir = tempdir().unwrap();
-
-        // Конфигурация сразу при инициализации
         let cfg = LoggingConfig {
             log_dir: dir.path().to_path_buf(),
             file: FileConfig {
@@ -192,27 +186,23 @@ mod tests {
             ..Default::default()
         };
 
-        // Убедимся, что папка ещё не содержит логов
         assert!(dir.path().read_dir().unwrap().next().is_none());
 
-        // Создаём layer и guard
         let (boxed_layer, guard) =
             layer_with_config::<Registry>(&cfg).expect("layer_with_config failed");
-
-        // Регистрация и логирование (не должно паниковать)
         let subscriber = Registry::default().with(boxed_layer);
+
         tracing::subscriber::with_default(subscriber, || {
             info!("hello from test_layer_with_config_creates_dir_and_returns_guard");
         });
 
-        // guard присутствует (не panic при drop)
         drop(guard);
 
-        // Проверим, что директория содержит хотя бы один файл-логгер
         let found_any = std::fs::read_dir(cfg.log_dir).unwrap().any(|e| {
             let p = e.unwrap().path();
             p.is_file()
         });
+
         assert!(
             found_any,
             "expected at least one file in log_dir after creating layer"
@@ -223,19 +213,20 @@ mod tests {
     fn test_compress_old_logs_skips_recent_files() {
         let dir = tempdir().unwrap();
         let log_path = dir.path().join("recent.log");
+
         std::fs::write(&log_path, b"recent").unwrap();
 
-        // Установим mtime на сейчас
         let now = FileTime::from_system_time(SystemTime::now());
+
         set_file_mtime(&log_path, now).unwrap();
 
-        // Вызовем compress_old_logs — должен пропустить свежий файл
         compress_old_logs(dir.path()).expect("compress_old_logs failed");
 
-        // убедимся, что оригинал остался и .gz не появился
         assert!(log_path.exists());
+
         let gz1 = dir.path().join("recent.log.gz");
         let gz2 = dir.path().join("recent.gz");
+
         assert!(
             !gz1.exists() && !gz2.exists(),
             "recent file should not be compressed"
@@ -246,19 +237,22 @@ mod tests {
     fn test_compress_old_logs_compresses_old_files() {
         let dir = tempdir().unwrap();
         let log_path = dir.path().join("old.log");
+
         std::fs::write(&log_path, b"very old").unwrap();
 
         // Установим mtime на 3 дня назад
+        #[allow(clippy::duration_suboptimal_units)]
         let old_time =
-            FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3 * 24 * 3600));
-        set_file_mtime(&log_path, old_time).unwrap();
+            FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3 * 86_400));
 
+        set_file_mtime(&log_path, old_time).unwrap();
         // Вызовем compress_old_logs — реализация внутри может либо создать old.log.gz
         // либо old.gz (в зависимости от impl). Проверим наличие хотя бы одного из них.
         compress_old_logs(dir.path()).expect("compress_old_logs failed");
 
         let gz1 = dir.path().join("old.log.gz");
         let gz2 = dir.path().join("old.gz");
+
         assert!(
             gz1.exists() || gz2.exists(),
             "expected compressed file (old.log.gz or old.gz) to be present"
@@ -268,8 +262,6 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn test_start_rotation_tasks_runs_when_runtime_exists() {
         let dir = tempdir().unwrap();
-
-        // Конфигурация инициализируется сразу: задаём log_dir и нужные поля file.*
         let cfg = LoggingConfig {
             log_dir: dir.path().to_path_buf(),
             file: FileConfig {
@@ -280,15 +272,9 @@ mod tests {
             ..Default::default()
         };
 
-        // Should return Ok even if runtime exists (we spawn a background task).
-        let res = super::start_rotation_tasks(&cfg);
-        assert!(
-            res.is_ok(),
-            "start_rotation_tasks should return Ok when runtime present"
-        );
+        super::start_rotation_tasks(&cfg);
 
-        // Let the spawned task spin up a tiny bit (it ticks every hour, but spawn
-        // should not block)
+        // Let the spawned task spin up a tiny bit.
         tokio::task::yield_now().await;
     }
 }

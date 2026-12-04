@@ -1,9 +1,12 @@
 use crate::{CommandExecute, QuickList, Sds, StorageEngine, StoreError, Value};
 
-/// Команда SADD — добавляет элемент во множество.
+/// Adds a member to a set.
 #[derive(Debug)]
 pub struct SAddCommand {
+    /// Key identifying the set
     pub key: String,
+
+    /// Member to add to the set
     pub member: String,
 }
 
@@ -25,10 +28,13 @@ impl CommandExecute for SAddCommand {
     }
 }
 
-/// Команда SREM — удаляет элемент из множества.
+/// Removes a member from a set.
 #[derive(Debug)]
 pub struct SRemCommand {
+    /// Key identifying the set.
     pub key: String,
+
+    /// Member to remove from the set.
     pub member: String,
 }
 
@@ -50,9 +56,10 @@ impl CommandExecute for SRemCommand {
     }
 }
 
-/// Команда SCARD — возвращает количество элементов во множестве.
+/// Returns the number of members in a set.
 #[derive(Debug)]
 pub struct SCardCommand {
+    /// Key identifying the set.
     pub key: String,
 }
 
@@ -73,9 +80,10 @@ impl CommandExecute for SCardCommand {
     }
 }
 
-/// Команда SMEMBERS — возвращает все элементы множества.
+/// Returns all members of a set.
 #[derive(Debug)]
 pub struct SMembersCommand {
+    /// Key identifying the set.
     pub key: String,
 }
 
@@ -103,10 +111,13 @@ impl CommandExecute for SMembersCommand {
     }
 }
 
-/// Команда SISMEMBER — проверяет наличие элемента во множестве.
+/// Checks whether a member exists in a set.
 #[derive(Debug)]
 pub struct SIsMemberCommand {
+    /// Key identifying the set.
     pub key: String,
+
+    /// Member whose existence is being checked.
     pub member: String,
 }
 
@@ -127,10 +138,16 @@ impl CommandExecute for SIsMemberCommand {
     }
 }
 
-/// Команда SRANDMEMBER — возвращает случайный(е) элемент(ы) множества.
+/// Returns one or more randomly selected members from a set.
 #[derive(Debug)]
 pub struct SRandMemberCommand {
+    /// Key identifying the set.
     pub key: String,
+
+    /// Number of members to return.
+    ///
+    /// The sign determines the selection behavior supported by the
+    /// storage engine.
     pub count: isize,
 }
 
@@ -162,10 +179,13 @@ impl CommandExecute for SRandMemberCommand {
     }
 }
 
-/// Команда SPOP — удаляет и возвращает случайный(е) элемент(ы) множества.
+/// Removes and returns one or more randomly selected members from a set.
 #[derive(Debug)]
 pub struct SPopCommand {
+    /// Key identifying the set.
     pub key: String,
+
+    /// Maximum number of members to remove and return.
     pub count: isize,
 }
 
@@ -197,9 +217,10 @@ impl CommandExecute for SPopCommand {
     }
 }
 
-/// Команда SINTER — возвращает пересечение множеств.
+/// Returns the intersection of multiple sets.
 #[derive(Debug)]
 pub struct SInterCommand {
+    /// Keys identifying the sets to intersect.
     pub keys: Vec<String>,
 }
 
@@ -216,9 +237,10 @@ impl CommandExecute for SInterCommand {
     }
 }
 
-/// Команда SUNION — возвращает объединение множеств.
+/// Returns the union of multiple sets.
 #[derive(Debug)]
 pub struct SUnionCommand {
+    /// Keys identifying the sets to combine.
     pub keys: Vec<String>,
 }
 
@@ -235,9 +257,10 @@ impl CommandExecute for SUnionCommand {
     }
 }
 
-/// Команда SDIFF — возвращает разность множеств.
+/// Returns the difference between multiple sets.
 #[derive(Debug)]
 pub struct SDiffCommand {
+    /// Keys identifying the sets used to calculate the difference.
     pub keys: Vec<String>,
 }
 

@@ -1,8 +1,8 @@
-//! Абстракция и диспетчеризация команд Zumic.
+//! Command abstraction and dispatch for Zumic.
 //!
-//! Содержит трейт [`CommandExecute`] для унифицированного выполнения команд и
-//! enum [`Command`], инкапсулирующий все поддерживаемые команды. Это позволяет
-//! обрабатывать любые команды через единый интерфейс.
+//! This module defines [`CommandExecute`] for uniform command execution and
+//! [`Command`] as an enum containing the supported command implementations.
+//! Together, they provide a common interface for dispatching client requests.
 
 use std::time::Instant;
 
@@ -34,158 +34,255 @@ use crate::{
     StorageEngine, StoreError, Value,
 };
 
-/// Обёртка для выполнения команды с дополнительным контекстом.
+/// Executes commands while attaching client and routing context to slow-query
+/// records.
 pub struct CommandExecutor {
+    /// Optional client address associated with the command execution
     pub client_addr: Option<String>,
+
+    /// Optional cluster slot identifier associated with the command execution
     pub slot_id: Option<u16>,
 }
 
+/// Defines the common execution interface implemented by command types.
 pub trait CommandExecute: std::fmt::Debug {
-    /// Выполняет команду, взаимодействуя с хранилищем.
-    ///
-    /// Метод изменяет состояние хранилища (если команда подразумевает
-    /// изменения) и возвращает результат выполнения.
-    ///
-    /// # Параметры
-    /// - `store` — ссылка на хранилище, над которым выполняется команда.
+    /// Executes the command against the supplied storage engine.
     ///
     /// # Errors
-    /// - `Err(StoreError)` — если произошла ошибка при выполнении (например,
-    ///   неверный тип, отсутствие ключа, сбой хранилища).
+    ///
+    /// - `Err(StoreError)` — if execution fails, for example because of a type
+    ///   mismatch, a missing required key, or a storage failure.
     fn execute(
         &self,
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError>;
 
-    /// Возвращает имя команды для logging
+    /// Returns the command name used for logging.
     fn command_name(&self) -> &'static str {
         "UNKNOWN"
     }
 
-    /// Возвращает ключ команды (если есть) для logging
+    /// Returns the primary key associated with the command, if available, for
+    /// logging.
     fn command_key(&self) -> Option<&[u8]> {
         None
     }
 }
 
-/// Перечисление всех поддерживаемых команд Zumic.
-///
-/// Каждый вариант содержит структуру соответствующей команды.
-/// Enum реализует [`CommandExecute`], что позволяет выполнять любую команду
-/// через единый интерфейс.
-///
-/// Обычно используется для парсинга и диспетчеризации команд, полученных от
-/// клиента.
+/// Represents the commands supported by Zumic.
 #[derive(Debug)]
 pub enum Command {
+    /// Sets a key to a value.
     Set(SetCommand),
+    /// Retrieves the value associated with a key.
     Get(GetCommand),
+    /// Sets a key only if it does not exist.
     SetNx(SetNxCommand),
+    /// Sets multiple key-value pairs.
     MSet(MSetCommand),
+    /// Retrieves values for multiple keys.
     MGet(MGetCommand),
+    /// Returns the length of a string value.
     Strlen(StrLenCommand),
+    /// Appends data to a string value.
     Append(AppendCommand),
+    /// Retrieves a substring by index range.
     GetRange(GetRangeCommand),
+    /// Deletes keys.
     Del(DelCommand),
+    /// Checks whether keys exist.
     Exists(ExistsCommand),
+    /// Renames a key.
     Rename(RenameCommand),
+    /// Renames a key only if the destination does not exist.
     Renamenx(RenameNxCommand),
+    /// Removes all keys from the selected database.
     Flushdb(FlushDbCommand),
+    /// Increments an integer value.
     Incr(IncrCommand),
+    /// Increments an integer value by a specified amount.
     Incrby(IncrByCommand),
+    /// Decrements an integer value.
     Decr(DecrCommand),
+    /// Decrements an integer value by a specified amount.
     Decrby(DecrByCommand),
+    /// Increments a numeric value by a floating-point amount.
     Incrbyfloat(IncrByFloatCommand),
+    /// Decrements a numeric value by a floating-point amount.
     Decrbyfloat(DecrByCommand),
+    /// Sets a floating-point value.
     Setfloat(SetFloatCommand),
+    /// Sets a hash field.
     HSet(HSetCommand),
+    /// Retrieves a hash field.
     HGet(HGetCommand),
+    /// Retrieves multiple hash fields.
     HmGet(HmGetCommand),
+    /// Deletes hash fields.
     HDel(HDelCommand),
+    /// Checks whether a hash field exists.
     HExists(HExistsCommand),
+    /// Returns the number of hash fields.
     HLen(HLenCommand),
+    /// Returns hash field names.
     HKeys(HKeysCommand),
+    /// Returns hash field values.
     HVals(HValsCommand),
+    /// Retrieves all hash fields and values.
     HGetall(HGetAllCommand),
+    /// Retrieves random hash fields.
     HRandField(HRandFieldCommand),
+    /// Increments a hash field by an integer amount.
     HIncrBy(HIncrByCommand),
+    /// Increments a hash field by a floating-point amount.
     HIncrByFloat(HIncrByFloatCommand),
+    /// Adds elements to a [`HyperLogLog`].
     HPfAdd(PfAddCommand),
+    /// Estimates the cardinality of [`HyperLogLog`].
     HPfCount(PfCountCommand),
+    /// Merges [`HyperLogLog`].
     HPfMerge(PfMergeCommand),
+    /// Adds members to a set.
     SAdd(SAddCommand),
+    /// Removes members from a set.
     SRem(SRemCommand),
+    /// Returns the number of set members.
     SCard(SCardCommand),
+    /// Retrieves all set members.
     SMembers(SMembersCommand),
+    /// Checks whether a member belongs to a set.
     SIsmember(SIsMemberCommand),
+    /// Retrieves random set members.
     SRandMember(SRandMemberCommand),
+    /// Removes and retrieves random set members.
     SPop(SPopCommand),
+    /// Computes the intersection of sets.
     SInter(SInterCommand),
+    /// Computes the union of sets.
     SUnion(SUnionCommand),
+    /// Computes the difference between sets.
     SDiff(SDiffCommand),
+    /// Adds a member with a score to a sorted set.
     ZAdd(ZAddCommand),
+    /// Removes a member from a sorted set.
     ZRem(ZRemCommand),
+    /// Retrieves sorted set members by ascending score.
     ZRange(ZRangeCommand),
+    /// Retrieves a member's score.
     ZScore(ZScoreCommand),
+    /// Returns the number of sorted set members.
     ZCard(ZCardCommand),
+    /// Retrieves sorted set members by descending score.
     ZRevrange(ZRevRangeCommand),
+    /// Retrieves a member's ascending rank.
     ZRank(ZRankCommand),
+    /// Retrieves a member's descending rank.
     ZRevRank(ZRevRankCommand),
+    /// Counts sorted set members within a score range.
     ZCount(ZCountCommand),
+    /// Increments a sorted set member's score.
     ZIncrBy(ZIncrByCommand),
+    /// Sets a list element by index.
     LSet(LSetCommand),
+    /// Removes matching list elements.
     LRem(LRemCommand),
+    /// Pushes elements onto the head of a list.
     LPush(LPushCommand),
+    /// Pushes elements onto the tail of a list.
     RPush(RPushCommand),
+    /// Removes and retrieves an element from the head of a list.
     LPop(LPopCommand),
+    /// Removes and retrieves an element from the tail of a list.
     RPop(RPopCommand),
+    /// Returns the length of a list.
     LLen(LLenCommand),
+    /// Retrieves a range of list elements.
     LRange(LRangeCommand),
+    /// Authenticates a client.
     Auth(AuthCommand),
+    /// Adds geospatial members.
     GeoAdd(GeoAddCommand),
+    /// Calculates the distance between geospatial members.
     GeoDist(GetDistCommand),
+    /// Retrieves geospatial coordinates.
     GeoPos(GeoPosCommand),
+    /// Retrieves members within a geographic radius.
     GeoRadius(GeoRadiusCommand),
+    /// Retrieves members within a radius of a reference member.
     GeoRadiusByMember(GeoRadiusByMemberCommand),
+    /// Sets a bit at a specified offset.
     SetBit(SetBitCommand),
+    /// Retrieves a bit at a specified offset.
     GetBit(GetBitCommand),
+    /// Counts set bits in a string.
     BitCount(BitCountCommand),
+    /// Performs a bitwise operation on strings.
     BitOp(BitOpCommand),
+    /// Finds the position of a bit value.
     BitPos(BitPosCommand),
+    /// Subscribes to channels.
     Subscribe(SubscribeCommand),
+    /// Unsubscribes from channels.
     Unsubscribe(UnsubscribeCommand),
+    /// Publishes a message to a channel.
     Publish(PublishCommand),
+    /// Subscribes to channel patterns.
     PSubscribe(PSubscribeCommand),
+    /// Unsubscribes from channel patterns.
     PUnsubscribe(PUnsubscribeCommand),
+    /// Executes Pub/Sub introspection commands.
     PubSub(PubSubCommand),
+    /// Checks server responsiveness.
     Ping(PingCommand),
+    /// Returns the supplied message.
     Echo(EchoCommand),
+    /// Returns the number of keys in the selected database.
     DbSize(DbSizeCommand),
+    /// Returns server information.
     Info(InfoCommand),
+    /// Returns the server time.
     Time(TimeCommand),
+    /// Selects a database.
     Select(SelectCommand),
+    /// Performs a synchronous database save.
     Save(SaveCommand),
+    /// Requests a background database save.
     BgSave(BgSaveCommand),
+    /// Requests server shutdown.
     Shutdown(ShutdownCommand),
+    /// Adds an entry to a stream.
     XAdd(XAddCommand),
+    /// Reads entries from streams.
     XRead(XReadCommand),
+    /// Retrieves stream entries in ascending ID order.
     XRange(XRangeCommand),
+    /// Retrieves stream entries in descending ID order.
     XRevRange(XRevRangeCommand),
+    /// Returns the number of entries in a stream.
     XLen(XLenCommand),
+    /// Deletes stream entries.
     XDel(XDelCommand),
+    /// Trims a stream to a specified length.
     XTrim(XTrimCommand),
+    /// Creates a consumer group for a stream.
     XGroupCreate(XGroupCreateCommand),
+    /// Acknowledges stream entries processed by a consumer group.
     XAck(XAckCommand),
+    /// Creates a time series.
     TsCreate(TsCreateCommand),
+    /// Adds a sample to a time series.
     TsAdd(TsAddCommand),
+    /// Retrieves the latest sample from a time series.
     TsGet(TsGetCommand),
+    /// Retrieves time-series samples within a range.
     TsRange(TsRangeCommand),
+    /// Deletes time-series samples within a range.
     TsDel(TsDelCommand),
 }
 
 impl Command {
     #[allow(clippy::too_many_lines)]
-    /// Возвращает имя команды.
+    /// Returns the protocol name associated with this command variant.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
@@ -296,7 +393,9 @@ impl Command {
     }
 
     #[allow(clippy::too_many_lines)]
-    /// Возвращает ключ команды (если есть).
+    #[allow(clippy::redundant_closure_for_method_calls)]
+    #[allow(clippy::match_same_arms)]
+    /// Returns the primary key associated with this command, if any.
     #[must_use]
     pub fn key(&self) -> Option<&[u8]> {
         match self {
@@ -409,21 +508,26 @@ impl Command {
 
 impl CommandExecute for Command {
     #[allow(clippy::too_many_lines)]
+    #[allow(clippy::redundant_closure_for_method_calls)]
+    #[allow(clippy::match_same_arms)]
+    /// Dispatches the command to its concrete implementation and tracks
+    /// execution time.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the error produced by the selected command implementation.
     fn execute(
         &self,
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let start = Instant::now();
         let command_name = self.name();
-        // Создаём tracker
         let mut tracker = SlowQueryTracker::new(command_name);
 
-        // Добавляем key если есть
         if let Some(key) = self.key() {
             tracker.with_field("key", String::from_utf8_lossy(key));
         }
 
-        // Выполняем команду
         let result = match self {
             Command::Set(cmd) => cmd.execute(store),
             Command::Get(cmd) => cmd.execute(store),
@@ -530,8 +634,6 @@ impl CommandExecute for Command {
             Command::TsDel(cmd) => cmd.execute(store),
         };
 
-        // Добавляем result / error в tracker (используем ссылку, чтобы не перемещать
-        // `result`)
         match &result {
             Ok(_) => {
                 tracker.with_field("result", "success");
@@ -542,26 +644,27 @@ impl CommandExecute for Command {
             }
         }
 
-        // Измеряем длительность и кладём в трекер (мс)
         let elapsed_ms = start.elapsed().as_millis();
-        tracker.with_field("duration_ms", format!("{elapsed_ms}"));
 
-        // tracker.finish() вызывается автоматически при drop
-        // если команда медленная - она будет залогирована
+        tracker.with_field("duration_ms", format!("{elapsed_ms}"));
 
         result
     }
 
+    /// Returns the command name.
     fn command_name(&self) -> &'static str {
         self.name()
     }
 
+    /// Returns the primary command key, if available.
     fn command_key(&self) -> Option<&[u8]> {
         self.key()
     }
 }
 
 impl CommandExecutor {
+    /// Creates an executor without client or slot metadata.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             client_addr: None,
@@ -569,6 +672,7 @@ impl CommandExecutor {
         }
     }
 
+    /// Associates a client address with subsequent command executions.
     #[must_use]
     pub fn with_client_addr(
         mut self,
@@ -578,8 +682,9 @@ impl CommandExecutor {
         self
     }
 
+    /// Associates a cluster slot identifier with subsequent command executions.
     #[must_use]
-    pub fn with_slot_id(
+    pub const fn with_slot_id(
         mut self,
         slot_id: u16,
     ) -> Self {
@@ -587,9 +692,11 @@ impl CommandExecutor {
         self
     }
 
-    /// Выполняет команду с slow query tracking и контекстом.
+    /// Executes a command and records its execution context and timing.
     ///
     /// # Errors
+    ///
+    /// - Returns the error produced by the command implementation.
     pub fn execute(
         &self,
         command: &Command,
@@ -597,8 +704,6 @@ impl CommandExecutor {
     ) -> Result<Value, StoreError> {
         let start = Instant::now();
         let command_name = command.name();
-
-        // Создаём tracker с полным контекстом
         let mut tracker = SlowQueryTracker::new(command_name);
 
         if let Some(ref addr) = self.client_addr {
@@ -613,10 +718,8 @@ impl CommandExecutor {
             tracker.with_field("key", String::from_utf8_lossy(key));
         }
 
-        // Выполняем команду
         let result = command.execute(store);
 
-        // Добавляем результат
         match result {
             Ok(_) => {
                 tracker.with_field("result", "success");
@@ -627,8 +730,8 @@ impl CommandExecutor {
             }
         }
 
-        // Измеряем длительность и кладём в трекер (мс)
         let elapsed_ms = start.elapsed().as_millis();
+
         tracker.with_field("duration_ms", format!("{elapsed_ms}"));
 
         result

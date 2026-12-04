@@ -1,3 +1,8 @@
+//! Bitmap data structures.
+//!
+//! Re-exports the core [`Bitmap`] bit array, its shared lookup tables, and the
+//! SIMD-accelerated population-count helpers.
+
 pub mod bitmap_base;
 pub mod bitmap_common;
 pub mod bitmap_simd;

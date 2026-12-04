@@ -1,3 +1,5 @@
+//! AOF entry integrity validation and repair support.
+
 /// The result of validating an AOF record.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValidationResult {
@@ -64,9 +66,12 @@ pub struct IntegrityStats {
     pub skipped: usize,
 }
 
-/// Валидатор для проверки целостности AOF записей.
+/// Validator for AOF record integrity.
 pub struct AofValidator {
+    /// CRC32 calculator used for checksum computation and verification.
     crc32: Crc32,
+
+    /// Integrity statistics accumulated during validation.
     stats: IntegrityStats,
 }
 
@@ -235,15 +240,15 @@ impl AofValidator {
         &self,
         data: &[u8],
     ) -> ValidationResult {
-        // Минимальный размер: op(1) + checksum(4) + key_len(4) = 9 байт
+        // Minimum record size: op(1) + checksum(4) + key_len(4) = 9 bytes.
         if data.len() < 9 {
             return ValidationResult::Truncated;
         }
 
-        // позиция внутри data
+        // Position within the record data.
         let mut pos: usize = 0;
 
-        // Читаем операцию
+        // Read the operation.
         let op = data[pos];
 
         pos = match pos.checked_add(1) {
@@ -251,13 +256,13 @@ impl AofValidator {
             None => return ValidationResult::Truncated,
         };
 
-        // Проверяем тип операции
+        // Check the operation type.
         if op != 1 && op != 2 {
             // Set = 1, Del = 2
             return ValidationResult::UnknownOperation(op);
         }
 
-        // Читаем checksum (4 байта) — убедимся, что есть 4 байта после pos
+        // Read the checksum (4 bytes) — confirm there are 4 bytes after `pos`.
         let checksum_start = pos;
 
         if checksum_start
@@ -274,19 +279,19 @@ impl AofValidator {
             data[checksum_start + 3],
         ]);
 
-        // продвигаем pos после checksum
+        // Advance `pos` past the checksum.
         pos = checksum_start + 4;
 
-        // Остальная часть записи (для checksum вычисления) — payload начинается после
-        // checksum
+        // The rest of the record (for checksum computation) — the payload
+        // starts after the checksum.
         let payload = &data[pos..];
 
-        // Проверяем что есть достаточно данных для key_len
+        // Confirm there are enough bytes for the key length.
         if payload.len() < 4 {
             return ValidationResult::Truncated;
         }
 
-        // Читаем key_len
+        // Read the key length.
         let key_len = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
 
         // check 4 + key_len doesn't overflow and payload has enough bytes
@@ -298,9 +303,9 @@ impl AofValidator {
             return ValidationResult::Truncated;
         }
 
-        // Для SET операции проверяем val_len
+        // For SET operations, check the value length.
         if op == 1 {
-            // need at least 4 more bytes for val_len after key
+            // Need at least 4 more bytes for the value length after the key.
             let Some(need) = after_key.checked_add(4) else {
                 return ValidationResult::Truncated;
             };
@@ -330,7 +335,7 @@ impl AofValidator {
             }
         }
 
-        // Вычисляем checksum для payload
+        // Compute the checksum for the payload.
         let actual_checksum = self.crc32.checksum(payload);
 
         if actual_checksum == expected_checksum {

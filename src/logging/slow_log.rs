@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, LazyLock,
     },
     time::{Duration, Instant},
 };
@@ -27,11 +27,11 @@ macro_rules! track_slow_query {
     }};
 }
 
-lazy_static::lazy_static! {
-    pub static ref SLOW_LOG_CONFIG: parking_lot::RwLock<SlowLogConfig> = parking_lot::RwLock::new(SlowLogConfig::default());
+pub static SLOW_LOG_CONFIG: LazyLock<parking_lot::RwLock<SlowLogConfig>> =
+    LazyLock::new(|| parking_lot::RwLock::new(SlowLogConfig::default()));
 
-    pub static ref SLOW_LOG_METRICS: Arc<SlowLogMetrics> = Arc::new(SlowLogMetrics::new());
-}
+pub static SLOW_LOG_METRICS: LazyLock<Arc<SlowLogMetrics>> =
+    LazyLock::new(|| Arc::new(SlowLogMetrics::new()));
 
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -307,7 +307,7 @@ impl SlowQueryEntry {
     }
 
     #[must_use]
-    pub fn with_slot_id(
+    pub const fn with_slot_id(
         mut self,
         slot_id: u16,
     ) -> Self {
@@ -371,6 +371,7 @@ pub fn set_command_threshold(
     threshold: Duration,
 ) {
     let mut config = SLOW_LOG_CONFIG.write();
+
     config.command_thresholds.insert(command.into(), threshold);
 }
 
@@ -394,7 +395,9 @@ mod tests {
             .total_slow_queries
             .store(0, Ordering::Relaxed);
         SLOW_LOG_METRICS.sampled_queries.store(0, Ordering::Relaxed);
+
         let mut counters = SLOW_LOG_METRICS.command_counters.lock();
+
         counters.clear();
     }
 
@@ -407,19 +410,23 @@ mod tests {
             threshold: Duration::from_millis(1),
             ..Default::default()
         };
+
         update_config(config);
 
         // Быстрый запрос (не должен регистрироваться)
         let tracker = SlowQueryTracker::new("GET");
+
         thread::sleep(Duration::from_millis(5));
         tracker.finish();
 
         // Медленный запрос (должен регистрироваться в журнале)
         let tracker = SlowQueryTracker::new("SLOW_GET");
+
         thread::sleep(Duration::from_millis(30));
         tracker.finish();
 
         let stats = get_metrics();
+
         assert!(stats.total_slow_queries > 0);
     }
 
@@ -430,6 +437,7 @@ mod tests {
         set_command_threshold("EXPENSIVE_OP", Duration::from_millis(200));
 
         let config = get_config();
+
         assert_eq!(
             config.command_thresholds.get("EXPENSIVE_OP"),
             Some(&Duration::from_millis(200))
@@ -447,6 +455,7 @@ mod tests {
 
         // Should serialize to JSON
         let json = serde_json::to_string(&entry).unwrap();
+
         assert!(json.contains("SET"));
         assert!(json.contains("150"));
     }
@@ -460,6 +469,7 @@ mod tests {
         SLOW_LOG_METRICS.record_slow_query("CMDY");
 
         let stats = get_metrics();
+
         assert_eq!(stats.total_slow_queries, 3);
         assert_eq!(stats.command_counts.get("CMDX").copied().unwrap_or(0), 2);
         assert_eq!(stats.command_counts.get("CMDY").copied().unwrap_or(0), 1);
@@ -474,13 +484,14 @@ mod tests {
             max_args_len: 3,
             ..Default::default()
         };
+
         update_config(cfg);
 
         let entry = SlowQueryEntry::new("SET".to_string(), Duration::from_millis(150))
             .with_args(vec!["long_argument".to_string(), "ok".to_string()])
             .with_error("boom".to_string());
-
         let json = serde_json::to_string(&entry).unwrap();
+
         // должна содержать пометку об ошибке
         assert!(json.contains("error") || json.contains("boom"));
         // усечённый аргумент должен содержать "..."
@@ -492,6 +503,7 @@ mod tests {
         reset_globals();
 
         let mut t = SlowQueryTracker::new("FIELD_CMD");
+
         t.with_field("user", "anton");
         thread::sleep(Duration::from_millis(2));
         t.finish();

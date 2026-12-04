@@ -7,22 +7,29 @@ use crate::{ErrorExt, StatusCode};
 pub enum ZspEncodeError {
     /// Невалидные данные для кодирования
     InvalidData { reason: String },
+
     /// Невалидное состояние энкодера
     InvalidState { reason: String },
+
     /// Превышен лимит размера
     SizeLimit {
         data_type: String,
         current: usize,
         max: usize,
     },
+
     /// Превышен лимит глубины вложенности
     DepthLimit { current: usize, max: usize },
+
     /// Ошибка компрессии
     CompressionError { reason: String },
+
     /// Ошибка сериализации (вложенный enum)
     SerializationError { inner: ZspSerializationError },
+
     /// Строка содержит недопустимые символы
     InvalidStringFormat { reason: String },
+
     /// Ошибка I/O при кодировании — сохраняем оригинальный std::io::Error как
     /// источник
     IoError { source: io::Error },
@@ -33,22 +40,31 @@ pub enum ZspEncodeError {
 pub enum ZspDecodeError {
     /// Невалидное состояние декодера
     InvalidState { reason: String },
+
     /// Невалидные данные
     InvalidData { reason: String },
+
     /// Неожиданный конец данных
     UnexpectedEof { context: String },
+
     /// Невалидная UTF-8 кодировка
     InvalidUtf8 { context: String },
+
     /// Невалидное целое число
     InvalidInteger { context: String },
+
     /// Невалидное число с плавающей точкой
     InvalidFloat { context: String },
+
     /// Невалидное булево значение
     InvalidBoolean { context: String },
+
     /// Превышена максимальная глубина массивов
     MaxArrayDepthExceeded { depth: usize },
+
     /// Невалидный тип фрейма
     InvalidFrameType { type_id: u8 },
+
     /// Превышен лимит размера
     SizeLimit {
         data_type: String,
@@ -57,6 +73,7 @@ pub enum ZspDecodeError {
     },
     /// Превышен лимит глубины
     DepthLimit { current: usize, max: usize },
+
     /// Повреждение данных
     Corruption {
         position: usize,
@@ -70,30 +87,41 @@ pub enum ZspDecodeError {
 pub enum ZspParserError {
     /// Неизвестная команда
     UnknownCommand { command: String },
+
     /// Неверное количество аргументов
     WrongArgCount {
         command: String,
         expected: usize,
         got: usize,
     },
+
     /// Специфичная ошибка для MSET (как в старой версии)
     MSetWrongArgCount,
+
     /// Команда должна быть строкой
     CommandMustBeString,
+
     /// Ожидался массив как формат команды
     ExpectedArray,
+
     /// Невалидный ключ
     InvalidKey { command: String, reason: String },
+
     /// Невалидная UTF-8 кодировка
     InvalidUtf8,
+
     /// Команда требует согласования версии
     RequiresVersionNegotiation { command: String },
+
     /// Неожиданный handshake фрейм
     UnexpectedHandshake { context: String },
+
     /// Команда не реализована
     CommandNotImplemented { command: String },
+
     /// Расширенные типы не реализованы
     ExtendedTypeNotImplemented,
+
     /// Невалидный тип значения
     InvalidValueType { command: String, reason: String },
 }
@@ -103,10 +131,13 @@ pub enum ZspParserError {
 pub enum ZspSerializationError {
     /// Требуется согласование версии перед сериализацией
     RequiresVersionNegotiation,
+
     /// Ошибка JSON-сериализации
     JsonError { reason: String },
+
     /// Ошибка конвертации данных перед сериализацией
     ConversionError { reason: String },
+
     /// Недопустимый тип данных для сериализации
     InvalidDataType { type_name: String },
 }
@@ -463,6 +494,7 @@ mod tests {
         let err = ZspEncodeError::InvalidData {
             reason: "bad payload".to_string(),
         };
+
         assert_eq!(format!("{}", err), "Invalid data for encoding: bad payload");
     }
 
@@ -473,6 +505,7 @@ mod tests {
             current: 10,
             max: 5,
         };
+
         assert_eq!(format!("{}", err), "Size limit exceeded for blob: 10 > 5");
     }
 
@@ -482,6 +515,7 @@ mod tests {
             reason: "invalid json".to_string(),
         };
         let enc: ZspEncodeError = ZspEncodeError::from(inner.clone());
+
         // Display должен включать Display вложенного inner
         assert_eq!(
             format!("{}", enc),
@@ -490,6 +524,7 @@ mod tests {
 
         // metrics_tags должен содержать serialization_kind = "json"
         let tags = enc.metrics_tags();
+
         assert!(tags
             .iter()
             .any(|(k, v)| *k == "serialization_kind" && v == "json"));
@@ -499,11 +534,14 @@ mod tests {
     fn test_from_from_io_error_and_source() {
         let io_err = io::Error::new(io::ErrorKind::Other, "disk failure");
         let enc = ZspEncodeError::from(io_err);
+
         // Display содержит текст io error
         assert!(format!("{}", enc).contains("I/O error during encoding: disk failure"));
+
         // source() вызываем через квалифицированное имя трейта — это надёжно и
         // устраняет E0599
         let src = std::error::Error::source(&enc).expect("expected source");
+
         assert_eq!(src.to_string(), "disk failure");
     }
 
@@ -514,6 +552,7 @@ mod tests {
             expected: "A".to_string(),
             found: "B".to_string(),
         };
+
         assert_eq!(
             format!("{}", d),
             "Data corruption at position 5: expected A, found B"
@@ -529,6 +568,7 @@ mod tests {
             max: 10,
         };
         let tags = d.metrics_tags();
+
         assert!(tags
             .iter()
             .any(|(k, v)| *k == "data_type" && v == "payload"));
@@ -537,6 +577,7 @@ mod tests {
     #[test]
     fn test_parser_mset_wrong_argcount_metrics_and_client_message() {
         let p = ZspParserError::MSetWrongArgCount;
+
         assert_eq!(
             p.client_message(),
             "Wrong number of arguments for MSET: arguments must be key-value pairs"
@@ -544,6 +585,7 @@ mod tests {
         assert_eq!(p.status_code(), StatusCode::InvalidArgs);
 
         let tags = p.metrics_tags();
+
         assert!(tags.iter().any(|(k, v)| *k == "command" && v == "MSET"));
     }
 
@@ -553,6 +595,7 @@ mod tests {
             reason: "broken".to_string(),
         };
         let any_ref: &dyn Any = (&err).as_any();
+
         assert!(any_ref.downcast_ref::<ZspEncodeError>().is_some());
     }
 
@@ -562,6 +605,7 @@ mod tests {
             context: "not an int".to_string(),
         };
         let any_ref: &dyn Any = (&err).as_any();
+
         assert!(any_ref.downcast_ref::<ZspDecodeError>().is_some());
     }
 
@@ -571,6 +615,7 @@ mod tests {
             command: "FOO".to_string(),
         };
         let any_ref: &dyn Any = (&err).as_any();
+
         assert!(any_ref.downcast_ref::<ZspParserError>().is_some());
     }
 
@@ -580,11 +625,14 @@ mod tests {
             reason: "bad conversion".to_string(),
         };
         let enc = ZspEncodeError::from(inner.clone());
+
         assert_eq!(
             format!("{}", enc),
             "Serialization error: Data conversion error: bad conversion"
         );
+
         let tags = enc.metrics_tags();
+
         assert!(tags
             .iter()
             .any(|(k, v)| *k == "serialization_kind" && v == "conversion"));

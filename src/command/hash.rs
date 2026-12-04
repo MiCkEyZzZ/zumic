@@ -4,10 +4,13 @@ use rand::seq::IteratorRandom;
 
 use crate::{CommandExecute, QuickList, Sds, SmartHash, StorageEngine, StoreError, Value};
 
-/// Команда HSET — устанавливает одно или несколько полей хеша.
+/// Sets one or more fields in a hash stored under the specified key.
 #[derive(Debug)]
 pub struct HSetCommand {
+    /// Key identifying the hash in the storage engine
     pub key: String,
+
+    /// Field-value pairs to insert or update
     pub entries: Vec<(String, String)>,
 }
 
@@ -59,10 +62,13 @@ impl CommandExecute for HSetCommand {
     }
 }
 
-/// Команда HGET — получает значение поля из хеша.
+/// Retrieves the value associated with a field in a hash.
 #[derive(Debug)]
 pub struct HGetCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Name of the field to retrieve.
     pub field: String,
 }
 
@@ -92,10 +98,13 @@ impl CommandExecute for HGetCommand {
     }
 }
 
-/// Команда HMGET - получает значения нескольких полей хеша.
+/// Retrieves the values of multiple fields from a hash.
 #[derive(Debug)]
 pub struct HmGetCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Names of the fields to retrieve, in the requested order.
     pub fields: Vec<String>,
 }
 
@@ -131,10 +140,13 @@ impl CommandExecute for HmGetCommand {
     }
 }
 
-/// Команда HDEL — удаляет поле из хеша.
+/// Removes one or more fields from a hash.
 #[derive(Debug)]
 pub struct HDelCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Names of the fields to remove.
     pub fields: Vec<String>,
 }
 
@@ -174,10 +186,13 @@ impl CommandExecute for HDelCommand {
     }
 }
 
-/// Команда HEXISTS — проверяет существование поля в хеше.
+/// Checks whether a field exists in a hash.
 #[derive(Debug)]
 pub struct HExistsCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Name of the field to check.
     pub field: String,
 }
 
@@ -201,9 +216,10 @@ impl CommandExecute for HExistsCommand {
     }
 }
 
-/// Команда HLEN — возвращает количество полей в хеше.
+/// Returns the number of fields stored in a hash.
 #[derive(Debug)]
 pub struct HLenCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
 }
 
@@ -231,9 +247,10 @@ impl CommandExecute for HLenCommand {
     }
 }
 
-/// Команда HKEYS — возвращает список всех полей хеша.
+/// Retrieves all field names from a hash.
 #[derive(Debug)]
 pub struct HKeysCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
 }
 
@@ -259,9 +276,10 @@ impl CommandExecute for HKeysCommand {
     }
 }
 
-/// Команда HVALS — возвращает список всех значений хеша.
+/// Retrieves all values stored in a hash.
 #[derive(Debug)]
 pub struct HValsCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
 }
 
@@ -287,11 +305,10 @@ impl CommandExecute for HValsCommand {
     }
 }
 
-/// Команда HGETALL — получает все поля и значения хеша.
-///
-/// Ключи сортируются по алфавиту для предсказуемого порядка (важно для тестов).
+/// Retrieves all fields and values from a hash.
 #[derive(Debug)]
 pub struct HGetAllCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
 }
 
@@ -326,13 +343,23 @@ impl CommandExecute for HGetAllCommand {
     }
 }
 
-/// Команда HRANDFIELD — возвращает одно или несколько случайных полей хеша.
-/// Если count отрицательный — возвращает ровно |count| элементов, повторения
-/// возможны.
+/// Retrieves one or more randomly selected fields from a hash.
+///
+/// A negative count requests exactly `count.unsigned_abs()` selections and
+/// allows duplicate fields. A non-negative count selects up to that many
+/// distinct fields.
 #[derive(Debug)]
 pub struct HRandFieldCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Number of fields to select.
+    ///
+    /// A negative value allows duplicate selections. `None` selects a single
+    /// field and returns it as a string.
     pub count: Option<i64>,
+
+    /// Whether each selected field should be accompanied by its value.
     pub with_values: bool,
 }
 
@@ -393,11 +420,16 @@ impl CommandExecute for HRandFieldCommand {
     }
 }
 
-/// Команда HINCRBY — автомарно увеличивает целочисленное поле хеша.
+/// Atomically increments an integer field in a hash.
 #[derive(Debug)]
 pub struct HIncrByCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Name of the field to increment.
     pub field: String,
+
+    /// Signed integer amount to add to the field's current value.
     pub increment: i64,
 }
 
@@ -443,11 +475,16 @@ impl CommandExecute for HIncrByCommand {
     }
 }
 
-/// Команда HINCRBYFLOAT — атомарно увеличивает поле с плавающей точкой.
+/// Atomically increments a floating-point field in a hash.
 #[derive(Debug)]
 pub struct HIncrByFloatCommand {
+    /// Key identifying the hash in the storage engine.
     pub key: String,
+
+    /// Name of the field to increment.
     pub field: String,
+
+    /// Floating-point amount to add to the field's current value.
     pub increment: f64,
 }
 

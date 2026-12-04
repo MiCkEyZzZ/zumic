@@ -1,3 +1,8 @@
+//! Append-only stream of time-ordered entries.
+//!
+//! Provides [`StreamId`] identifiers, [`StreamEntry`] values, and the
+//! [`Stream`] collection with insertion, range queries, and ordered iteration.
+
 use std::{
     collections::{HashMap, VecDeque},
     sync::atomic::{AtomicU64, Ordering},
@@ -48,13 +53,13 @@ impl Stream {
         }
     }
 
-    /// Appends a new entry to the stream.
+    /// Appends a new entry to the stream and returns its generated ID.
     pub fn add(
         &mut self,
         data: HashMap<String, Value>,
     ) -> StreamId {
         let ms_time = Self::current_millis();
-        // Получаем следующий sequence атомарно (с использованием Relaxed порядка)
+        // Obtain the next sequence atomically (using Relaxed ordering).
         let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
         let id = StreamId { ms_time, sequence };
 
@@ -95,6 +100,10 @@ impl Stream {
     }
 
     /// Returns the current system time in milliseconds since the Unix epoch.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system clock is set before the Unix epoch.
     fn current_millis() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

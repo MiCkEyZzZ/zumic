@@ -1,3 +1,9 @@
+//! Core geospatial types and the [`GeoSet`] collection.
+//!
+//! Provides geographic points and entries, radius and bounding-box query
+//! options, and a named member set backed by both an R-tree and geohash
+//! buckets.
+
 use std::collections::HashMap;
 
 use crate::database::{
@@ -424,6 +430,7 @@ impl GeoSet {
         results
     }
 
+    #[allow(clippy::needless_pass_by_value)]
     /// Performs a radius query using geohash buckets and Haversine distance.
     fn radius_with_geohash(
         &self,
@@ -467,6 +474,7 @@ impl GeoSet {
             .collect()
     }
 
+    #[allow(clippy::needless_pass_by_value)]
     /// Collects candidate entries for a radius query using geohash buckets.
     fn radius_candidates_geohash(
         &self,
@@ -497,6 +505,7 @@ impl GeoSet {
             .into_iter()
             .filter_map(|member| {
                 let point = *self.member_index.get(&member)?;
+
                 Some(GeoEntry {
                     member,
                     point,
@@ -583,19 +592,14 @@ impl GeoSet {
     #[must_use]
     pub fn geohash_stats(&self) -> GeohashStats {
         let bucket_count = self.geohash_index.len();
-        let total_members: usize = self.geohash_index.values().map(|v| v.len()).sum();
+        let total_members: usize = self.geohash_index.values().map(Vec::len).sum();
         let avg_bucket_size = if bucket_count > 0 {
             total_members as f64 / bucket_count as f64
         } else {
             0.0
         };
 
-        let max_bucket_size = self
-            .geohash_index
-            .values()
-            .map(|v| v.len())
-            .max()
-            .unwrap_or(0);
+        let max_bucket_size = self.geohash_index.values().map(Vec::len).max().unwrap_or(0);
 
         GeohashStats {
             bucket_count,
@@ -722,8 +726,8 @@ mod tests {
 
     #[test]
     fn test_encode_decode_roundtrip() {
-        let lon = 13.361389;
-        let lat = 38.115556;
+        let lon = 13.361_389;
+        let lat = 38.115_556;
         let hash = encode_geohash_bits(lon, lat);
         let (lon2, lat2) = decode_geohash_bits(hash);
 
@@ -816,8 +820,9 @@ mod tests {
     fn test_bulk_load_performance() {
         let entries: Vec<GeoEntry> = (0..1000)
             .map(|i| {
-                let lon = (i % 100) as f64 * 0.1;
-                let lat = (i / 100) as f64 * 0.1;
+                let lon = f64::from(i % 100) * 0.1;
+                let lat = f64::from(i / 100) * 0.1;
+
                 GeoEntry {
                     member: format!("P{i}"),
                     point: GeoPoint { lon, lat },
@@ -881,8 +886,8 @@ mod tests {
         let mut gs = GeoSet::new();
 
         for i in 0..100 {
-            let lon = (i % 10) as f64 * 0.01;
-            let lat = (i % 10) as f64 * 0.01;
+            let lon = f64::from(i % 10) * 0.01;
+            let lat = f64::from(i % 10) * 0.01;
 
             gs.add(format!("P{i}"), lon, lat);
         }
@@ -916,7 +921,7 @@ mod tests {
         let mut gs = GeoSet::new();
 
         for i in 0..50 {
-            gs.add(format!("P{i}"), (i as f64) * 0.1, 0.0);
+            gs.add(format!("P{i}"), f64::from(i) * 0.1, 0.0);
         }
 
         let stats = gs.geohash_stats();
@@ -931,8 +936,8 @@ mod tests {
         let mut gs = GeoSet::new();
 
         for i in 0..1000 {
-            let lon = (i % 100) as f64 * 0.01;
-            let lat = (i / 100) as f64 * 0.01;
+            let lon = f64::from(i % 100) * 0.01;
+            let lat = f64::from(i / 100) * 0.01;
 
             gs.add(format!("P{i}"), lon, lat);
         }
@@ -1004,8 +1009,9 @@ mod tests {
         let mut gs = GeoSet::new();
 
         for i in 0..100 {
-            let lon = (i % 10) as f64 * 0.01;
-            let lat = (i / 10) as f64 * 0.01;
+            let lon = f64::from(i % 10) * 0.01;
+            let lat = f64::from(i / 10) * 0.01;
+
             gs.add(format!("P{i}"), lon, lat);
         }
 

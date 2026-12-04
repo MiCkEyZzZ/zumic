@@ -1,9 +1,12 @@
 use super::CommandExecute;
 
-/// Команда PFADD добавляет элементы в структуру [`HyperLogLog`].
+/// Adds elements to a [`HyperLogLog`] data structure.
 #[derive(Debug)]
 pub struct PfAddCommand {
+    /// Key identifying the [`HyperLogLog`] structure in the storage engine
     pub key: String,
+
+    /// Elements to add to the [`HyperLogLog`] structure
     pub elements: Vec<String>,
 }
 
@@ -20,10 +23,10 @@ impl CommandExecute for PfAddCommand {
     }
 }
 
-/// Команда PFCOUNT возвращает приблизительное количество уникальных элементов в
-/// [`HyperLogLog`].
+/// Returns the approximate cardinality of a [`HyperLogLog`] data structure.
 #[derive(Debug)]
 pub struct PfCountCommand {
+    /// Key identifying the [`HyperLogLog`] structure in the storage engine.
     pub key: String,
 }
 
@@ -40,10 +43,14 @@ impl CommandExecute for PfCountCommand {
     }
 }
 
-/// Команда PFMERGE объединяет несколько [`HyperLogLog`] структур в одну.
+/// Merges multiple [`HyperLogLog`] data structures into a destination
+/// structure.
 #[derive(Debug)]
 pub struct PfMergeCommand {
+    /// Key identifying the destination [`HyperLogLog`] structure.
     pub data: String,
+
+    /// Keys identifying the source [`HyperLogLog`] structures to merge.
     pub sources: Vec<String>,
 }
 

@@ -3,11 +3,16 @@ use std::ops::Not;
 use super::CommandExecute;
 use crate::{database::Bitmap, Sds, StorageEngine, StoreError, Value};
 
-/// Команда SETBIT — устанавливает значение бита по смещению.
+/// Sets the value of a bit at the specified offset in a bitmap.
 #[derive(Debug)]
 pub struct SetBitCommand {
+    /// Key identifying the bitmap in the storage engine
     pub key: String,
+
+    /// Zero-based offset of the bit to update
     pub offset: usize,
+
+    /// New value to assign to the bit
     pub value: bool,
 }
 
@@ -32,10 +37,13 @@ impl CommandExecute for SetBitCommand {
     }
 }
 
-/// Команда GETBIT — получает значение бита по смещению.
+/// Retrieves the value of a bit at the specified offset in a bitmap.
 #[derive(Debug)]
 pub struct GetBitCommand {
+    /// Key identifying the bitmap in the storage engine
     pub key: String,
+
+    /// Zero-based offset of the bit to retrieve
     pub offset: usize,
 }
 
@@ -58,11 +66,16 @@ impl CommandExecute for GetBitCommand {
     }
 }
 
-/// Команда BITCOUNT — считает количество установленных битов в диапазоне.
+/// Counts the number of set bits within a specified range of a bitmap
 #[derive(Debug)]
 pub struct BitCountCommand {
+    /// Key identifying the bitmap in the storage engine
     pub key: String,
+
+    /// Inclusive start offset of the range
     pub start: usize,
+
+    /// Exclusive end offset of the range
     pub end: usize,
 }
 
@@ -85,11 +98,16 @@ impl CommandExecute for BitCountCommand {
     }
 }
 
-/// Команда BITOP — выполняет побитовые операции (AND, OR, XOR, NOT) над bitmap.
+/// Performs a bitwise operation on one or more bitmaps and stores the result.
 #[derive(Debug)]
 pub struct BitOpCommand {
+    /// Bitwise operation to perform: `AND`, `OR`, `XOR`, or `NOT`
     pub op: String,
+
+    /// Key under which the resulting bitmap is stored
     pub dest: String,
+
+    /// Keys identifying the source bitmaps
     pub keys: Vec<String>,
 }
 
@@ -139,12 +157,19 @@ impl CommandExecute for BitOpCommand {
     }
 }
 
-/// Команда BITPOS — находит позицию первого бита со значением 0 или 1 в bitmap.
+/// Searches for the first occurrence of a specified bit value in a bitmap.
 #[derive(Debug)]
 pub struct BitPosCommand {
+    /// Key identifying the bitmap in the storage engine
     pub key: String,
+
+    /// Bit value to search for (`false` for zero or `true` for one)
     pub bit: bool,
+
+    /// Optional inclusive start offset of the search range
     pub start: Option<usize>,
+
+    /// Optional end offset of the search range
     pub end: Option<usize>,
 }
 

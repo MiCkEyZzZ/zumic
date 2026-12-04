@@ -243,14 +243,14 @@ fn test_occupied_remove_deletes_entry() {
 fn test_occupied_remove_head_of_chain() {
     let mut d: Dict<u32, u32> = Dict::new();
 
-    // Принудительно вставляем несколько элементов.
+    // Insert multiple entries.
     for i in 0..16u32 {
         d.insert(i, i);
     }
 
-    // Удаляем первый и проверяем, что остальные целы.
+    // Remove the first entry and verify that the remaining entries are intact.
     if let Entry::Occupied(e) = d.entry(0) {
-        e.remove();
+        assert_eq!(e.remove(), 0);
     }
 
     assert_eq!(d.get(&0), None);
@@ -269,12 +269,14 @@ fn test_occupied_remove_inside_chain() {
     for i in 0..20u32 {
         d.insert(i, i * 10);
     }
-    // Удаляем каждый второй.
+
+    // Remove every second entry.
     for i in (0..20u32).step_by(2) {
         if let Entry::Occupied(e) = d.entry(i) {
-            e.remove();
+            assert_eq!(e.remove(), i * 10);
         }
     }
+
     assert_eq!(d.len(), 10);
 
     for i in (1..20u32).step_by(2) {
@@ -378,7 +380,7 @@ fn test_entry_remove_then_reinsert_via_entry() {
     d.insert(1, 10);
 
     if let Entry::Occupied(e) = d.entry(1) {
-        e.remove();
+        assert_eq!(e.remove(), 10);
     }
 
     assert_eq!(d.get(&1), None);

@@ -135,20 +135,20 @@ pub struct SubscriberStats {
     pub deserialization_errors: u64,
 }
 
-/// Фильтры сообщений.
+/// Message filters.
 #[derive(Clone, Default)]
 pub struct MessageFilters {
-    /// Фильтр по размеру сообщения
-    pub size_filter: Option<SizeFilter>,
+    /// Filter by message size.
+    pub size: Option<SizeFilter>,
 
-    /// Фильтр по метаданным
-    pub metadata_filter: Option<MetadataFilter>,
+    /// Filter by metadata.
+    pub metadata: Option<MetadataFilter>,
 
-    /// Фильтр по содержимому
-    pub content_filter: Option<ContentFilter>,
+    /// Filter by message content.
+    pub content: Option<ContentFilter>,
 
-    /// Пользовательский фильтр
-    pub custom_filter: Option<CustomFilter>,
+    /// Custom filter.
+    pub custom: Option<CustomFilter>,
 }
 
 /// Фильтр по размеру сообщения.
@@ -228,6 +228,8 @@ impl Subscriber {
     }
 
     /// Получает следующее сообщение (блокирующий вызов).
+    ///
+    /// # Errors
     pub async fn recv(&mut self) -> Result<Message, RecvError> {
         // Сначала проверяем локальный буфер.
         if let Some(ref mut buffer) = self.message_buffer {
@@ -248,6 +250,8 @@ impl Subscriber {
     }
 
     /// Неблокирующее получение сообщения.
+    ///
+    /// # Errors
     pub fn try_recv(&mut self) -> Result<Message, TryRecvError> {
         // Сначала проверяем локальный буфер
         if let Some(ref mut buffer) = self.message_buffer {
@@ -267,12 +271,9 @@ impl Subscriber {
                     }
 
                     self.stats.messages_filtered += 1;
-
-                    continue;
                 }
                 Err(broadcast::error::TryRecvError::Lagged(count)) => {
                     self.handle_lagging(count)?;
-                    continue;
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -312,6 +313,7 @@ impl Subscriber {
         T: for<'de> Deserialize<'de>,
     {
         let message = self.recv().await?;
+
         // inspect_err позволяет инкриминировать счётчик при ошибке, не меняя типа
         // ошибки
         message.deserialize().inspect_err(|_| {
@@ -352,7 +354,7 @@ impl Subscriber {
         min_size: Option<usize>,
         max_size: Option<usize>,
     ) -> Self {
-        self.filters.size_filter = Some(SizeFilter { min_size, max_size });
+        self.filters.size = Some(SizeFilter { min_size, max_size });
 
         self
     }
@@ -363,12 +365,12 @@ impl Subscriber {
         mut self,
         allowed_types: Vec<PayloadType>,
     ) -> Self {
-        match &mut self.filters.content_filter {
+        match &mut self.filters.content {
             Some(filter) => {
                 filter.allowed_payload_types = allowed_types;
             }
             None => {
-                self.filters.content_filter = Some(ContentFilter {
+                self.filters.content = Some(ContentFilter {
                     allowed_payload_types: allowed_types,
                     string_patterns: None,
                     json_key_filter: None,
@@ -387,18 +389,20 @@ impl Subscriber {
         patterns: Vec<&str>,
     ) -> Result<Self, RecvError> {
         let mut builder = GlobSetBuilder::new();
+
         for pattern in patterns {
             let glob = Glob::new(pattern)?;
             builder.add(glob);
         }
+
         let glob_set = builder.build()?;
 
-        match &mut self.filters.content_filter {
+        match &mut self.filters.content {
             Some(filter) => {
                 filter.string_patterns = Some(glob_set);
             }
             None => {
-                self.filters.content_filter = Some(ContentFilter {
+                self.filters.content = Some(ContentFilter {
                     allowed_payload_types: vec![],
                     string_patterns: Some(glob_set),
                     json_key_filter: None,
@@ -418,7 +422,7 @@ impl Subscriber {
     where
         F: Fn(&Message) -> bool + Send + Sync + 'static,
     {
-        self.filters.custom_filter = Some(Arc::new(filter));
+        self.filters.custom = Some(Arc::new(filter));
 
         self
     }
@@ -438,7 +442,9 @@ impl Subscriber {
     /// Возвращает кол-во сообщений в локальном буфере
     #[must_use]
     pub fn buffered_message_count(&self) -> usize {
-        self.message_buffer.as_ref().map(|b| b.len()).unwrap_or(0)
+        self.message_buffer
+            .as_ref()
+            .map_or(0, std::collections::VecDeque::len)
     }
 
     /// Очищает локальный буфер сообщений.
@@ -471,13 +477,9 @@ impl Subscriber {
                     }
 
                     self.stats.messages_filtered += 1;
-
-                    continue;
                 }
                 Err(broadcast::error::RecvError::Lagged(count)) => {
                     self.handle_lagging(count)?;
-
-                    continue;
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -490,7 +492,7 @@ impl Subscriber {
         message: &Message,
     ) -> bool {
         // Проверяем фильтр по размеру
-        if let Some(ref size_filter) = self.filters.size_filter {
+        if let Some(ref size_filter) = self.filters.size {
             let message_size = message.size();
             if let Some(min_zise) = size_filter.min_size {
                 if message_size < min_zise {
@@ -505,21 +507,21 @@ impl Subscriber {
         }
 
         // Проверяем фильтр по метаданным
-        if let Some(ref metadata_filter) = self.filters.metadata_filter {
+        if let Some(ref metadata_filter) = self.filters.metadata {
             if !self.check_metadata_filter(message, metadata_filter) {
                 return false;
             }
         }
 
         // Проверяем фильтр по содержимому
-        if let Some(ref content_filter) = self.filters.content_filter {
+        if let Some(ref content_filter) = self.filters.content {
             if !self.check_content_filter(message, content_filter) {
                 return false;
             }
         }
 
         // Проверяем пользовательский фильтр
-        if let Some(ref custom_filter) = self.filters.custom_filter {
+        if let Some(ref custom_filter) = self.filters.custom {
             if !custom_filter(message) {
                 return false;
             }
@@ -535,15 +537,15 @@ impl Subscriber {
         true
     }
 
+    #[allow(clippy::unused_self)]
     /// Проверяет фильтр по метаданным.
     fn check_metadata_filter(
         &self,
         message: &Message,
         filter: &MetadataFilter,
     ) -> bool {
-        let metadata = match &message.metadata {
-            Some(meta) => meta,
-            None => return false,
+        let Some(metadata) = &message.metadata else {
+            return false;
         };
 
         // Проверяем обязательные заголовки
@@ -578,6 +580,7 @@ impl Subscriber {
         true
     }
 
+    #[allow(clippy::unused_self)]
     /// Проверяет фильтр по содержимому.
     fn check_content_filter(
         &self,
@@ -638,7 +641,8 @@ impl Subscriber {
     }
 
     /// Проверяет фильтр по типу сообщения.
-    #[allow(clippy::only_used_in_recursion)]
+    #[allow(clippy::unused_self)]
+    #[allow(clippy::pedantic)]
     fn check_message_type_filter(
         &self,
         message: &Message,
@@ -656,8 +660,9 @@ impl Subscriber {
                 };
                 types.contains(&payload_type)
             }
-            MessageTypeFilter::WithMetadata => message.metadata.is_none(),
-            MessageTypeFilter::WithoutMetadata => message.metadata.is_none(),
+            MessageTypeFilter::WithMetadata | MessageTypeFilter::WithoutMetadata => {
+                message.metadata.is_none()
+            }
             MessageTypeFilter::Combined(f1, f2) => {
                 self.check_message_type_filter(message, f1)
                     && self.check_message_type_filter(message, f2)
@@ -687,6 +692,7 @@ impl Subscriber {
         Ok(message)
     }
 
+    #[allow(clippy::unused_self)]
     /// Декомпрессирует payload если это необходимо
     fn decompress_if_needed(
         &self,
@@ -777,12 +783,12 @@ impl MultiSubscriber {
                 }
                 Err(TryRecvError::Empty) => {
                     self.round_robin_index = (self.round_robin_index + 1) % self.subscribers.len();
+
                     if self.round_robin_index == start_index {
                         // Обошли все каналы, ждём блокирующим способом.
                         let message = self.subscribers[0].recv().await?;
                         return Ok((0, message));
                     }
-                    continue;
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -798,7 +804,7 @@ impl MultiSubscriber {
         for (index, subscriber) in self.subscribers.iter_mut().enumerate() {
             match subscriber.try_recv() {
                 Ok(message) => messages.push((index, message)),
-                Err(TryRecvError::Empty) => continue,
+                Err(TryRecvError::Empty) => {}
                 Err(e) => return Err(e.into()),
             }
         }
@@ -821,7 +827,7 @@ impl MultiSubscriber {
     /// Возвращаем каналы всех подписчиков.
     #[must_use]
     pub fn channels(&self) -> Vec<&str> {
-        self.subscribers.iter().map(|s| s.channel()).collect()
+        self.subscribers.iter().map(Subscriber::channel).collect()
     }
 
     /// Возвращаем общую статистику по всем подписчикам.
@@ -844,11 +850,7 @@ impl MultiSubscriber {
             }
 
             if let Some(last_msg) = stats.last_message_at {
-                // avoid map_or to satisfy clippy
-                if latest_message
-                    .map(|latest| last_msg > latest)
-                    .unwrap_or(true)
-                {
+                if latest_message.is_none_or(|latest| last_msg > latest) {
                     latest_message = Some(last_msg);
                 }
             }
@@ -896,13 +898,10 @@ impl fmt::Debug for MessageFilters {
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
         f.debug_struct("MessageFilters")
-            .field("size_filter", &self.size_filter)
-            .field("metadata_filter", &self.metadata_filter)
-            .field("content_filter", &self.content_filter)
-            .field(
-                "custom_filter",
-                &self.custom_filter.as_ref().map(|_| "<fn>"),
-            )
+            .field("size_filter", &self.size)
+            .field("metadata_filter", &self.metadata)
+            .field("content_filter", &self.content)
+            .field("custom_filter", &self.custom.as_ref().map(|_| "<fn>"))
             .finish()
     }
 }

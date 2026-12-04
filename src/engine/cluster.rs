@@ -1,3 +1,9 @@
+//! Cluster-level storage spanning multiple shards.
+//!
+//! Provides [`InClusterStore`], a distributed key-value store that routes keys
+//! to [`Storage`] shards via a [`SlotManager`], with background rebalancing and
+//! operation metrics.
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, RwLock},
@@ -10,51 +16,51 @@ use crate::{
     GeoPoint, Sds, Storage, StoreError, StoreResult, Value,
 };
 
-/// `InClusterStore` — распределённое key-value хранилище,
-/// объединяющее несколько shard'ов (`Storage`) под управлением
-/// `SlotManager`.
+/// Distributed key-value store combining multiple shards (`Storage`) under a
+/// [`SlotManager`].
 pub struct InClusterStore {
-    /// Список всех shard'ов (каждый реализует `Storage`).
+    /// List of all shards (each implements `Storage`).
     shards: Vec<Arc<dyn Storage>>,
 
-    /// Менеджер распределения ключей по shard'ам.
+    /// Key-to-shard distribution manager.
     slot_manager: Arc<SlotManager>,
 
-    /// Хэндл фонового треда-ребалансера.
+    /// Handle of the background rebalancer thread.
     rebalancer_handle: Option<thread::JoinHandle<()>>,
 
-    /// Флаг остановки фонового ребалансера.
+    /// Shutdown flag of the background rebalancer.
     shutdown_flag: Arc<Mutex<bool>>,
 
-    /// Примитивные метрики операций по кластеру.
+    /// Primitive operation metrics for the cluster.
     operation_metrics: Arc<RwLock<OperationMetrics>>,
 }
 
-/// Метрики операций в кластере.
+/// Operation metrics for the cluster.
 ///
-/// Используются для тестов и базового мониторинга.
+/// Used by tests and basic monitoring.
 #[derive(Debug, Clone)]
 pub struct OperationMetrics {
-    /// Общее количество операций (set/get/del/...).
+    /// Total number of operations (set/get/del/...).
     pub total_operations: u64,
 
-    /// Количество операций, затронувших более одного shard'а.
+    /// Number of operations that affected more than one shard.
     pub cross_shard_operations: u64,
 
-    /// Количество миграций слотов.
+    /// Number of slot migrations.
     pub migration_operations: u64,
 
-    /// Количество неудачных операций (ошибки маршрутизации и т.п.).
+    /// Number of failed operations (routing errors, etc.).
     pub failed_operations: u64,
 
-    /// Среднее время ответа (мс). Пока вычисляется упрощённо.
+    /// Average response time (ms). Computed in a simplified manner for now.
     pub average_response_time_ms: f64,
 
-    /// Время последнего сброса метрик.
+    /// Time of the last metrics reset.
     pub last_reset: Instant,
 }
 
 impl InClusterStore {
+    /// Creates a distributed store with the given shards.
     #[must_use]
     pub fn new(shards: Vec<Arc<dyn Storage>>) -> Self {
         let shard_count = shards.len();
@@ -75,6 +81,7 @@ impl InClusterStore {
         }
     }
 
+    /// Creates a distributed store with custom slot-manager wiring.
     #[must_use]
     pub fn new_with_slot_manager(
         shards: Vec<Arc<dyn Storage>>,
@@ -95,6 +102,7 @@ impl InClusterStore {
         }
     }
 
+    /// Starts the background rebalancing thread.
     fn start_rebalancer(
         slot_manager: Arc<SlotManager>,
         shutdown_flag: Arc<Mutex<bool>>,
@@ -136,6 +144,7 @@ impl InClusterStore {
         })
     }
 
+    /// Returns the shard for the given shard id, or a routing error.
     fn shard_by_id(
         &self,
         shard_id: ShardId,
@@ -149,10 +158,12 @@ impl InClusterStore {
         }
     }
 
+    /// Converts an `Sds` key into a borrowed string.
     fn sds_to_str(s: &Sds) -> std::borrow::Cow<'_, str> {
         std::string::String::from_utf8_lossy(s.as_bytes())
     }
 
+    /// Records a successful operation for the given key.
     fn record_operation(
         &self,
         key: &Sds,
@@ -163,23 +174,27 @@ impl InClusterStore {
         m.total_operations += 1;
     }
 
+    /// Records a cross-shard operation in the metrics.
     fn record_cross_shard_operation(&self) {
         let mut m = self.operation_metrics.write().unwrap();
         m.cross_shard_operations += 1;
     }
 
+    /// Records a failed operation in the metrics.
     fn record_failed_operation(&self) {
         let mut m = self.operation_metrics.write().unwrap();
         m.failed_operations += 1;
     }
 
+    /// Returns the cluster-wide slot manager.
     #[must_use]
-    pub fn get_slot_manager(&self) -> &Arc<SlotManager> {
+    pub const fn get_slot_manager(&self) -> &Arc<SlotManager> {
         &self.slot_manager
     }
 }
 
 impl Storage for InClusterStore {
+    /// Sets a key-value pair in the cluster store via the target shard.
     fn set(
         &self,
         key: &Sds,
@@ -192,6 +207,7 @@ impl Storage for InClusterStore {
         shard.set(key, value)
     }
 
+    /// Gets a value from the cluster store via the target shard.
     fn get(
         &self,
         key: &Sds,
@@ -203,6 +219,7 @@ impl Storage for InClusterStore {
         shard.get(key)
     }
 
+    /// Deletes a key via the target shard.
     fn del(
         &self,
         key: &Sds,
@@ -214,6 +231,7 @@ impl Storage for InClusterStore {
         shard.del(key)
     }
 
+    /// Increments a key via the target shard.
     fn incr(
         &self,
         key: &Sds,
@@ -226,6 +244,7 @@ impl Storage for InClusterStore {
         shard.incr(key)
     }
 
+    /// Increments a key by a delta via the target shard.
     fn incrby(
         &self,
         key: &Sds,
@@ -239,6 +258,7 @@ impl Storage for InClusterStore {
         shard.incrby(key, delta)
     }
 
+    /// Decrements a key via the target shard.
     fn decr(
         &self,
         key: &Sds,
@@ -251,6 +271,7 @@ impl Storage for InClusterStore {
         shard.decr(key)
     }
 
+    /// Decrements a key by a delta via the target shard.
     fn decrby(
         &self,
         key: &Sds,
@@ -264,6 +285,7 @@ impl Storage for InClusterStore {
         shard.decrby(key, delta)
     }
 
+    /// Sets multiple key-value entries via their target shards.
     fn mset(
         &self,
         entries: Vec<(&Sds, Value)>,
@@ -300,6 +322,7 @@ impl Storage for InClusterStore {
         Ok(())
     }
 
+    /// Gets multiple values via the target shards.
     fn mget(
         &self,
         keys: &[&Sds],
@@ -341,6 +364,7 @@ impl Storage for InClusterStore {
         Ok(results)
     }
 
+    /// Renames a key within the target shard.
     fn rename(
         &self,
         from: &Sds,
@@ -363,6 +387,7 @@ impl Storage for InClusterStore {
         shard.rename(from, to)
     }
 
+    /// Renames key `from` to `to` if it exists (rename plus check).
     fn renamenx(
         &self,
         from: &Sds,
@@ -385,6 +410,7 @@ impl Storage for InClusterStore {
         shard.renamenx(from, to)
     }
 
+    /// Flushes the cluster databases via all shards.
     fn flushdb(&self) -> StoreResult<()> {
         for shard in &self.shards {
             shard.flushdb()?;
@@ -393,6 +419,7 @@ impl Storage for InClusterStore {
         Ok(())
     }
 
+    /// Adds a geo member with coordinates to the target shard.
     fn geo_add(
         &self,
         key: &Sds,
@@ -409,6 +436,7 @@ impl Storage for InClusterStore {
         shard.geo_add(key, lon, lat, member)
     }
 
+    /// Computes the distance between two geo members.
     fn geo_dist(
         &self,
         key: &Sds,
@@ -425,6 +453,7 @@ impl Storage for InClusterStore {
         shard.geo_dist(key, member1, member2, unit)
     }
 
+    /// Returns the position of a geo member, if present.
     fn geo_pos(
         &self,
         key: &Sds,
@@ -439,6 +468,7 @@ impl Storage for InClusterStore {
         shard.geo_pos(key, member)
     }
 
+    /// Returns geo members within a radius.
     fn geo_radius(
         &self,
         key: &Sds,
@@ -456,6 +486,7 @@ impl Storage for InClusterStore {
         shard.geo_radius(key, lon, lat, radius, unit)
     }
 
+    /// Returns geo members within a radius of another member.
     fn geo_radius_by_member(
         &self,
         key: &Sds,
@@ -472,6 +503,7 @@ impl Storage for InClusterStore {
         shard.geo_radius_by_member(key, member, radius, unit)
     }
 
+    /// Adds members to a geo set; returns the added count.
     fn sadd(
         &self,
         key: &Sds,
@@ -486,6 +518,7 @@ impl Storage for InClusterStore {
         shard.sadd(key, members)
     }
 
+    /// Returns all members of a geo set.
     fn smembers(
         &self,
         key: &Sds,
@@ -499,6 +532,7 @@ impl Storage for InClusterStore {
         shard.smembers(key)
     }
 
+    /// Returns the cardinality of a geo set.
     fn scard(
         &self,
         key: &Sds,
@@ -512,6 +546,7 @@ impl Storage for InClusterStore {
         shard.scard(key)
     }
 
+    /// Checks whether a geo member is in the set.
     fn sismember(
         &self,
         key: &Sds,
@@ -526,6 +561,7 @@ impl Storage for InClusterStore {
         shard.sismember(key, member)
     }
 
+    /// Removes members from a geo set; returns the removed count.
     fn srem(
         &self,
         key: &Sds,
@@ -540,6 +576,7 @@ impl Storage for InClusterStore {
         shard.srem(key, members)
     }
 
+    /// Returns a random member from a geo set.
     fn srandmember(
         &self,
         key: &Sds,
@@ -554,6 +591,7 @@ impl Storage for InClusterStore {
         shard.srandmember(key, count)
     }
 
+    /// Pops a random member from a geo set.
     fn spop(
         &self,
         key: &Sds,
@@ -568,6 +606,7 @@ impl Storage for InClusterStore {
         shard.spop(key, count)
     }
 
+    /// Returns the total number of keys across all shards.
     fn dbsize(&self) -> StoreResult<usize> {
         let mut total: usize = 0;
 
@@ -584,6 +623,7 @@ impl Storage for InClusterStore {
         Ok(total)
     }
 
+    /// Saves all shards to persistence.
     fn save(&self) -> StoreResult<()> {
         let mut any_saved = false;
 

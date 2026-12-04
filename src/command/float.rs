@@ -1,9 +1,12 @@
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
-/// Команда INCRBYFLOAT — увеличивает значение float по ключу на заданное число.
+/// Increases a floating-point value stored under a key by the specified amount.
 #[derive(Debug)]
 pub struct IncrByFloatCommand {
+    /// Key identifying the value in the storage engine
     pub key: String,
+
+    /// Amount to add to the current value
     pub increment: f64,
 }
 
@@ -33,10 +36,13 @@ impl CommandExecute for IncrByFloatCommand {
     }
 }
 
-/// Команда DECRBYFLOAT — уменьшает значение float по ключу на заданное число.
+/// Decreases a floating-point value stored under a key by the specified amount.
 #[derive(Debug)]
 pub struct DecrByFloatCommand {
+    /// Key identifying the value in the storage engine
     pub key: String,
+
+    /// Amount to subtract from the current value
     pub decrement: f64,
 }
 
@@ -66,10 +72,13 @@ impl CommandExecute for DecrByFloatCommand {
     }
 }
 
-/// Команда SETFLOAT — устанавливает значение float по ключу.
+/// Stores a floating-point value under the specified key.
 #[derive(Debug)]
 pub struct SetFloatCommand {
+    /// Key under which the value is stored
     pub key: String,
+
+    /// Floating-point value to store
     pub value: f64,
 }
 

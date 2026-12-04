@@ -20,11 +20,13 @@ pub struct UserConfig {
 }
 
 impl ServerConfig {
+    /// # Errors
     pub fn load<P: AsRef<Path>>(path: P) -> Result<Self, ConfigError> {
         let content = fs::read_to_string(path)?;
         Self::parse(&content)
     }
 
+    /// # Errors
     pub fn parse(content: &str) -> Result<Self, ConfigError> {
         let mut config = ServerConfig::default();
 
@@ -98,6 +100,7 @@ mod tests {
     fn test_parse_requirepass() {
         let content = "requirepass kinzaza";
         let config = ServerConfig::parse(content).unwrap();
+
         assert_eq!(config.requirepass.unwrap(), "kinzaza");
         assert!(config.users.is_empty());
     }
@@ -106,8 +109,11 @@ mod tests {
     fn test_parse_single_user() {
         let content = "user default on nopass ~* +@all";
         let config = ServerConfig::parse(content).unwrap();
+
         assert_eq!(config.users.len(), 1);
+
         let user = &config.users[0];
+
         assert_eq!(user.username, "default");
         assert!(user.enabled);
         assert!(user.nopass);
@@ -124,10 +130,12 @@ mod tests {
     user default on nopass ~* +@all
     user anton on >supersecret ~data:* +get +set";
         let config = ServerConfig::parse(content).unwrap();
+
         assert_eq!(config.requirepass.unwrap(), "kinzaza");
         assert_eq!(config.users.len(), 2);
 
         let anton = &config.users[1];
+
         assert_eq!(anton.username, "anton");
         assert!(anton.enabled);
         // Здесь пароль хранится без префикса '>', т.е. просто "supersecret"
@@ -143,6 +151,7 @@ mod tests {
         // частей)
         let content = "user default";
         let result = ServerConfig::parse(content);
+
         assert!(result.is_err());
     }
 
@@ -151,6 +160,7 @@ mod tests {
         // Если встретилась неизвестная директива, должен возникнуть ParseError
         let content = "user default on unknown_directive";
         let result = ServerConfig::parse(content);
+
         assert!(result.is_err());
     }
 }

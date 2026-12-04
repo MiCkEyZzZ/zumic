@@ -1,3 +1,14 @@
+//! Core dictionary (hash table) implementation.
+//!
+//! Provides [`Dict`], a hash table with incremental rehashing, automatic
+//! growth/shrink, pluggable hashing, and an
+//! [`Entry`](crate::database::entry::Entry) API for in-place mutation.
+//!
+//! The dictionary keeps two tables: `ht[0]` is the primary table and `ht[1]` is
+//! used as the destination while a rehash is in progress. Rehashing moves a
+//! bounded number of entries per operation so that no single call performs the
+//! full migration.
+
 use std::{
     fmt::{self, Debug},
     hash::{BuildHasher, Hash},
@@ -13,52 +24,75 @@ use serde::{
 
 use crate::database::entry::{Entry, OccupiedEntry, VacantEntry};
 
-/// Начальный размер таблицы (степень двойки).
+/// Initial table size (a power of two).
 const INITIAL_SIZE: usize = 4;
 
-/// Минимальное число элементов, которое нужно перенести за один шаг рехеша.
+/// Minimum number of entries to move during a single rehash step.
 const REHASH_MIN_ENTRIES: usize = 8;
 
-/// Максимальное число пустых бакетов, которое можно пропустить за один шаг.
+/// Maximum number of empty buckets to skip during a single rehash step.
 const REHASH_MAX_EMPTY_VISITS: usize = 64;
 
-/// Load factor, ниже которого запускается автоматический shrink.
+/// Load factor below which automatic shrinking is triggered.
 const SHRINK_RATIO: f64 = 0.25;
 
-/// Один элемент в цепочке коллизий.
+/// A single entry in a collision chain.
 #[derive(PartialEq, Eq, Clone)]
 pub struct DictNode<K, V> {
+    /// The entry's key.
     pub(crate) key: K,
+
+    /// The entry's value.
     pub(crate) val: V,
+
+    /// The next entry in the same bucket chain.
     pub(crate) next: Option<Box<DictNode<K, V>>>,
 }
 
-/// Одна хеш-таблица: вектор бакетов, маска размера и количество занятых
-/// элементов.
+/// A single hash table: a bucket vector, its size mask, and the number of used
+/// entries.
 #[derive(Debug, PartialEq, Eq, Clone)]
 struct HashTable<K, V> {
+    /// Buckets, each holding the head of a collision chain.
     buckets: Vec<Option<Box<DictNode<K, V>>>>,
+
+    /// Mask used to map a hash to a bucket index (`capacity - 1`).
     size_mask: usize,
+
+    /// Number of entries stored in this table.
     used: usize,
 }
 
-/// Хеш-таблица с инкрементальным рехешированием и параметризуемым хешером.
+/// A hash table with incremental rehashing and a pluggable hasher.
 pub struct Dict<K, V, S = RandomState> {
+    /// The primary table and the temporary rehash destination.
     ht: [HashTable<K, V>; 2],
+
+    /// Index of the next `ht[0]` bucket to migrate, or `-1` when not rehashing.
     rehash_idx: isize,
+
+    /// Builder used to hash keys.
     hasher_builder: S,
 }
 
-/// Итератор по словарю `Dict` (разделяемая ссылка).
+/// An iterator over a [`Dict`] yielding shared key-value references.
 pub struct DictIter<'a, K, V> {
+    /// The two tables being traversed.
     tables: [&'a HashTable<K, V>; 2],
+
+    /// Index of the table currently being traversed (`0` or `1`).
     table_idx: usize,
+
+    /// Index of the next bucket to inspect.
     bucket_idx: usize,
+
+    /// The next node in the current collision chain, if any.
     current_entry: Option<&'a DictNode<K, V>>,
 }
 
 impl<K, V> DictNode<K, V> {
-    /// Создаёт новый элемент цепочки.
+    #[allow(clippy::unnecessary_box_returns)]
+    /// Allocates a new chain node with the given key, value, and successor.
     #[inline]
     fn new(
         key: K,
@@ -70,7 +104,10 @@ impl<K, V> DictNode<K, V> {
 }
 
 impl<K, V> HashTable<K, V> {
-    /// Создаёт таблицу ёмкостью `cap` бакетов.
+    /// Creates a table with capacity for `cap` buckets.
+    ///
+    /// The capacity is rounded up to a power of two (at least
+    /// [`INITIAL_SIZE`]). A `cap` of zero produces an uninitialized table.
     fn with_capacity(cap: usize) -> Self {
         if cap == 0 {
             return HashTable {
@@ -91,20 +128,20 @@ impl<K, V> HashTable<K, V> {
         }
     }
 
-    /// Сбрасывает таблицу в пустое состояние.
+    /// Resets the table to an empty, uninitialized state.
     fn clear(&mut self) {
         self.buckets.clear();
         self.size_mask = 0;
         self.used = 0;
     }
 
-    /// Возвращает `true`, если таблица не инициализирована (нет бакетов).
+    /// Returns `true` if the table is uninitialized (has no buckets).
     #[inline]
     const fn is_empty_table(&self) -> bool {
         self.buckets.is_empty()
     }
 
-    /// Возвращает ёмкость (кол-во бакетов).
+    /// Returns the capacity (number of buckets).
     #[inline]
     const fn capacity(&self) -> usize {
         self.buckets.len()
@@ -115,13 +152,14 @@ impl<K, V> Dict<K, V, RandomState>
 where
     K: Hash + Eq,
 {
-    /// Создаёт новый пустой словарь с [`ahash::RandomState`].
+    /// Creates a new empty dictionary using [`ahash::RandomState`].
     #[must_use]
     pub fn new() -> Self {
         Dict::with_hasher(RandomState::new())
     }
 
-    /// Создаёт словарь с предвыделенной ёмкостью и [`ahash::RandomState`].
+    /// Creates a dictionary with preallocated capacity using
+    /// [`ahash::RandomState`].
     #[must_use]
     pub fn with_capacity(cap: usize) -> Self {
         Dict::with_capacity_and_hasher(cap, RandomState::new())
@@ -133,7 +171,7 @@ where
     K: Hash + Eq,
     S: BuildHasher,
 {
-    /// Создаёт пустой словарь с заданным строителем хешеров.
+    /// Creates an empty dictionary with the given hash builder.
     pub fn with_hasher(hasher_builder: S) -> Self {
         Dict {
             ht: [HashTable::with_capacity(0), HashTable::with_capacity(0)],
@@ -142,7 +180,8 @@ where
         }
     }
 
-    /// Создаёт словарь с предвыделенной ёмкостью и заданным строителем хешеров.
+    /// Creates a dictionary with preallocated capacity and the given hash
+    /// builder.
     pub fn with_capacity_and_hasher(
         cap: usize,
         hasher_builder: S,
@@ -162,7 +201,15 @@ where
     K: Hash + Eq,
     S: BuildHasher,
 {
-    /// Вставляет пару `(key, val)`.
+    /// Inserts a `(key, val)` pair.
+    ///
+    /// If the key already exists, its value is replaced. The call may first
+    /// grow the table and migrate a bounded number of entries if a rehash is in
+    /// progress.
+    ///
+    /// # Returns
+    /// `true` if a new entry was inserted, `false` if an existing value was
+    /// replaced.
     pub fn insert(
         &mut self,
         key: K,
@@ -199,7 +246,7 @@ where
             }
         }
 
-        let table_idx = if self.is_rehashing() { 1 } else { 0 };
+        let table_idx = usize::from(self.is_rehashing());
         let slot = (hash as usize) & self.ht[table_idx].size_mask;
         let next = self.ht[table_idx].buckets[slot].take();
 
@@ -209,7 +256,7 @@ where
         true
     }
 
-    /// Возвращает `Some(&V)` для указанного ключа или `None`.
+    /// Returns `Some(&V)` for `key`, or `None` if it is absent.
     pub fn get(
         &self,
         key: &K,
@@ -244,7 +291,10 @@ where
         None
     }
 
-    /// Возвращает `Some(&mut V)` для указанного ключа или `None`.
+    /// Returns `Some(&mut V)` for `key`, or `None` if it is absent.
+    ///
+    /// May perform one rehash step before searching when a rehash is in
+    /// progress.
     pub fn get_mut(
         &mut self,
         key: &K,
@@ -278,7 +328,10 @@ where
         None
     }
 
-    /// Удаляет ключ. Возвращает true, если удаление произошло.
+    /// Removes `key` from the dictionary.
+    ///
+    /// # Returns
+    /// `true` if an entry was removed, `false` if the key was absent.
     pub fn remove(
         &mut self,
         key: &K,
@@ -322,6 +375,11 @@ where
         false
     }
 
+    /// Returns an [`Entry`] for in-place access to `key`.
+    ///
+    /// The entry is either [`Entry::Occupied`] when the key exists or
+    /// [`Entry::Vacant`] otherwise. May grow the table and perform one rehash
+    /// step before returning.
     pub fn entry(
         &mut self,
         key: K,
@@ -383,32 +441,35 @@ where
         }
     }
 
-    /// Возвращает общее количество элементов во всех таблицах.
+    /// Returns the total number of entries across both tables.
     #[inline]
     pub const fn len(&self) -> usize {
         self.ht[0].used + self.ht[1].used
     }
 
-    /// Возвращает `true`, если словарь пуст.
+    /// Returns `true` if the dictionary contains no entries.
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Возвращает текущую ёмкость (число бакетов) основной таблицы.
+    /// Returns the current capacity (number of buckets) of the primary table.
     #[inline]
-    pub fn capacity(&self) -> usize {
+    pub const fn capacity(&self) -> usize {
         self.ht[0].capacity()
     }
 
-    /// Очищает словарь и сбрасывает рехешинг.
+    /// Removes all entries and cancels any in-progress rehash.
     pub fn clear(&mut self) {
         self.ht[0].clear();
         self.ht[1].clear();
         self.rehash_idx = -1;
     }
 
-    /// Предвыделяет память для `additional` дополнительных элементов.
+    /// Reserves space for at least `additional` more entries.
+    ///
+    /// If the primary table is already large enough, this is a no-op;
+    /// otherwise a full rehash into an appropriately sized table is forced.
     pub fn reserve(
         &mut self,
         additional: usize,
@@ -425,7 +486,8 @@ where
         self.force_rehash_to(needed);
     }
 
-    /// Уменьшаем выделенную память до минимально необходимой.
+    /// Shrinks the allocated memory to the minimum required for the current
+    /// number of entries.
     pub fn shrink_to_fit(&mut self) {
         let used = self.len();
 
@@ -443,7 +505,7 @@ where
         self.force_rehash_to(target);
     }
 
-    /// Возвращает итератор по парам `(&K, &V)`.
+    /// Returns an iterator over the `(&K, &V)` pairs.
     pub const fn iter(&self) -> DictIter<'_, K, V> {
         DictIter {
             tables: [&self.ht[0], &self.ht[1]],
@@ -453,7 +515,7 @@ where
         }
     }
 
-    /// Вычисляет хеш ключа через `self.hasher_builder`.
+    /// Computes the hash of `key` using `self.hasher_builder`.
     #[inline]
     fn make_hash(
         &self,
@@ -462,7 +524,8 @@ where
         self.hasher_builder.hash_one(key)
     }
 
-    /// Безопасный мутабельный поиск по цепочке через match-guard cursor.
+    /// Searches a collision chain and returns a mutable reference to the value
+    /// for `key`.
     fn find_val_mut<'a>(
         mut head: &'a mut Option<Box<DictNode<K, V>>>,
         key: &K,
@@ -478,6 +541,7 @@ where
         None
     }
 
+    /// Returns a mutable reference to the chain slot holding `key`, if present.
     fn find_entry_slot<'a>(
         head: &'a mut Option<Box<DictNode<K, V>>>,
         key: &K,
@@ -499,8 +563,8 @@ where
         }
     }
 
-    /// Итеративно удаляет первый узел с ключом `key` из цепочки `head` без
-    /// рекурсии.
+    /// Iteratively removes the first node with `key` from the chain `head`,
+    /// without recursion.
     fn remove_from_chain_iter(
         head: &mut Option<Box<DictNode<K, V>>>,
         key: &K,
@@ -523,13 +587,17 @@ where
         }
     }
 
-    /// Возвращает true, если в процессе рехеширования.
+    /// Returns `true` if a rehash is currently in progress.
     #[inline]
     const fn is_rehashing(&self) -> bool {
         self.rehash_idx != -1
     }
 
-    /// Адаптивный шаг инкрементного рехеширования.
+    /// Performs one adaptive step of incremental rehashing.
+    ///
+    /// Moves at least [`REHASH_MIN_ENTRIES`] entries, stopping early after
+    /// [`REHASH_MAX_EMPTY_VISITS`] consecutive empty buckets once at least one
+    /// entry has been moved. Finalizes the rehash when `ht[0]` is exhausted.
     fn rehash_step(&mut self) {
         if !self.is_rehashing() {
             return;
@@ -539,7 +607,7 @@ where
         let mut empty_visits = 0;
 
         while entries_moved < REHASH_MIN_ENTRIES || empty_visits < REHASH_MAX_EMPTY_VISITS {
-            let idx = self.rehash_idx as usize;
+            let idx = usize::try_from(self.rehash_idx).expect("rehash_idx must be non-negative");
 
             if idx >= self.ht[0].capacity() {
                 self.ht[0] = std::mem::replace(&mut self.ht[1], HashTable::with_capacity(0));
@@ -566,8 +634,8 @@ where
                 let slot = (self.make_hash(&e.key) as usize) & self.ht[1].size_mask;
 
                 e.next = self.ht[1].buckets[slot].take();
-                self.ht[1].buckets[slot] = Some(e);
 
+                self.ht[1].buckets[slot] = Some(e);
                 self.ht[0].used -= 1;
                 self.ht[1].used += 1;
 
@@ -575,11 +643,14 @@ where
             }
 
             self.rehash_idx += 1;
+
             empty_visits = 0;
         }
     }
 
-    /// Инициирует рехеширование в увеличенную таблицу, если load factor ≥ 1.
+    /// Starts rehashing into a larger table when the load factor is `>= 1`.
+    ///
+    /// The first insertion initializes `ht[0]` instead of starting a rehash.
     fn expand_if_needed(&mut self) {
         if self.is_rehashing() {
             return;
@@ -598,7 +669,7 @@ where
         }
     }
 
-    /// Автоматически уменьшает таблицу если load factor ниже [`SHRINK_RATIO`].
+    /// Starts shrinking when the load factor drops below [`SHRINK_RATIO`].
     fn shrink_if_needed(&mut self) {
         if self.is_rehashing() {
             return;
@@ -612,7 +683,13 @@ where
             return;
         }
 
-        let shrink_threshold = (size as f64 * SHRINK_RATIO) as usize;
+        let shrink_value = (size as f64 * SHRINK_RATIO).max(0.0);
+
+        #[allow(
+            clippy::cast_sign_loss,
+            reason = "The value is clamped to be non-negative."
+        )]
+        let shrink_threshold = shrink_value as usize;
 
         if used < shrink_threshold {
             let new_size = (size / 2).max(INITIAL_SIZE);
@@ -622,8 +699,11 @@ where
         }
     }
 
-    /// Форсирует полное (неинкрементное) рехеширование в таблицу с ёмкостью
+    /// Forces a full (non-incremental) rehash into a table with capacity
     /// `target_cap`.
+    ///
+    /// Any in-progress rehash is finished first. A `target_cap` of zero drops
+    /// all entries, which is used by `shrink_to_fit` on an empty dictionary.
     fn force_rehash_to(
         &mut self,
         target_cap: usize,
@@ -672,16 +752,18 @@ where
         self.rehash_idx = -1;
     }
 
-    /// Форсированно завершает текущее рехеширование, перенося все оставшиеся
-    /// элементы из `ht[0]` в `ht[1]` и финализируя.
+    /// Forces the current rehash to complete, moving all remaining entries
+    /// from `ht[0]` to `ht[1]` and finalizing the swap.
     fn finish_rehash(&mut self) {
         if !self.is_rehashing() {
             return;
         }
 
         let len = self.ht[0].capacity();
+        let rehash_idx = usize::try_from(self.rehash_idx)
+            .expect("rehash_idx must be non-negative while rehashing");
 
-        for idx in (self.rehash_idx as usize)..len {
+        for idx in rehash_idx..len {
             let mut entry_opt = self.ht[0].buckets[idx].take();
 
             while let Some(mut e) = entry_opt {
@@ -702,11 +784,8 @@ where
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Trait implementations for Dict, DictIter, DictNode
-////////////////////////////////////////////////////////////////////////////////
-
 impl<K: Debug, V: Debug> Debug for DictNode<K, V> {
+    /// Formats the node's key and value.
     fn fmt(
         &self,
         f: &mut fmt::Formatter<'_>,
@@ -714,7 +793,7 @@ impl<K: Debug, V: Debug> Debug for DictNode<K, V> {
         f.debug_struct("DictNode")
             .field("key", &self.key)
             .field("val", &self.val)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -722,6 +801,7 @@ impl<K, V> Default for Dict<K, V, RandomState>
 where
     K: Hash + Eq,
 {
+    /// Creates an empty dictionary with the default hasher.
     fn default() -> Self {
         Self::new()
     }
@@ -733,6 +813,7 @@ where
     V: Debug,
     S: BuildHasher,
 {
+    /// Formats the dictionary as a map of entries.
     fn fmt(
         &self,
         f: &mut fmt::Formatter<'_>,
@@ -747,6 +828,8 @@ where
     V: Clone,
     S: BuildHasher + Clone,
 {
+    /// Creates an independent copy of the dictionary, preserving table state
+    /// and the hasher.
     fn clone(&self) -> Self {
         Dict {
             ht: [self.ht[0].clone(), self.ht[1].clone()],
@@ -762,6 +845,7 @@ where
     V: PartialEq,
     S: BuildHasher,
 {
+    /// Compares two dictionaries by their key-value contents.
     fn eq(
         &self,
         other: &Self,
@@ -788,6 +872,7 @@ where
     V: Serialize,
     S: BuildHasher,
 {
+    /// Serializes the dictionary as a sequence of `(key, value)` pairs.
     fn serialize<Ser>(
         &self,
         serializer: Ser,
@@ -796,9 +881,11 @@ where
         Ser: Serializer,
     {
         let mut seq = serializer.serialize_seq(Some(self.len()))?;
-        for (k, v) in self.iter() {
+
+        for (k, v) in self {
             seq.serialize_element(&(k, v))?;
         }
+
         seq.end()
     }
 }
@@ -809,10 +896,12 @@ where
     V: Deserialize<'de>,
     S: BuildHasher + Default,
 {
+    /// Deserializes a sequence of `(key, value)` pairs into a dictionary.
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
+        /// Visitor that builds a [`Dict`] from a sequence of pairs.
         struct DictVisitor<K, V, S>(PhantomData<(K, V, S)>);
 
         impl<'de, K, V, S> Visitor<'de> for DictVisitor<K, V, S>
@@ -821,8 +910,10 @@ where
             V: Deserialize<'de>,
             S: BuildHasher + Default,
         {
+            /// The dictionary produced by the visitor.
             type Value = Dict<K, V, S>;
 
+            /// Describes the expected input format.
             fn expecting(
                 &self,
                 f: &mut fmt::Formatter,
@@ -830,6 +921,7 @@ where
                 write!(f, "sequence of (key, value) pairs")
             }
 
+            /// Builds a dictionary from a sequence of key-value pairs.
             fn visit_seq<A>(
                 self,
                 mut seq: A,
@@ -838,9 +930,11 @@ where
                 A: SeqAccess<'de>,
             {
                 let mut dict = Dict::with_hasher(S::default());
+
                 while let Some((k, v)) = seq.next_element::<(K, V)>()? {
                     dict.insert(k, v);
                 }
+
                 Ok(dict)
             }
         }
@@ -850,13 +944,16 @@ where
 }
 
 impl<'a, K, V> Iterator for DictIter<'a, K, V> {
+    /// A reference to a key-value pair in the dictionary.
     type Item = (&'a K, &'a V);
 
+    /// Advances the iterator and returns the next pair.
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             // Отдаём текущий элемент цепочки, если он есть.
             if let Some(entry) = self.current_entry.take() {
                 self.current_entry = entry.next.as_deref();
+
                 return Some((&entry.key, &entry.val));
             }
 
@@ -866,8 +963,10 @@ impl<'a, K, V> Iterator for DictIter<'a, K, V> {
                 if self.table_idx == 0 && !self.tables[1].is_empty_table() {
                     self.table_idx = 1;
                     self.bucket_idx = 0;
+
                     continue;
                 }
+
                 return None;
             }
 
@@ -883,9 +982,13 @@ where
     K: Hash + Eq,
     S: BuildHasher,
 {
+    /// The key-value reference pair yielded by the iterator.
     type Item = (&'a K, &'a V);
+
+    /// The iterator type used for borrowed dictionaries.
     type IntoIter = DictIter<'a, K, V>;
 
+    /// Creates an iterator over the dictionary.
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
@@ -1004,11 +1107,12 @@ mod tests {
 
         let mut seen = vec![];
 
-        for (k, v) in d.iter() {
+        for (k, v) in &d {
             seen.push((k, *v));
         }
 
         seen.sort();
+
         assert_eq!(seen, vec![(&"x", 1), (&"y", 2), (&"z", 3)]);
     }
 
@@ -1041,7 +1145,6 @@ mod tests {
         let mut d = Dict::new();
 
         d.insert("counter", 0u64);
-
         *d.get_mut(&"counter").unwrap() += 10;
         *d.get_mut(&"counter").unwrap() += 5;
 
@@ -1204,9 +1307,8 @@ mod tests {
 
     #[test]
     fn test_no_degradation_ahash() {
-        let mut d: Dict<u64, u64> = Dict::new();
-
         const N: u64 = 10_000;
+        let mut d: Dict<u64, u64> = Dict::new();
 
         for i in 0..N {
             d.insert(i, i);
@@ -1221,8 +1323,8 @@ mod tests {
 
     #[test]
     fn test_no_degradation_fxhash() {
-        let mut d: Dict<u64, u64, FxBuildHasher> = Dict::with_hasher(FxBuildHasher);
         const N: u64 = 10_000;
+        let mut d: Dict<u64, u64, FxBuildHasher> = Dict::with_hasher(FxBuildHasher);
 
         for i in 0..N {
             d.insert(i, i);
@@ -1294,6 +1396,7 @@ mod tests {
 
         for i in 0..50i32 {
             let k = format!("key_{i}");
+
             assert_eq!(original.get(&k), restored.get(&k));
         }
     }
@@ -1392,7 +1495,7 @@ mod tests {
 
         let s = format!("{d:?}");
 
-        assert!(s.contains("x") && s.contains("42"));
+        assert!(s.contains('x') && s.contains("42"));
     }
 
     #[test]
@@ -1405,8 +1508,9 @@ mod tests {
 
         let mut seen = std::collections::HashSet::new();
 
-        for (k, v) in d.iter() {
+        for (k, v) in &d {
             assert_eq!(*k, *v);
+
             seen.insert(*k);
         }
 
@@ -1597,7 +1701,7 @@ mod tests {
 
         let mut count = 0;
 
-        for (k, v) in d.iter() {
+        for (k, v) in &d {
             assert_eq!(k, v);
             count += 1;
         }

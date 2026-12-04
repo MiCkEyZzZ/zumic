@@ -9,21 +9,25 @@ use std::collections::HashMap;
 
 use crate::db_context::DbContext;
 
-/// Ф-я обработчик команды: получает &mut [`DbContext`] и сырые аргументы.
+/// A command handler that receives a mutable [`DbContext`] and raw arguments,
+/// then returns the encoded response as a byte vector.
 pub type Handler = Box<dyn Fn(&mut DbContext, &[u8]) -> Vec<u8> + Send + Sync>;
 
+/// Maps command names to their corresponding handler functions.
 pub struct CommandRegistry {
     handlers: HashMap<String, Handler>,
 }
 
 impl CommandRegistry {
+    /// Creates an empty command registry.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             handlers: HashMap::new(),
         }
     }
 
-    /// Регистрирует команду `name` с обработчиком `h`.
+    /// Registers a handler under the specified command name.
     pub fn register<F>(
         &mut self,
         name: impl Into<String>,
@@ -34,9 +38,11 @@ impl CommandRegistry {
         self.handlers.insert(name.into(), Box::new(h));
     }
 
-    /// Вызывает handler для `name`. Паникует, если команда не найдена.
+    /// Invokes the handler registered under the specified command name.
     ///
     /// # Panics
+    ///
+    /// Panics if no handler is registered under `name`.
     pub fn call(
         &self,
         name: &str,
@@ -51,9 +57,13 @@ impl CommandRegistry {
         h(ctx, data)
     }
 
-    /// Регистрирует все стандартные команды ZSP.
+    /// Registers the built-in ZSP commands.
     ///
     /// # Panics
+    ///
+    /// This method itself does not explicitly panic, but the registered
+    /// handlers may panic when invoked if their input cannot be decoded or
+    /// does not have the expected structure.
     pub fn register_builtin_commands(&mut self) {
         use crate::{Sds, Value};
 
@@ -149,7 +159,7 @@ impl CommandRegistry {
             let member = Sds::from(arr[1].as_str().unwrap().as_bytes());
             let exists = ctx.sismember(&key, &member).unwrap_or(false);
 
-            format!(":{}\r\n", if exists { 1 } else { 0 }).into_bytes()
+            format!(":{}\r\n", i32::from(exists)).into_bytes()
         });
 
         // === SRANDMEMBER ===
@@ -162,7 +172,6 @@ impl CommandRegistry {
             }
 
             let key = Sds::from(arr[0].as_str().unwrap().as_bytes());
-
             let count = if arr.len() > 1 {
                 arr[1].as_int().unwrap_or(1)
             } else {
@@ -273,7 +282,6 @@ mod tests {
         registry.call("store", &mut ctx, &serialized);
 
         let result = registry.call("load", &mut ctx, b"");
-
         let value = Value::from_bytes(&result).unwrap();
 
         assert_eq!(value, Value::Str(Sds::from(b"abc123".as_ref())));

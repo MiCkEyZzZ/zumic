@@ -1,3 +1,9 @@
+//! AOF compaction and snapshot management.
+//!
+//! Provides [`CompactionManager`] for background or manual AOF compaction
+//! and snapshot creation/loading, backed by [`CompactionConfig`] and
+//! [`CompactionMetrics`].
+
 use std::{
     collections::HashMap,
     fs::{self, File},
@@ -16,136 +22,137 @@ use tempfile::NamedTempFile;
 
 use crate::{engine::AofOp, ShardedIndex, StoreError, StoreResult};
 
-/// Стратегия восстановления из AOF файла
+/// Recovery strategy from an AOF file.
 #[derive(Debug, Clone)]
 pub enum RecoveryStrategy {
-    /// Воспроизводить только AOF с самого начала
+    /// Replay only the AOF from the beginning.
     AofOnly,
 
-    /// Загрузить последний снимок + воспроизвести инкрементальный AOF
+    /// Load the latest snapshot and replay the incremental AOF.
     SnapshotPlusIncremental,
 
-    /// Автоматический выбор стратегии на основании доступных данных
+    /// Automatically choose a strategy based on the available data.
     Auto,
 }
 
-/// Конфигурация для управления компакцией AOF и созданием снимков
+/// Configuration for AOF compaction and snapshot creation.
 #[derive(Debug, Clone)]
 pub struct CompactionConfig {
-    /// Включить автоматическую фоновую компакцию
+    /// Enable background compaction.
     pub auto_compaction_enabled: bool,
 
-    /// Интервал между проверками на необходимость компакции (в секундах)
+    /// Interval between compaction checks in seconds.
     pub compaction_check_interval: u64,
 
-    /// Минимальный размер AOF-файла для запуска компакции (в байтах)
+    /// Minimum AOF file size threshold to start compaction (in bytes).
     pub min_file_size_threshold: u64,
 
-    /// Максимальный размер AOF-файла, после которого компакция запускается
-    /// принудительно (в байтах)
+    /// Maximum AOF file size that triggers compaction (in bytes).
     pub max_file_size_threshold: u64,
 
-    /// Минимальное количество операций для запуска компакции
+    /// Minimum number of operations to trigger compaction.
     pub min_ops_threshold: usize,
 
-    /// Максимальное время с момента последней компакции (в секундах)
+    /// Maximum time since the last compaction (in seconds).
     pub max_time_threshold: u64,
 
-    /// Включить создание снимков во время компакции
+    /// Enable snapshot creation during compaction.
     pub enable_snapshots: bool,
 
-    /// Каталог для хранения снимков
+    /// Snapshot directory path.
     pub snapshot_dir: PathBuf,
 
-    /// Количество снимков, которые нужно хранить
+    /// Number of snapshots to retain.
     pub snapshot_retention_count: usize,
 
-    /// Уровень сжатия снимков (0–9, 0 = без сжатия)
+    /// Snapshot compression level (0-9, 0 = no compression).
     pub snapshot_compression: u8,
 }
 
-/// Метрики состояния компакции и создания снимков
+/// Metrics for compaction and snapshot state.
 #[derive(Debug, Default, Clone)]
 pub struct CompactionMetrics {
-    /// Общее количество выполненных компакций
+    /// Total number of compactions performed.
     pub compactions_total: usize,
 
-    /// Количество неудачных компакций
+    /// Number of failed compactions.
     pub compactions_failed: usize,
 
-    /// Общее время, затраченное на компакцию (нс)
+    /// Total time spent on compactions (ns).
     pub compaction_total_ns: u64,
 
-    /// Время последней компакции (секунды Unix-эпохи)
+    /// Time of the last compaction (seconds since the Unix epoch).
     pub last_compaction_time: u64,
 
-    /// Количество созданных снимков
+    /// Number of snapshots created.
     pub snapshots_created: usize,
 
-    /// Общее время создания снимков (нс)
+    /// Total time spent on snapshots (ns).
     pub snapshot_total_ns: u64,
 
-    /// Средний коэффициент уменьшения размера файла (0.0–1.0)
+    /// Average file size reduction factor (0.0-1.0).
     pub avg_size_reduction: f64,
 
-    /// Текущий размер AOF-файла
+    /// Current AOF file size.
     pub current_aof_size: u64,
 
-    /// Размер последнего снимка
+    /// Size of the last snapshot.
     pub last_snapshot_size: u64,
 }
 
-/// Информация о созданном снимке
+/// Information about a created snapshot.
 #[derive(Debug, Clone)]
 pub struct SnapshotInfo {
-    /// Путь к файлу снимка
+    /// Path of the snapshot file.
     pub path: PathBuf,
 
-    /// Время создания (Unix-время в секундах)
+    /// Creation time (Unix time in seconds).
     pub timestamp: u64,
 
-    /// Кол-во ключей в снимке
+    /// Number of keys in the snapshot.
     pub key_count: usize,
 
-    /// Размер файла в байтах
+    /// File size in bytes.
     pub file_size: u64,
 
-    /// Контрольная сумма данных снимка
+    /// Checksum of the snapshot data.
     pub checksum: u64,
 }
 
-/// Менеджер для обработки компакции AOF и управления снимками
+/// Manager for handling AOF compaction and snapshot management.
 pub struct CompactionManager {
-    /// Путь к AOF-файлу
+    /// Path to the AOF file.
     aof_path: PathBuf,
 
-    /// Конфигурация компакции
+    /// Compaction configuration.
     #[allow(dead_code)]
     config: CompactionConfig,
 
-    /// Ссылка на шардинг-индекс для доступа к данным
+    /// Reference to the sharded index for accessing data.
     index: Arc<ShardedIndex<Vec<u8>>>,
 
-    /// Хэндл потока компакции
+    /// Handle of the compaction thread.
     compaction_handle: Option<JoinHandle<()>>,
 
-    /// Канал для остановки потока компакции
+    /// Channel used to stop the compaction thread.
     stop_tx: Option<Sender<()>>,
 
-    /// Метрики
+    /// Metrics.
     metrics: Arc<RwLock<CompactionMetrics>>,
 
-    /// Ручной триггер компакции
+    /// Manual compaction trigger.
     manual_trigger: Arc<(Mutex<bool>, Condvar)>,
 
-    /// Флаг завершения работы
+    /// Shutdown flag.
     shutdown: Arc<AtomicBool>,
 }
 
 impl CompactionManager {
-    /// Создание нового менеджера компакции
+    /// Creates a new compaction manager.
     ///
     /// # Errors
+    ///
+    /// - Returns a store error if the snapshot directory cannot be created.
     pub fn new(
         aof_path: PathBuf,
         config: CompactionConfig,
@@ -169,9 +176,12 @@ impl CompactionManager {
         Ok(manager)
     }
 
-    /// Запускает фоновый поток компакции, если автокомпакция включена.
+    /// Starts the background compaction thread, if auto-compaction is
+    /// enabled.
     ///
     /// # Errors
+    ///
+    /// Returns a store error if the worker thread cannot be started.
     pub fn start(&mut self) -> StoreResult<()> {
         if !self.config.auto_compaction_enabled {
             return Ok(());
@@ -179,34 +189,41 @@ impl CompactionManager {
 
         let (tx, rx) = mpsc::channel();
 
-        self.stop_tx = Some(tx);
-
         let aof_path = self.aof_path.clone();
         let config = self.config.clone();
         let index = Arc::clone(&self.index);
         let metrics = Arc::clone(&self.metrics);
         let manual_trigger = Arc::clone(&self.manual_trigger);
         let shutdown = Arc::clone(&self.shutdown);
-        let handle = thread::spawn(move || {
-            Self::compaction_worker(
-                aof_path,
-                config,
-                index,
-                metrics,
-                manual_trigger,
-                shutdown,
-                rx,
-            );
-        });
 
+        let handle = thread::Builder::new()
+            .spawn(move || {
+                Self::compaction_worker(
+                    aof_path,
+                    config,
+                    index,
+                    metrics,
+                    manual_trigger,
+                    shutdown,
+                    rx,
+                );
+            })
+            .map_err(StoreError::Io)?;
+
+        self.stop_tx = Some(tx);
         self.compaction_handle = Some(handle);
 
         Ok(())
     }
 
-    /// Ручной триггер для немедленного запуска компакции.
+    /// Manually triggers an immediate compaction.
+    ///
+    /// Notifies the background compaction worker that a compaction should be
+    /// performed as soon as possible.
     ///
     /// # Panics
+    ///
+    /// Panics if the manual trigger mutex has been poisoned.
     pub fn trigger_compaction(&self) {
         let (lock, cvar) = &*self.manual_trigger;
         let mut triggered = lock.lock().unwrap();
@@ -216,15 +233,27 @@ impl CompactionManager {
         cvar.notify_one();
     }
 
-    /// Возвращает текущее состояние метрик компакции.
+    /// Returns the current compaction metrics.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the metrics read lock has been poisoned.
     #[must_use]
     pub fn metrics(&self) -> CompactionMetrics {
         self.metrics.read().unwrap().clone()
     }
 
-    /// Создает снимок текущего состояния базы данных.
+    /// Creates a snapshot of the current database state.
     ///
-    ///  # Errors
+    /// # Errors
+    ///
+    /// Returns a store error if the snapshot cannot be written, persisted, or
+    /// if old snapshots cannot be cleaned up.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system clock is earlier than `UNIX_EPOCH` or if the
+    /// metrics write lock has been poisoned.
     pub fn create_snapshot(&self) -> StoreResult<SnapshotInfo> {
         let start_time = Instant::now();
         let timestamp = SystemTime::now()
@@ -233,31 +262,32 @@ impl CompactionManager {
             .as_secs();
         let snapshot_name = format!("snapshot_{timestamp}.db");
         let snapshot_path = self.config.snapshot_dir.join(snapshot_name);
-        // Collect all data from shards (сбор в память — OK пока без streaming)
+
+        // Collect all shard data into memory.
         let mut all_data = HashMap::new();
         let mut total_keys = 0usize;
 
         for shard in self.index.all_shards() {
             shard.read(|data| {
-                for (key, value) in data.iter() {
+                for (key, value) in data {
                     all_data.insert(key.clone(), value.clone());
                     total_keys += 1;
                 }
             });
         }
 
-        // Запись файла моментального снимка
+        // Create a temporary snapshot file.
         let mut temp_file =
             NamedTempFile::new_in(&self.config.snapshot_dir).map_err(StoreError::Io)?;
 
-        // Запись волшебного заголовка для моментальных снимков
+        // Write the snapshot magic header.
         temp_file.write_all(b"SNAP")?;
 
-        // Запись метаданных: timestamp + key_count
+        // Write metadata: timestamp and key count.
         Self::write_u64(&mut temp_file, timestamp)?;
         Self::write_u64(&mut temp_file, total_keys as u64)?;
 
-        // Запись данных
+        // Write snapshot entries.
         let mut checksum = 0u64;
 
         for (key, value) in &all_data {
@@ -266,18 +296,19 @@ impl CompactionManager {
             Self::write_u32(&mut temp_file, value.len() as u32)?;
             temp_file.write_all(value)?;
 
-            // Простая контрольная сумма
+            // Accumulate a simple checksum.
             checksum = checksum.wrapping_add(key.len() as u64);
             checksum = checksum.wrapping_add(value.len() as u64);
         }
 
         temp_file.flush()?;
-        // синхронизируем данные на диск перед persist
+
+        // Synchronize the file contents to disk before persisting.
         temp_file.as_file_mut().sync_all().map_err(StoreError::Io)?;
 
         let file_size = temp_file.as_file().metadata()?.len();
 
-        // Атомарное перемещение в конечное местоположение
+        // Atomically move the temporary file to its final location.
         temp_file
             .persist(&snapshot_path)
             .map_err(|e| StoreError::Io(e.error))?;
@@ -290,7 +321,7 @@ impl CompactionManager {
             checksum,
         };
 
-        // Обновить показатели
+        // Update snapshot metrics.
         {
             let mut metrics = self.metrics.write().unwrap();
 
@@ -299,15 +330,17 @@ impl CompactionManager {
             metrics.last_snapshot_size = file_size;
         }
 
-        // Очистка старых снимков
+        // Remove old snapshots according to the retention policy.
         self.cleanup_old_snapshots()?;
 
         Ok(snapshot_info)
     }
 
-    /// Загружает состояние из указанного снимка.
+    /// Loads the state from the given snapshot.
     ///
-    ///  # Errors
+    /// # Errors
+    ///
+    /// - Returns a store error if the snapshot cannot be opened or read.
     pub fn load_snapshot(
         &self,
         snapshot_path: &Path,
@@ -361,9 +394,11 @@ impl CompactionManager {
         Ok(loaded_count)
     }
 
-    /// Находит последний созданный снимок.
+    /// Finds the latest created snapshot.
     ///
-    ///  # Errors
+    /// # Errors
+    ///
+    /// - Returns a store error if the snapshot directory cannot be read.
     pub fn find_latest_snapshot(&self) -> StoreResult<Option<SnapshotInfo>> {
         if !self.config.enable_snapshots {
             return Ok(None);
@@ -393,9 +428,12 @@ impl CompactionManager {
         Ok(snapshots.into_iter().last())
     }
 
-    /// Плавное завершение работы менеджера компакции.
+    #[allow(clippy::unnecessary_wraps)]
+    /// Gracefully shuts down the compaction manager.
     ///
-    ///  # Errors
+    /// # Errors
+    ///
+    /// - Returns a store error if shutdown fails.
     pub fn shutdown(&mut self) -> StoreResult<()> {
         self.shutdown.store(true, Ordering::Relaxed);
 
@@ -413,14 +451,14 @@ impl CompactionManager {
         Ok(())
     }
 
-    /// Прочитать метаданные снимка из файла (по имени/metadata)
+    #[allow(clippy::unused_self)]
+    /// Reads snapshot metadata from a snapshot file.
     fn parse_snapshot_info(
         &self,
         path: &Path,
     ) -> StoreResult<Option<SnapshotInfo>> {
-        let file = match File::open(path) {
-            Ok(f) => f,
-            Err(_) => return Ok(None),
+        let Ok(file) = File::open(path) else {
+            return Ok(None);
         };
 
         let metadata = file.metadata().map_err(StoreError::Io)?;
@@ -441,8 +479,9 @@ impl CompactionManager {
         }))
     }
 
-    /// Фоновый воркер, который периодически проверяет необходимость компакции
-    /// и запускает её при необходимости.
+    #[allow(clippy::needless_pass_by_value)]
+    /// Background worker that periodically checks whether compaction is
+    /// needed and triggers it when necessary.
     fn compaction_worker(
         aof_path: PathBuf,
         config: CompactionConfig,
@@ -497,13 +536,14 @@ impl CompactionManager {
         }
     }
 
-    /// Проверяет, нужно ли запускать компакцию на основе текущих условий.
+    /// Checks whether compaction should be triggered under the current
+    /// conditions.
     fn should_compact(
         aof_path: &Path,
         config: &CompactionConfig,
         metrics: &RwLock<CompactionMetrics>,
     ) -> bool {
-        let file_size = fs::metadata(aof_path).map(|m| m.len()).unwrap_or(0);
+        let file_size = fs::metadata(aof_path).map_or(0, |metadata| metadata.len());
         let metrics_guard = metrics.read().unwrap();
         let last_compaction = metrics_guard.last_compaction_time;
         let current_time = SystemTime::now()
@@ -513,13 +553,13 @@ impl CompactionManager {
 
         drop(metrics_guard);
 
-        // Триггеры по размеру
+        // Check size-based triggers.
         if file_size >= config.max_file_size_threshold {
             return true;
         }
 
         if file_size >= config.min_file_size_threshold {
-            // Триггер по времени
+            // Check the time-based trigger.
             if current_time.saturating_sub(last_compaction) >= config.max_time_threshold {
                 return true;
             }
@@ -528,8 +568,8 @@ impl CompactionManager {
         false
     }
 
-    /// Выполняет компакцию — создает новый компактный AOF-файл с актуальными
-    /// данными.
+    /// Performs compaction by creating a new compact AOF file with the
+    /// current data.
     fn perform_compaction(
         aof_path: &Path,
         _config: &CompactionConfig,
@@ -537,9 +577,11 @@ impl CompactionManager {
         metrics: &RwLock<CompactionMetrics>,
     ) -> StoreResult<()> {
         let start_time = Instant::now();
-        // Размер файла до компакции
-        let old_size = fs::metadata(aof_path).map(|m| m.len()).unwrap_or(0);
-        // Сбор всех текущих данных из фрагментов (в память)
+
+        // Get the file size before compaction.
+        let old_size = fs::metadata(aof_path).map_or(0, |m| m.len());
+
+        // Collect all current data from the shards into memory.
         let mut live_data = HashMap::new();
 
         for shard in index.all_shards() {
@@ -550,15 +592,15 @@ impl CompactionManager {
             });
         }
 
-        // Создание новых AOF только с текущими данными
+        // Create a new AOF file containing only the current data.
         let mut temp_aof =
             NamedTempFile::new_in(aof_path.parent().unwrap_or_else(|| Path::new(".")))
                 .map_err(StoreError::Io)?;
 
-        // Записываем магическую подпись
+        // Write the magic signature.
         temp_aof.write_all(b"AOF1")?;
 
-        // Запись всех текущих записей как SET операции
+        // Write all current entries as SET operations.
         for (key, value) in &live_data {
             temp_aof.write_all(&[AofOp::Set as u8])?;
             Self::write_u32(&mut temp_aof, key.len() as u32)?;
@@ -568,17 +610,19 @@ impl CompactionManager {
         }
 
         temp_aof.flush()?;
-        // синхронизируем перед заменой
+
+        // Synchronize the file before replacing the original.
         temp_aof.as_file_mut().sync_all().map_err(StoreError::Io)?;
-        // Атомарно заменяем AOF-файл
+
+        // Atomically replace the AOF file.
         temp_aof
             .persist(aof_path)
             .map_err(|e| StoreError::Io(e.error))?;
 
-        // Новый размер файла
-        let new_size = fs::metadata(aof_path).map(|m| m.len()).unwrap_or(0);
+        // Get the new file size.
+        let new_size = fs::metadata(aof_path).map_or(0, |m| m.len());
 
-        // Обновляем метрики
+        // Update compaction metrics.
         {
             let mut m = metrics.write().unwrap();
 
@@ -590,7 +634,7 @@ impl CompactionManager {
                 .as_secs();
             m.current_aof_size = new_size;
 
-            // Обновляем средний коэффициент уменьшения
+            // Update the average size reduction factor.
             if old_size > 0 {
                 let reduction = 1.0 - (new_size as f64 / old_size as f64);
                 let total_compactions = m.compactions_total as f64;
@@ -604,7 +648,7 @@ impl CompactionManager {
         Ok(())
     }
 
-    /// Удаляет старые снимки в соответствии с политикой retention.
+    /// Removes old snapshots according to the retention policy.
     fn cleanup_old_snapshots(&self) -> StoreResult<()> {
         if !self.config.enable_snapshots {
             return Ok(());
@@ -624,24 +668,28 @@ impl CompactionManager {
             }
         }
 
-        // Сортируем по timestamp, сначала самые новые
+        // Sort by timestamp, keeping the newest snapshots first.
         snapshots.sort_by_key(|s| std::cmp::Reverse(s.timestamp));
 
-        // Удаляем старые снимки сверх retention
+        // Remove snapshots exceeding the retention limit.
         for snapshot in snapshots
             .into_iter()
             .skip(self.config.snapshot_retention_count)
         {
             if let Err(e) = fs::remove_file(&snapshot.path) {
-                eprintln!("Failed to remove old snapshot {:?}: {}", snapshot.path, e);
+                eprintln!(
+                    "Failed to remove old snapshot {}: {}",
+                    snapshot.path.display(),
+                    e
+                );
             }
         }
 
         Ok(())
     }
 
-    /// Записывает 32-битное беззнаковое целое в переданный писатель в формате
-    /// big-endian.
+    /// Writes a 32-bit unsigned integer to the passed writer in big-endian
+    /// format.
     fn write_u32<W: Write>(
         w: &mut W,
         v: u32,
@@ -649,8 +697,8 @@ impl CompactionManager {
         w.write_all(&v.to_be_bytes())
     }
 
-    /// Записывает 64-битное беззнаковое целое в переданный писатель в формате
-    /// big-endian.
+    /// Writes a 64-bit unsigned integer to the passed writer in big-endian
+    /// format.
     fn write_u64<W: Write>(
         w: &mut W,
         v: u64,
@@ -658,8 +706,8 @@ impl CompactionManager {
         w.write_all(&v.to_be_bytes())
     }
 
-    /// Читает 32-битное беззнаковое целое из переданного читателя в формате
-    /// big-endian.
+    /// Reads a 32-bit unsigned integer from the passed reader in big-endian
+    /// format.
     fn read_u32<R: Read>(r: &mut R) -> StoreResult<u32> {
         let mut buf = [0u8; 4];
 
@@ -668,8 +716,8 @@ impl CompactionManager {
         Ok(u32::from_be_bytes(buf))
     }
 
-    /// Читает 64-битное беззнаковое целое из переданного читателя в формате
-    /// big-endian.
+    /// Reads a 64-bit unsigned integer from the passed reader in big-endian
+    /// format.
     fn read_u64<R: Read>(r: &mut R) -> StoreResult<u64> {
         let mut buf = [0u8; 8];
 
@@ -680,6 +728,7 @@ impl CompactionManager {
 }
 
 impl Default for CompactionConfig {
+    /// Returns the default compaction configuration.
     fn default() -> Self {
         Self {
             auto_compaction_enabled: true,
@@ -697,6 +746,7 @@ impl Default for CompactionConfig {
 }
 
 impl Drop for CompactionManager {
+    /// Shuts down the compaction manager on drop.
     fn drop(&mut self) {
         let _ = self.shutdown();
     }

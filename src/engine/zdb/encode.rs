@@ -1,3 +1,8 @@
+//! ZDB value and dump encoding.
+//!
+//! Writes [`Value`]s and dump/stream payloads in the ZDB binary format with
+//! version-aware length encoding and optional Zstd compression.
+
 use std::io::Write;
 
 use byteorder::{BigEndian, WriteBytesExt};
@@ -15,9 +20,11 @@ use crate::{
     Sds, Value,
 };
 
-/// Сериализует значение с авто-сжатием (как в оригинальном коде).
+/// Serializes a value with automatic compression (as in the original code).
 ///
 /// # Errors
+///
+/// Returns an error if compression fails or the value cannot be written.
 pub fn write_value<W: Write>(
     w: &mut W,
     v: &Value,
@@ -25,9 +32,12 @@ pub fn write_value<W: Write>(
     write_value_versioned(w, v, FormatVersion::current())
 }
 
-/// Сериализация значения с явной версией и авто-сжатием.
+/// Serializes a value with an explicit format version and automatic
+/// compression.
 ///
 /// # Errors
+///
+/// Returns an error if compression fails or the value cannot be written.
 pub fn write_value_versioned<W: Write>(
     w: &mut W,
     v: &Value,
@@ -54,13 +64,16 @@ pub fn write_value_versioned<W: Write>(
     }
 
     w.write_all(&buf).context("Failed to write value data")?;
+
     Ok(())
 }
 
-/// Обёртка: то же самое, но без авто-сжатия (пишет напрямую через
-/// `write_value_inner`). Полезно для streaming/writer-ориентированных путей.
+/// Wrapper that writes without automatic compression by writing directly
+/// through `write_value_inner`. Useful for streaming/writer-oriented paths.
 ///
 /// # Errors
+///
+/// Returns an error if the value cannot be written.
 pub fn write_value_no_compress<W: Write>(
     w: &mut W,
     v: &Value,
@@ -68,10 +81,14 @@ pub fn write_value_no_compress<W: Write>(
     write_value_inner(w, v, FormatVersion::current())
 }
 
-/// Внутренняя сериализация (пишет напрямую в переданный Writer).
-/// Не делает авто-сжатия, рекурсивно использует себя для вложенных значений.
+/// Writes a value directly to the given writer.
+///
+/// Performs no automatic compression and recurses into nested values.
 ///
 /// # Errors
+///
+/// Returns an error if the value cannot be written.
+#[allow(clippy::too_many_lines)]
 pub fn write_value_inner<W: Write>(
     w: &mut W,
     v: &Value,
@@ -96,7 +113,7 @@ pub fn write_value_inner<W: Write>(
         }
         Value::Bool(b) => {
             w.write_u8(TAG_BOOL).context("Failed to write BOOL tag")?;
-            w.write_u8(if *b { 1 } else { 0 })
+            w.write_u8(u8::from(*b))
                 .context("Failed to write bool value")
         }
         Value::Null => w.write_u8(TAG_NULL).context("Failed to write NULL tag"),
@@ -155,7 +172,7 @@ pub fn write_value_inner<W: Write>(
 
             write_length(w, s.len() as u32, version)?;
 
-            for member in s.iter() {
+            for member in s {
                 let mb = member.as_bytes();
 
                 write_length(w, mb.len() as u32, version)?;
@@ -176,8 +193,8 @@ pub fn write_value_inner<W: Write>(
                         .context("Failed to write HLL data")?;
                 }
                 HllEncoding::Sparse(sparse) => {
-                    // ВАЖНО: пока формат дампа ожидает dense, поэтому ЯВНО конвертируем sparse ->
-                    // dense
+                    // NOTE: the dump format currently expects dense, so
+                    // explicitly convert sparse -> dense.
                     let dense = HllDense::from_sparse(sparse);
 
                     write_length(w, dense.data.len() as u32, version)?;
@@ -202,7 +219,7 @@ pub fn write_value_inner<W: Write>(
 
                 write_length(w, entry.data.len() as u32, version)?;
 
-                for (field, val) in entry.data.iter() {
+                for (field, val) in &entry.data {
                     let fb = field.as_bytes();
 
                     write_length(w, fb.len() as u32, version)?;
@@ -217,18 +234,24 @@ pub fn write_value_inner<W: Write>(
         Value::Bitmap(bm) => {
             w.write_u8(TAG_BITMAP)
                 .context("Failed to write BITMAP tag")?;
+
             let bytes = bm.as_bytes();
+
             write_length(w, bytes.len() as u32, version)?;
+
             w.write_all(bytes).context("Failed to write bitmap data")?;
+
             Ok(())
         }
     }
 }
 
-/// Оригинальный `write_dump` (собирает всё в память) — оставлен для
-/// совместимости.
+/// Original `write_dump` (buffers everything in memory), retained for
+/// compatibility.
 ///
 /// # Errors
+///
+/// Returns an error if a value cannot be serialized or written.
 pub fn write_dump<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -236,9 +259,11 @@ pub fn write_dump<W: Write>(
     write_dump_versioned(w, kvs, FormatVersion::current())
 }
 
-/// `write_dump` с явной версией.
+/// `write_dump` with an explicit format version.
 ///
 /// # Errors
+///
+/// Returns an error if a value cannot be serialized or written.
 pub fn write_dump_versioned<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -270,10 +295,13 @@ pub fn write_dump_versioned<W: Write>(
     Ok(())
 }
 
-/// Streaming-версия записи дампа: не собирает все элементы в память.
-/// Требует `ExactSizeIterator` (чтобы знать count заранее).
+/// Streaming dump writer: does not buffer all items in memory.
+///
+/// Requires an `ExactSizeIterator` so the element count is known up front.
 ///
 /// # Errors
+///
+/// Returns an error if a value cannot be serialized or written.
 pub fn write_dump_streaming<W: Write, I>(
     w: &mut W,
     kvs: I,
@@ -284,9 +312,11 @@ where
     write_dump_streaming_versioned(w, kvs, FormatVersion::current())
 }
 
-/// Streaming с явной версией.
+/// Streaming dump writer with an explicit format version.
 ///
 /// # Errors
+///
+/// Returns an error if a value cannot be serialized or written.
 pub fn write_dump_streaming_versioned<W: Write, I>(
     w: &mut W,
     kvs: I,
@@ -299,40 +329,50 @@ where
 
     let mut write_and_hash = |bytes: &[u8]| -> ZumicResult<()> {
         w.write_all(bytes).context("Failed to write")?;
+
         hasher.update(bytes);
+
         Ok(())
     };
 
     write_and_hash(FILE_MAGIC).context("Failed to write magic")?;
+
     let ver_byte = [version as u8];
+
     write_and_hash(&ver_byte).context("Failed to write version")?;
 
     let count = kvs.len() as u32;
     let mut cnt_buf = Vec::new();
+
     write_length(&mut cnt_buf, count, version)?;
     write_and_hash(&cnt_buf).context("Failed to write item count")?;
 
     for (key, val) in kvs {
         let kb = key.as_bytes();
-
         let mut tmp = Vec::with_capacity(8 + kb.len());
-        write_length(&mut tmp, kb.len() as u32, version)?;
-        tmp.extend_from_slice(kb);
-        write_value_inner(&mut tmp, &val, version)?;
 
+        write_length(&mut tmp, kb.len() as u32, version)?;
+
+        tmp.extend_from_slice(kb);
+
+        write_value_inner(&mut tmp, &val, version)?;
         write_and_hash(&tmp).context("Failed to write record")?;
     }
 
     let crc = hasher.finalize();
+
     w.write_u32::<BigEndian>(crc)
         .context("Failed to write CRC32")?;
 
     Ok(())
 }
 
-/// Запись стрима (header + записи в виде [keylen,key,value] + EOF tag).
+/// Writes a stream: a header followed by `[keylen, key, value]` records and an
+/// `TAG_EOF` marker.
 ///
 /// # Errors
+///
+/// Returns an error if a value cannot be serialized or written.
 pub fn write_stream<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -340,9 +380,11 @@ pub fn write_stream<W: Write>(
     write_stream_versioned(w, kvs, FormatVersion::current())
 }
 
-/// `write_stream` с явной версией.
+/// `write_stream` with an explicit format version.
 ///
 /// # Errors
+///
+/// Returns an error if a value cannot be serialized or written.
 pub fn write_stream_versioned<W: Write>(
     w: &mut W,
     kvs: impl Iterator<Item = (Sds, Value)>,
@@ -354,16 +396,28 @@ pub fn write_stream_versioned<W: Write>(
 
     for (key, val) in kvs {
         let kb = key.as_bytes();
+
         write_length(w, kb.len() as u32, version)?;
+
         w.write_all(kb).context("Failed to write key")?;
+
         write_value_versioned(w, &val, version)?;
     }
 
     w.write_u8(TAG_EOF).context("Failed to write EOF tag")?;
+
     Ok(())
 }
 
-/// Записывает длину: u32 `BigEndian` (V1/V2) or varint (V3).
+/// Writes a length: a big-endian `u32` (V1/V2) or a varint (V3).
+///
+/// # Returns
+///
+/// The number of bytes written.
+///
+/// # Errors
+///
+/// Returns an error if the length prefix cannot be written.
 #[inline]
 fn write_length<W: Write>(
     w: &mut W,
@@ -375,6 +429,7 @@ fn write_length<W: Write>(
     } else {
         w.write_u32::<BigEndian>(len)
             .context("Failed to write fixed length")?; // V1/V2: always 4 byte
+
         Ok(4)
     }
 }
@@ -553,8 +608,6 @@ mod tests {
         buf[last] ^= 0xFF;
 
         let err = read_dump(&mut &buf[..]).unwrap_err();
-
-        // Проверяем что это ошибка CRC - тип ошибки может варьироваться
         let err_msg = err.to_string();
 
         assert!(

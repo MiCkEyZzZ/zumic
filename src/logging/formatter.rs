@@ -1,9 +1,6 @@
 use std::io::{self, Stdout};
 
-/// Для возврата используем trait-объект: Box<dyn
-/// tracing_subscriber::layer::Layer<S> + Send + Sync>
-use tracing_subscriber::layer::Layer as LayerTrait;
-use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::{layer::Layer as LayerTrait, registry::LookupSpan};
 
 use crate::logging::{
     config::{LogFormat, LoggingConfig},
@@ -11,7 +8,6 @@ use crate::logging::{
 };
 
 /// Build formatter на основе конфигурации.
-/// Возвращаем boxed trait-объект для type erasure.
 pub fn build_formatter_from_config<S>(
     config: &LoggingConfig,
     format: LogFormat,

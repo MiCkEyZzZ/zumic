@@ -1,11 +1,14 @@
 use super::CommandExecute;
 use crate::{GeoPoint, Sds, StorageEngine, StoreError, Value};
 
-/// Команда GEOADD — добавляет одну или несколько точек в гео-набор.
+/// Adds one or more geographic locations to a geospatial set.
 #[derive(Debug)]
 pub struct GeoAddCommand {
+    /// Key identifying the geospatial set in the storage engine
     pub key: String,
-    /// Срез трёх кортежей (lon, lat, member)
+
+    /// Geographic locations represented as `(longitude, latitude, member)`
+    /// tuples
     pub points: Vec<(f64, f64, String)>,
 }
 
@@ -30,12 +33,19 @@ impl CommandExecute for GeoAddCommand {
     }
 }
 
-/// Команда GEODIST — вычисляет расстояние между двумя точками.
+/// Calculates the distance between two members of a geospatial set.
 #[derive(Debug)]
 pub struct GetDistCommand {
+    /// Key identifying the geospatial set.
     pub key: String,
+
+    /// Name of the first member.
     pub member1: String,
+
+    /// Name of the second member.
     pub member2: String,
+
+    /// Optional distance unit. Defaults to meters (`m`) when omitted.
     pub unit: Option<String>,
 }
 
@@ -61,10 +71,13 @@ impl CommandExecute for GetDistCommand {
     }
 }
 
-/// Команда GEOPOS — возвращает координаты для указанных точек.
+/// Retrieves the geographic coordinates of one or more members.
 #[derive(Debug)]
 pub struct GeoPosCommand {
+    /// Key identifying the geospatial set.
     pub key: String,
+
+    /// Names of the members whose coordinates should be retrieved.
     pub members: Vec<String>,
 }
 
@@ -94,13 +107,22 @@ impl CommandExecute for GeoPosCommand {
     }
 }
 
-/// Команда GEORADIUS — ищет точки в радиусе вокруг координат.
+/// Searches for geospatial members within a radius of a specified coordinate.
 #[derive(Debug)]
 pub struct GeoRadiusCommand {
+    /// Key identifying the geospatial set.
     pub key: String,
+
+    /// Longitude of the search center.
     pub lon: f64,
+
+    /// Latitude of the search center.
     pub lat: f64,
+
+    /// Search radius.
     pub radius: f64,
+
+    /// Optional radius unit. Defaults to meters (`m`) when omitted.
     pub unit: Option<String>,
 }
 
@@ -135,12 +157,19 @@ impl CommandExecute for GeoRadiusCommand {
     }
 }
 
-/// Команда GEORADIUSBYMEMBER — ищет точки в радиусе вокруг другой точки.
+/// Searches for geospatial members within a radius of an existing member.
 #[derive(Debug)]
 pub struct GeoRadiusByMemberCommand {
+    /// Key identifying the geospatial set.
     pub key: String,
+
+    /// Name of the member used as the search center.
     pub member: String,
+
+    /// Search radius.
     pub radius: f64,
+
+    /// Optional radius unit. Defaults to meters (`m`) when omitted.
     pub unit: Option<String>,
 }
 
@@ -179,10 +208,13 @@ impl CommandExecute for GeoRadiusByMemberCommand {
     }
 }
 
-/// Команда GEOHASH — возвращает geohash для указанных участников.
+/// Represents a command for retrieving geohashes for specified members.
 #[derive(Debug)]
 pub struct GoHashCommand {
+    /// Key identifying the geospatial set.
     pub key: String,
+
+    /// Names of the members whose geohashes should be retrieved.
     pub members: Vec<String>,
 }
 
@@ -199,22 +231,46 @@ impl CommandExecute for GoHashCommand {
     }
 }
 
-/// Источник поиска для GEOSEARCH
+/// Defines the origin of a geospatial search.
 #[derive(Debug)]
 pub enum GeoSearchFrom {
+    /// Uses the geographic coordinates of an existing member as the search
+    /// origin.
     Member(String),
-    LoLat { lon: f64, lat: f64 },
+
+    /// Uses an explicit longitude and latitude as the search origin.
+    LoLat {
+        /// Longitude of the search origin.
+        lon: f64,
+
+        /// Latitude of the search origin.
+        lat: f64,
+    },
 }
 
-/// Команда GEOSEARCH — универсальный поиск по гео-набору.
+/// Represents a command for searching a geospatial set using a specified origin
+/// and radius.
 #[derive(Debug)]
 pub struct GeoSearchCommand {
+    /// Key identifying the geospatial set.
     pub key: String,
+
+    /// Origin from which the search radius is measured.
     pub from: GeoSearchFrom,
+
+    /// Search radius.
     pub radius: f64,
-    pub unit: Option<String>, // м, км и т.д.
+
+    /// Optional distance unit, such as meters or kilometers.
+    pub unit: Option<String>,
+
+    /// Whether to include the distance from the search origin in each result.
     pub with_dist: bool,
+
+    /// Whether to include geographic coordinates in each result.
     pub with_coord: bool,
+
+    /// Optional maximum number of results to return.
     pub count: Option<usize>,
 }
 
@@ -244,6 +300,7 @@ mod tests {
     fn setup_store() -> StorageEngine {
         let engine = StorageEngine::Memory(InMemoryStore::new());
         let key = "places";
+
         engine
             .geo_add(&Sds::from_str(key), 0.0, 0.0, &Sds::from_str("origin"))
             .unwrap();
@@ -267,9 +324,12 @@ mod tests {
             ],
         };
         let res = cmd.execute(&mut engine).unwrap();
+
         assert_eq!(res, Value::Int(2));
+
         // повторная вставка ни к чему не добавит
         let res2 = cmd.execute(&mut engine).unwrap();
+
         assert_eq!(res2, Value::Int(0));
     }
 
@@ -283,6 +343,7 @@ mod tests {
             unit: Some("m".into()),
         };
         let res = cmd.execute(&mut engine).unwrap();
+
         if let Value::Float(d) = res {
             // около 111 метров
             assert!((d - 111.0).abs() < 10.0);
@@ -297,6 +358,7 @@ mod tests {
             member2: "missing".into(),
             unit: None,
         };
+
         assert_eq!(cmd2.execute(&mut engine).unwrap(), Value::Null);
     }
 

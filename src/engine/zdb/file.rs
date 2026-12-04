@@ -1,54 +1,74 @@
+//! ZDB format versions and compatibility utilities.
+//!
+//! Defines the magic header, the supported [`FormatVersion`]s, and helpers to
+//! detect dump versions and check reader/dump compatibility.
+
 use zumic_error::ZdbVersionError;
 
-/// «Магическое» начало файла: ASCII-буквы «ZDB».
+/// File magic bytes: the ASCII letters `ZDB`.
 pub const FILE_MAGIC: &[u8; 3] = b"ZDB";
 
-/// Текущая версия формата дампа, как число (для совместимости).
+/// Current dump format version as a number (for compatibility).
 pub const DUMP_VERSION: u8 = FormatVersion::V3 as u8;
 
-/// Поддерживаемые версии формата дампа ZDB.
+/// Supported ZDB dump format versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum FormatVersion {
-    /// Legacy данные без явной версии (до введения версионирования)
+    /// Legacy data without an explicit version (before versioning was added).
     Legacy = 0,
 
-    /// Версия 1 - базовая реализация с версионированием
+    /// Version 1: basic implementation with versioning.
     V1 = 1,
 
-    /// Версия 2 - с улучшенным сжатием и новыми типами данных
+    /// Version 2: enhanced compression and new data types.
     V2 = 2,
 
-    /// Версия 3 - с varint encoding для размеров (экономия 20-30%)
+    /// Version 3: varint encoding for sizes (20-30% savings).
     V3,
 }
 
+/// Compatibility details between a reader version and a dump version.
 #[derive(Debug, Clone)]
 pub struct CompatibilityInfo {
+    /// Version of the reader.
     pub reader_version: FormatVersion,
+
+    /// Version of the dump.
     pub dump_version: FormatVersion,
+
+    /// Whether the reader can read the dump.
     pub can_read: bool,
+
+    /// Whether the reader can write the dump version.
     pub can_write: bool,
+
+    /// Whether the dump version requires migration.
     pub requires_migration: bool,
+
+    /// Human-readable compatibility warnings.
     pub warnings: Vec<String>,
 }
 
+/// Namespace for version detection and compatibility helpers.
 pub struct VersionUtils;
 
 impl FormatVersion {
-    /// Возвращает текущую версию формата по умолчанию.
+    /// Returns the current default format version.
     #[must_use]
     pub const fn current() -> Self {
         FormatVersion::V3
     }
 
-    /// Проверяем, использует ли версия varint encoding для размеров.
+    /// Checks whether this version uses varint encoding for lengths.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn uses_varint(&self) -> bool {
         matches!(self, FormatVersion::V3)
     }
 
-    /// Проверяет, может ли данная версия читать указанную версию.
+    /// Checks whether this version can read the target version.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn can_read(
         &self,
@@ -65,7 +85,8 @@ impl FormatVersion {
         }
     }
 
-    /// Проверяет, может ли данная версия писать в указанную версию.
+    /// Checks whether this version can write the target version.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub fn can_write(
         &self,
@@ -74,7 +95,8 @@ impl FormatVersion {
         *self <= target
     }
 
-    /// Возвращает список всех поддерживаемых версий.
+    /// Returns a list of all supported versions.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub fn supported_versions() -> Vec<FormatVersion> {
         vec![
@@ -85,7 +107,8 @@ impl FormatVersion {
         ]
     }
 
-    /// Возвращает человекочитаемое описание версии.
+    /// Returns a human-readable description of the version.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn description(&self) -> &'static str {
         match self {
@@ -96,13 +119,15 @@ impl FormatVersion {
         }
     }
 
-    /// Проверяет, является ли версия устаревшей.
+    /// Checks whether the version is deprecated.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn is_deprecated(&self) -> bool {
         matches!(self, FormatVersion::Legacy | FormatVersion::V1)
     }
 
-    /// Возвращает рекомендуемую версию для миграции.
+    /// Returns the recommended version to migrate to.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn recommended_upgrade(&self) -> Option<FormatVersion> {
         match self {
@@ -115,7 +140,11 @@ impl FormatVersion {
 }
 
 impl CompatibilityInfo {
-    /// Проверяет совместимость между версией читателя и версией дампа
+    /// Checks compatibility between a reader version and a dump version.
+    ///
+    /// Populates the `can_read`, `can_write`, and `requires_migration` flags
+    /// and collects human-readable warnings about deprecated, newer, or
+    /// incompatible versions.
     #[must_use]
     pub fn check(
         reader_version: FormatVersion,
@@ -168,9 +197,12 @@ impl CompatibilityInfo {
 }
 
 impl VersionUtils {
-    /// Определяет версию по содержимому дампа.
+    /// Detects the format version from the dump contents.
     ///
     /// # Errors
+    ///
+    /// Returns an error if the input is shorter than four bytes, the magic
+    /// number is invalid, or the version byte is unsupported.
     pub fn detect_version(data: &[u8]) -> Result<FormatVersion, ZdbVersionError> {
         if data.len() < 4 {
             return Err(ZdbVersionError::UnsupportedVersion {
@@ -184,7 +216,7 @@ impl VersionUtils {
             });
         }
 
-        // Проверяем магическое число.
+        // Check the magic number.
         if &data[0..3] != FILE_MAGIC {
             return Err(ZdbVersionError::UnsupportedVersion {
                 found: 0,
@@ -197,14 +229,16 @@ impl VersionUtils {
             });
         }
 
-        // Четвёртый байт - версия.
+        // The fourth byte is the version.
         let version_byte = data[3];
         FormatVersion::try_from(version_byte)
     }
 
-    /// Валидирует совместимость версий с подробной диагностикой.
+    /// Validates version compatibility with detailed diagnostics.
     ///
     /// # Errors
+    ///
+    /// Returns an error if the reader version cannot read the dump version.
     pub fn validate_compatibility(
         reader_version: FormatVersion,
         dump_version: FormatVersion,
@@ -223,7 +257,7 @@ impl VersionUtils {
         Ok(info)
     }
 
-    /// Возвращает список изменений между версиями.
+    /// Returns the list of changes between two versions.
     #[must_use]
     pub fn version_changes(
         from: FormatVersion,
@@ -257,6 +291,12 @@ impl VersionUtils {
 impl TryFrom<u8> for FormatVersion {
     type Error = ZdbVersionError;
 
+    /// Converts a raw version byte into a [`FormatVersion`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the byte does not correspond to a supported
+    /// version.
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(FormatVersion::Legacy),
@@ -277,6 +317,7 @@ impl TryFrom<u8> for FormatVersion {
 }
 
 impl std::fmt::Display for FormatVersion {
+    /// Formats the version using its short name (`Legacy`, `V1`, ...).
     fn fmt(
         &self,
         f: &mut std::fmt::Formatter<'_>,

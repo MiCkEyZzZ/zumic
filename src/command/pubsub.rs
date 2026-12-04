@@ -1,7 +1,9 @@
 use crate::{CommandExecute, Value};
 
+/// Subscribes the client to one or more channels.
 #[derive(Debug)]
 pub struct SubscribeCommand {
+    /// Names of the channels to subscribe to
     pub channels: Vec<String>,
 }
 
@@ -18,8 +20,10 @@ impl CommandExecute for SubscribeCommand {
     }
 }
 
+/// Unsubscribes the client from one or more channels.
 #[derive(Debug)]
 pub struct UnsubscribeCommand {
+    /// Names of the channels to unsubscribe from
     pub channels: Vec<String>,
 }
 
@@ -36,9 +40,13 @@ impl CommandExecute for UnsubscribeCommand {
     }
 }
 
+/// Publishes a message to a channel.
 #[derive(Debug)]
 pub struct PublishCommand {
+    /// Name of the channel to publish the message to.
     pub channel: String,
+
+    /// Message payload to publish.
     pub message: Value,
 }
 
@@ -55,8 +63,10 @@ impl CommandExecute for PublishCommand {
     }
 }
 
+/// Subscribes the client to channels matching one or more patterns.
 #[derive(Debug)]
 pub struct PSubscribeCommand {
+    /// Glob-style channel patterns to subscribe to.
     pub patterns: Vec<String>,
 }
 
@@ -73,8 +83,10 @@ impl CommandExecute for PSubscribeCommand {
     }
 }
 
+/// Unsubscribes the client from channels matching one or more patterns.
 #[derive(Debug)]
 pub struct PUnsubscribeCommand {
+    /// Glob-style channel patterns to unsubscribe from.
     pub patterns: Vec<String>,
 }
 
@@ -91,9 +103,13 @@ impl CommandExecute for PUnsubscribeCommand {
     }
 }
 
+/// Executes introspection commands for the publish/subscribe subsystem.
 #[derive(Debug)]
 pub struct PubSubCommand {
+    /// Name of the `PUBSUB` subcommand to execute.
     pub subcommand: String,
+
+    /// Arguments passed to the selected subcommand.
     pub args: Vec<String>,
 }
 

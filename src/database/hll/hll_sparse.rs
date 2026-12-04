@@ -1,28 +1,33 @@
+//! Sparse [`HyperLogLog`] register storage.
+//!
+//! Stores only non-zero registers in a [`BTreeMap`] and tracks the threshold
+//! at which the HLL should convert to the dense representation.
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Пороговое значение для автоматического переключения sparse->dense.
+/// Threshold for automatic sparse-to-dense switching.
 pub const DEFAULT_SPARSE_THRESHOLD: usize = 3000;
 
-/// Разреженное представление [`HyperLogLog`] с настраиваемой точностью.
+/// Sparse [`HyperLogLog`] representation with configurable precision.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HllSparse<const P: usize> {
-    /// Карта ненулевых регистров: индекс -> значение
+    /// Map of non-zero registers: index -> value.
     registers: BTreeMap<usize, u8>,
 
-    /// Порог для переключения на dense encoding
+    /// Threshold for switching to the dense encoding.
     threshold: usize,
 }
 
 impl<const P: usize> HllSparse<P> {
-    /// Создаёт новый sparse HLL с порогом по умолчанию.
+    /// Creates a new sparse HLL with the default threshold.
     #[must_use]
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self::with_threshold(DEFAULT_SPARSE_THRESHOLD)
     }
 
-    /// Создаёт новый sparse HLL с заданным порогом.
+    /// Creates a new sparse HLL with the given threshold.
     #[must_use]
     pub const fn with_threshold(threshold: usize) -> Self {
         Self {
@@ -31,7 +36,7 @@ impl<const P: usize> HllSparse<P> {
         }
     }
 
-    /// Устанавливает значение регистра.
+    /// Sets a register value.
     #[inline]
     pub fn set_register(
         &mut self,
@@ -51,7 +56,7 @@ impl<const P: usize> HllSparse<P> {
         }
     }
 
-    /// Возвращает значение регистра (0 если не установлен).
+    /// Returns the register value (0 if it was never set).
     #[must_use]
     #[inline]
     pub fn get_register(
@@ -61,50 +66,57 @@ impl<const P: usize> HllSparse<P> {
         self.registers.get(&index).copied().unwrap_or(0)
     }
 
-    /// Проверяет, нужно ли конвертировать в dense.
+    /// Checks whether conversion to the dense representation is needed.
     #[must_use]
     pub fn should_convert_to_dense(&self) -> bool {
         self.registers.len() > self.threshold
     }
 
-    /// Проверяет, пустой ли sparse HLL.
+    /// Checks whether the sparse HLL is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.registers.is_empty()
     }
 
+    /// Returns the number of stored non-zero registers.
     #[must_use]
     pub fn len(&self) -> usize {
         self.registers.len()
     }
 
+    /// Iterates over the non-zero registers in ascending index order.
     pub fn iter(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
         self.registers.iter().map(|(&k, &v)| (k, v))
     }
 
-    /// Возвращает приблизительную память кучи, используемую [`BTreeMap`] в
-    /// байтах. (не включает size_of::<HllSparse>(), чтобы не дублировать
-    /// при суммарном подсчёте)
+    /// Returns the approximate heap memory used by the [`BTreeMap`], in bytes.
+    /// Does not include `size_of::<HllSparse>()`, to avoid double counting in
+    /// aggregate totals.
+    #[must_use]
     pub fn memory_footprint(&self) -> usize {
-        // Эвристика: ~32 байта на узел BTreeMap (можно скорректировать)
+        // Heuristic: ~32 bytes per BTreeMap node (may be adjusted).
         const BTREE_NODE_OVERHEAD: usize = 32;
 
         self.registers.len().saturating_mul(BTREE_NODE_OVERHEAD)
     }
 
+    /// Merges another sparse HLL into this one.
     pub fn merge(
         &mut self,
         other: &HllSparse<P>,
     ) {
-        for (&index, &value) in other.registers.iter() {
+        for (&index, &value) in &other.registers {
             self.set_register(index, value);
         }
     }
 
+    /// Removes all stored registers.
     pub fn clear(&mut self) {
         self.registers.clear();
     }
 
+    /// Counts the zero registers out of `total_register` total registers.
+    #[must_use]
     pub fn count_zeros(
         &self,
         total_register: usize,
@@ -114,6 +126,7 @@ impl<const P: usize> HllSparse<P> {
 }
 
 impl<const P: usize> Default for HllSparse<P> {
+    /// Creates a new empty sparse HLL by default.
     fn default() -> Self {
         Self::new()
     }

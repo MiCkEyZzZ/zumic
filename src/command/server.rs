@@ -1,10 +1,14 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    fmt::Write as _,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
-/// Команда PING — проверка соединения с сервером.
+/// Checks the server connection and optionally returns a custom response.
 #[derive(Debug)]
 pub struct PingCommand {
+    /// Optional message to return instead of the default `PONG` response
     pub message: Option<String>,
 }
 
@@ -24,9 +28,10 @@ impl CommandExecute for PingCommand {
     }
 }
 
-/// Команда ECHO — возвращает переданное сообщение.
+/// Returns the provided message without modification.
 #[derive(Debug)]
 pub struct EchoCommand {
+    /// Message to return
     pub message: String,
 }
 
@@ -43,7 +48,7 @@ impl CommandExecute for EchoCommand {
     }
 }
 
-/// Команда DBSIZE — возвращает количество ключей в текущей базе данных.
+/// Returns the number of keys in the current database.
 #[derive(Debug)]
 pub struct DbSizeCommand;
 
@@ -53,8 +58,9 @@ impl CommandExecute for DbSizeCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let size = store.dbsize()?;
+        let size = i64::try_from(size).map_err(|_| StoreError::InvalidType)?;
 
-        Ok(Value::Int(size as i64))
+        Ok(Value::Int(size))
     }
 
     fn command_name(&self) -> &'static str {
@@ -62,9 +68,13 @@ impl CommandExecute for DbSizeCommand {
     }
 }
 
-/// Команда INFO — возвращает информацию о сервере.
+/// Returns information about the server and its current state.
 #[derive(Debug)]
 pub struct InfoCommand {
+    /// Optional information section to retrieve.
+    ///
+    /// Supported sections are `server`, `memory`, and `stats`.
+    /// When omitted, the `server` section is returned.
     pub section: Option<String>,
 }
 
@@ -74,6 +84,7 @@ impl CommandExecute for InfoCommand {
         store: &mut crate::StorageEngine,
     ) -> Result<crate::Value, crate::StoreError> {
         let mut info = String::new();
+
         match self.section.as_deref() {
             Some("server") | None => {
                 info.push_str("# Server\r\n");
@@ -92,7 +103,7 @@ impl CommandExecute for InfoCommand {
 
                 let dbsize = store.dbsize().unwrap_or(0);
 
-                info.push_str(&format!("total_keys:{dbsize}\r\n"));
+                writeln!(info, "total_keys:{dbsize}\r").expect("writing to String cannot fail");
                 info.push_str("total_commands_processed:0\r\n");
             }
             Some(section) => {
@@ -109,7 +120,7 @@ impl CommandExecute for InfoCommand {
     }
 }
 
-/// Команда TIME — возвращает текущее время сервера.
+/// Returns the current server time as a Unix timestamp and microseconds.
 #[derive(Debug)]
 pub struct TimeCommand;
 
@@ -121,14 +132,11 @@ impl CommandExecute for TimeCommand {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|e| StoreError::InvalidArgument(format!("Time error: {e}")))?;
-        let seconds = now.as_secs();
-        let micros = now.subsec_micros();
+        let seconds = i64::try_from(now.as_secs())
+            .map_err(|_| StoreError::InvalidArgument("Timestamp overflow".into()))?;
+        let micros = i64::from(now.subsec_micros());
 
-        // Возвращаем как массив двух чисел
-        Ok(Value::Array(vec![
-            Value::Int(seconds as i64),
-            Value::Int(micros as i64),
-        ]))
+        Ok(Value::Array(vec![Value::Int(seconds), Value::Int(micros)]))
     }
 
     fn command_name(&self) -> &'static str {
@@ -136,9 +144,10 @@ impl CommandExecute for TimeCommand {
     }
 }
 
-/// Команда SELECT — выбирает базу данных по индексу.
+/// Selects the database with the specified index.
 #[derive(Debug)]
 pub struct SelectCommand {
+    /// Zero-based index of the database to select.
     pub db: usize,
 }
 
@@ -163,7 +172,7 @@ impl CommandExecute for SelectCommand {
     }
 }
 
-/// Команда SAVE — синхронное сохранение БД на диск.
+/// Saves the current database state to disk synchronously.
 #[derive(Debug)]
 pub struct SaveCommand;
 
@@ -181,7 +190,10 @@ impl CommandExecute for SaveCommand {
     }
 }
 
-/// Команда BGSAVE — асинхронное (фоновое) сохранение БД на диск.
+/// Saves the current database state and reports background-save initiation.
+///
+/// The current implementation performs the save synchronously. Background
+/// execution is not implemented yet.
 #[derive(Debug)]
 pub struct BgSaveCommand;
 
@@ -201,9 +213,10 @@ impl CommandExecute for BgSaveCommand {
     }
 }
 
-/// Команда SHUTDOWN — корректное завершение работы сервера.
+/// Requests a graceful server shutdown, optionally saving the database first.
 #[derive(Debug)]
 pub struct ShutdownCommand {
+    /// Whether to save the database before requesting shutdown.
     pub save: bool,
 }
 

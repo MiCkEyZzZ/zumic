@@ -1,17 +1,31 @@
 use std::time::Duration;
 
+/// Configuration options for user sessions.
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
+    /// Maximum amount of time a session remains valid.
     pub ttl: Duration,
+
+    /// Maximum number of concurrent sessions allowed per user.
+    ///
+    /// `None` disables the per-user session limit.
     pub max_sessions_per_user: Option<usize>,
+
+    /// Whether a session must be used from the IP address associated with it.
     pub validate_ip: bool,
+
+    /// Whether a session must be used with the User-Agent associated with it.
     pub validate_user_agent: bool,
+
+    /// Interval between operations that remove expired sessions.
     pub cleanup_interval: Duration,
 }
 
+/// Builder for constructing a [`SessionConfig`].
 #[derive(Debug, Default)]
 pub struct SessionConfigBuilder {
     ttl: Option<Duration>,
+    #[allow(clippy::pedantic)]
     max_session_per_user: Option<Option<usize>>,
     validate_ip: Option<bool>,
     validate_user_agent: Option<bool>,
@@ -19,14 +33,17 @@ pub struct SessionConfigBuilder {
 }
 
 impl SessionConfig {
+    /// Creates a builder initialized with no explicit overrides.
+    #[must_use]
     pub fn builder() -> SessionConfigBuilder {
         SessionConfigBuilder::default()
     }
 }
 
 impl SessionConfigBuilder {
+    /// Sets the maximum lifetime of a session.
     #[must_use]
-    pub fn ttl(
+    pub const fn ttl(
         mut self,
         ttl: Duration,
     ) -> Self {
@@ -34,8 +51,9 @@ impl SessionConfigBuilder {
         self
     }
 
+    /// Sets the maximum number of concurrent sessions allowed per user.
     #[must_use]
-    pub fn max_sessions_per_user(
+    pub const fn max_sessions_per_user(
         mut self,
         max: usize,
     ) -> Self {
@@ -43,14 +61,16 @@ impl SessionConfigBuilder {
         self
     }
 
+    /// Disables the per-user session limit.
     #[must_use]
-    pub fn unlimited_sessions(mut self) -> Self {
+    pub const fn unlimited_sessions(mut self) -> Self {
         self.max_session_per_user = Some(None);
         self
     }
 
+    /// Enables or disables IP address validation for sessions.
     #[must_use]
-    pub fn validate_ip(
+    pub const fn validate_ip(
         mut self,
         validate: bool,
     ) -> Self {
@@ -58,8 +78,9 @@ impl SessionConfigBuilder {
         self
     }
 
+    /// Enables or disables User-Agent validation for sessions.
     #[must_use]
-    pub fn validate_user_agent(
+    pub const fn validate_user_agent(
         mut self,
         validate: bool,
     ) -> Self {
@@ -67,8 +88,9 @@ impl SessionConfigBuilder {
         self
     }
 
+    /// Sets the interval between expired-session cleanup operations.
     #[must_use]
-    pub fn cleanup_interval(
+    pub const fn cleanup_interval(
         mut self,
         interval: Duration,
     ) -> Self {
@@ -76,6 +98,7 @@ impl SessionConfigBuilder {
         self
     }
 
+    /// Builds the session configuration.
     #[must_use]
     pub fn build(self) -> SessionConfig {
         let default = SessionConfig::default();
@@ -94,13 +117,14 @@ impl SessionConfigBuilder {
 }
 
 impl Default for SessionConfig {
+    /// Returns the default session configuration.
     fn default() -> Self {
         Self {
-            ttl: Duration::from_secs(3600),             // 1ч
-            max_sessions_per_user: Some(5),             // максимум 5 сессий
-            validate_ip: true,                          // проверяем IP
-            validate_user_agent: true,                  // проверяем User-Agent
-            cleanup_interval: Duration::from_secs(300), // очистка каждые 5 минут
+            ttl: Duration::from_hours(1),             // 1ч
+            max_sessions_per_user: Some(5),           // максимум 5 сессий
+            validate_ip: true,                        // проверяем IP
+            validate_user_agent: true,                // проверяем User-Agent
+            cleanup_interval: Duration::from_mins(3), // очистка каждые 5 минут
         }
     }
 }
@@ -117,13 +141,14 @@ mod tests {
     fn test_default_config() {
         let config = SessionConfig::default();
 
-        assert_eq!(config.ttl, Duration::from_secs(3600));
+        assert_eq!(config.ttl, Duration::from_hours(1));
         assert_eq!(config.max_sessions_per_user, Some(5));
         assert!(config.validate_ip);
         assert!(config.validate_user_agent);
-        assert_eq!(config.cleanup_interval, Duration::from_secs(300));
+        assert_eq!(config.cleanup_interval, Duration::from_mins(3));
     }
 
+    #[allow(clippy::duration_suboptimal_units)]
     #[test]
     fn test_builder_full_customization() {
         let config = SessionConfig::builder()
@@ -141,6 +166,7 @@ mod tests {
         assert_eq!(config.cleanup_interval, Duration::from_secs(600));
     }
 
+    #[allow(clippy::duration_suboptimal_units)]
     #[test]
     fn test_builder_partial() {
         let config = SessionConfig::builder()

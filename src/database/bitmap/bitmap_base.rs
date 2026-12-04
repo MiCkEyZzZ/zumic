@@ -1,15 +1,12 @@
-//! Структура и операции для эффективной работы с битовыми массивами (Bitmap) в
-//! Zumic.
+//! Core bitmap implementation.
 //!
-//! Модуль реализует структуру [`Bitmap`] для хранения и
-//! обработки битовых данных с поддержкой:
-//! - установки и получения битов по индексу,
-//! - подсчёта установленных битов в диапазоне (с SIMD-ускорением),
-//! - побитовых логических операций (`AND`, `OR`, `XOR`, `NOT`) между битовыми
-//!   массивами.
+//! Provides the [`Bitmap`] type for storing and manipulating bit arrays with:
+//! - setting and reading individual bits by offset,
+//! - counting set bits over a range (with SIMD acceleration when available),
+//! - bitwise logical operations (`AND`, `OR`, `XOR`, `NOT`) between bitmaps.
 //!
-//! Используется, например, для реализации команд: `SETBIT`,
-//! `GETBIT`, `BITCOUNT`, `BITOP` и др.
+//! Used, for example, by the `SETBIT`, `GETBIT`, `BITCOUNT`, and `BITOP`
+//! commands.
 
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 
@@ -20,24 +17,29 @@ use crate::database::{
     BIT_COUNT_TABLE,
 };
 
-/// Динамический битовый массив с поддержкой побитовых операций и
-/// подсчёта битов.
+/// A dynamically sized bit array supporting bitwise operations and set-bit
+/// counting.
 ///
-/// Используется для хранения и обработки битов, поддерживает
-/// эффективные побитовые операции и подсчёт установленных битов
-/// с автоматическим использованием SIMD-инструкций.
+/// Bit offsets follow the Redis convention: offset `0` addresses the most
+/// significant bit of the first byte. The backing buffer grows automatically
+/// when a bit beyond the current length is set. Set-bit counting picks the best
+/// available strategy (AVX2, POPCNT, or a lookup table) at runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bitmap {
+    /// Backing byte storage; each byte holds eight bits.
     pub bytes: Vec<u8>,
-    /// Cached CPU features for optimal bitcount strategy
+
+    /// Cached CPU features used to choose the optimal bitcount strategy.
+    ///
+    /// Skips serialization and is recomputed when needed.
     #[serde(skip)]
     pub strategy: Option<BitcountStrategy>,
 }
 
 impl Bitmap {
-    /// Создаёт новый пустой `Bitmap`.
+    /// Creates a new empty `Bitmap`.
     ///
-    /// Массив автоматически расширяется при установке битов.
+    /// The backing buffer grows automatically when bits are set.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -46,11 +48,11 @@ impl Bitmap {
         }
     }
 
-    /// Создаёт `Bitmap` с заданной длиной в битах, все биты
-    /// инициализируются нулями.
+    /// Creates a `Bitmap` sized for `bits` bits, with every bit initialized to
+    /// zero.
     ///
-    /// # Аргументы
-    /// * `bits` — количество битов, которые нужно зарезервировать.
+    /// # Arguments
+    /// * `bits` — number of bits to reserve space for.
     #[must_use]
     pub fn with_capacity(bits: usize) -> Self {
         let byte_len = bits.div_ceil(8);
@@ -60,12 +62,13 @@ impl Bitmap {
         }
     }
 
-    /// Устанавливает бит по смещению `bit_offset` в значение `value`.
+    /// Sets the bit at `bit_offset` to `value`.
     ///
-    /// При необходимости массив расширяется автоматически.
+    /// The backing buffer grows automatically when the offset is beyond the
+    /// current length.
     ///
-    /// # Возвращает
-    /// `true`, если бит был установлен до изменения, иначе `false`.
+    /// # Returns
+    /// `true` if the bit was previously set, otherwise `false`.
     pub fn set_bit(
         &mut self,
         bit_offset: usize,
@@ -91,9 +94,9 @@ impl Bitmap {
         old
     }
 
-    /// Возвращает значение бита по смещению `bit_offset`.
+    /// Returns the value of the bit at `bit_offset`.
     ///
-    /// Если бит выходит за границы массива, возвращает `false`.
+    /// Returns `false` if the offset is outside the current length.
     #[must_use]
     pub fn get_bit(
         &self,
@@ -110,11 +113,10 @@ impl Bitmap {
         (byte >> (7 - bit_index)) & 1 == 1
     }
 
-    /// Подсчитывает количество установленных (`true`) битов в диапазоне
-    /// `[start, end)`.
+    /// Counts the set (`true`) bits in the half-open range `[start, end)`.
     ///
-    /// Использует SIMD-ускоренные инструкции (AVX2, POPCNT)
-    /// когда доступны, автоматически выбирая оптимальную реализацию.
+    /// Uses SIMD instructions (AVX2, POPCNT) when available, automatically
+    /// selecting the optimal implementation.
     #[must_use]
     pub fn bitcount(
         &self,
@@ -155,13 +157,17 @@ impl Bitmap {
         count + BIT_COUNT_TABLE[(self.bytes[end_byte] & last_mask) as usize] as usize
     }
 
-    /// Подсчитывает все установленные биты используя SIMD-ускорение
+    /// Counts every set bit in the bitmap using SIMD acceleration.
     #[must_use]
     pub fn bitcount_all(&self) -> usize {
         bitcount_auto(&self.bytes)
     }
 
-    /// Подсчитывает биты с конкретной стратегией
+    /// Counts the set bits in the half-open range `[start, end)` using an
+    /// explicit strategy.
+    ///
+    /// Unlike [`bitcount`](Self::bitcount), this does not auto-detect the CPU;
+    /// the caller chooses how the middle bytes are counted.
     #[must_use]
     pub fn bitcount_with_strategy(
         &self,
@@ -203,25 +209,25 @@ impl Bitmap {
         count + BIT_COUNT_TABLE[(self.bytes[end_byte] & last_mask) as usize] as usize
     }
 
-    /// Возвращает длину битового массива в битах (кратно 8).
+    /// Returns the length of the bitmap in bits (always a multiple of 8).
     #[must_use]
     pub const fn bit_len(&self) -> usize {
         self.bytes.len() * 8
     }
 
-    /// Возвращает ссылку на внутренний байтовый массив (`&[u8]`).
+    /// Returns a shared reference to the underlying byte buffer (`&[u8]`).
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
-    /// Получить информацию о доступных CPU features
+    /// Detects the CPU features available on the current machine.
     #[must_use]
     pub fn cpu_features() -> CpuFeatures {
         CpuFeatures::detect()
     }
 
-    /// Получить оптимальную стратегию для текущего CPU
+    /// Returns the optimal bitcount strategy for the current CPU.
     #[must_use]
     pub fn best_strategy() -> BitcountStrategy {
         Self::cpu_features().best_strategy()
@@ -229,8 +235,10 @@ impl Bitmap {
 }
 
 impl BitAnd for &Bitmap {
+    /// A new bitmap containing the bitwise AND of the operands.
     type Output = Bitmap;
 
+    /// Computes the bitwise AND, truncating to the shorter operand.
     fn bitand(
         self,
         rhs: Self,
@@ -248,8 +256,10 @@ impl BitAnd for &Bitmap {
 }
 
 impl BitOr for &Bitmap {
+    /// A new bitmap containing the bitwise OR of the operands.
     type Output = Bitmap;
 
+    /// Computes the bitwise OR, padding the shorter operand with zero bytes.
     fn bitor(
         self,
         rhs: Self,
@@ -269,8 +279,10 @@ impl BitOr for &Bitmap {
 }
 
 impl BitXor for &Bitmap {
+    /// A new bitmap containing the bitwise XOR of the operands.
     type Output = Bitmap;
 
+    /// Computes the bitwise XOR, padding the shorter operand with zero bytes.
     fn bitxor(
         self,
         rhs: Self,
@@ -290,8 +302,10 @@ impl BitXor for &Bitmap {
 }
 
 impl Not for &Bitmap {
+    /// A new bitmap containing the bitwise NOT of the operand.
     type Output = Bitmap;
 
+    /// Computes the bitwise NOT, inverting every bit of every byte.
     fn not(self) -> Self::Output {
         Bitmap {
             bytes: self.bytes.iter().map(|b| !b).collect(),
@@ -301,6 +315,7 @@ impl Not for &Bitmap {
 }
 
 impl Default for Bitmap {
+    /// Creates an empty bitmap.
     fn default() -> Self {
         Self::new()
     }
@@ -381,7 +396,7 @@ mod tests {
         println!("Detected CPU features: {features:?}");
         println!("Best strategy: {strategy:?}");
 
-        // Должна быть хотя бы базовая стратегия
+        // There should be at least the baseline strategy.
         assert!(matches!(
             strategy,
             BitcountStrategy::LookupTable | BitcountStrategy::Popcnt | BitcountStrategy::Avx2

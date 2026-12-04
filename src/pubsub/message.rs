@@ -28,8 +28,10 @@ pub enum MessagePayload {
 pub enum SerializationFormat {
     /// JSON - человекочитаемый, но менее эффективный
     Json,
+
     /// Bincode - быстрый бинарный формат
     Bincode,
+
     /// [`MessagePack`] - компактный бинарный формат
     MessagePack,
 }
@@ -157,10 +159,6 @@ impl Message {
 
     /// Создаёт сообщение из полностью статических данных без
     /// копирования.
-    ///
-    /// Это самый быстрый способ создать сообщение, если и канал,
-    /// и содержимое имеют
-    /// статическую область видимости (`'static`).
     #[must_use]
     pub fn from_static(
         channel: &'static str,
@@ -244,14 +242,13 @@ impl Message {
     }
 
     /// Возвращает размер сообщения в байтах
+    /// Returns the message size in bytes.
     pub fn size(&self) -> usize {
         self.payload.len()
             + self.channel.len()
-            + self
-                .metadata
-                .as_ref()
-                .map(|m| serde_json::to_string(m).map(|s| s.len()).unwrap_or(0))
-                .unwrap_or(0)
+            + self.metadata.as_ref().map_or(0, |metadata| {
+                serde_json::to_string(metadata).map_or(0, |serialized| serialized.len())
+            })
     }
 }
 
@@ -360,7 +357,7 @@ impl MessagePayload {
             Self::String(s) => s.len(),
             Self::Json(json) => {
                 // приблизительно оценка размера JSON
-                serde_json::to_string(json).map(|s| s.len()).unwrap_or(0)
+                serde_json::to_string(json).map_or(0, |s| s.len())
             }
             Self::Serialized { data, .. } => data.len(),
         }

@@ -54,7 +54,8 @@ impl TokenConfig {
         }
     }
 
-    pub fn access_ttl(
+    #[must_use]
+    pub const fn access_ttl(
         mut self,
         ttl: u64,
     ) -> Self {
@@ -62,7 +63,8 @@ impl TokenConfig {
         self
     }
 
-    pub fn refresh_ttl(
+    #[must_use]
+    pub const fn refresh_ttl(
         mut self,
         ttl: u64,
     ) -> Self {
@@ -80,13 +82,14 @@ impl TokenConfig {
 }
 
 impl TokenManager {
+    #[allow(clippy::needless_pass_by_value)]
+    /// # Errors
     pub fn new(config: TokenConfig) -> ZumicResult<Self> {
         let key = Hmac::<Sha256>::new_from_slice(config.secret_key.as_bytes()).map_err(|_| {
             AuthError::InvalidKey {
                 reason: "asd".to_string(),
             }
         })?;
-
         let manager = Self {
             config: Arc::new(RwLock::new(config.clone())),
             revoked_tokens: Arc::new(DashMap::new()),
@@ -95,6 +98,7 @@ impl TokenManager {
 
         if config.auto_cleanup {
             let mgr = manager.clone();
+
             tokio::spawn(async move {
                 mgr.cleanup_loop().await;
             });
@@ -103,6 +107,7 @@ impl TokenManager {
         Ok(manager)
     }
 
+    /// # Errors
     pub async fn generate_token_pair(
         &self,
         username: &str,
@@ -110,7 +115,6 @@ impl TokenManager {
     ) -> ZumicResult<TokenPair> {
         let config = self.config.read().await;
         let now = Self::current_timestamp();
-
         let access_jti = Uuid::new_v4().to_string();
         let access_claims = TokenClaims {
             jti: access_jti,
@@ -120,7 +124,6 @@ impl TokenManager {
             exp: now + config.access_token_ttl,
             token_type: "access".to_string(),
         };
-
         let refresh_jti = Uuid::new_v4().to_string();
         let refresh_claims = TokenClaims {
             jti: refresh_jti,
@@ -130,7 +133,6 @@ impl TokenManager {
             exp: now + config.refresh_token_ttl,
             token_type: "refresh".to_string(),
         };
-
         let key = self.hmac_key.read().await;
         let access_token =
             access_claims
@@ -152,6 +154,7 @@ impl TokenManager {
         })
     }
 
+    /// # Errors
     pub async fn verify_token(
         &self,
         token: &str,
@@ -180,6 +183,7 @@ impl TokenManager {
         Ok(claims)
     }
 
+    /// # Errors
     pub async fn refresh_access_token(
         &self,
         refresh_token: &str,
@@ -193,6 +197,7 @@ impl TokenManager {
         }
 
         let permissions: Vec<&str> = claims.permissions.split(',').collect();
+
         self.generate_token_pair(&claims.sub, &permissions).await
     }
 
@@ -204,15 +209,19 @@ impl TokenManager {
         self.revoked_tokens.insert(jti.to_string(), exp);
     }
 
+    /// # Errors
     pub async fn revoke_token_claims(
         &self,
         token: &str,
     ) -> ZumicResult<()> {
         let claims = self.verify_token(token).await?;
+
         self.revoke_token(&claims.jti, claims.exp);
+
         Ok(())
     }
 
+    #[must_use]
     pub fn is_revoked(
         &self,
         jti: &str,
@@ -220,10 +229,12 @@ impl TokenManager {
         self.revoked_tokens.contains_key(jti)
     }
 
+    #[must_use]
     pub fn revoked_count(&self) -> usize {
         self.revoked_tokens.len()
     }
 
+    /// # Errors
     pub async fn introspect(
         &self,
         token: &str,
@@ -231,6 +242,7 @@ impl TokenManager {
         self.verify_token(token).await
     }
 
+    #[allow(clippy::unused_async)]
     pub async fn cleanup_expired(&self) -> usize {
         let now = Self::current_timestamp();
         let mut removed = 0;
@@ -242,6 +254,7 @@ impl TokenManager {
             }
             keep
         });
+
         removed
     }
 
@@ -288,6 +301,7 @@ impl Default for TokenConfig {
 mod tests {
     use super::*;
 
+    #[allow(clippy::unused_async)]
     async fn setup_manager() -> TokenManager {
         let config = TokenConfig::default().access_ttl(60).refresh_ttl(3600);
         TokenManager::new(config).unwrap()
@@ -300,13 +314,14 @@ mod tests {
             .generate_token_pair("cry", &["+@read", "+get"])
             .await
             .unwrap();
-
         let claims = manager.verify_token(&pair.access_token).await.unwrap();
+
         assert_eq!(claims.sub, "cry");
         assert_eq!(claims.permissions, "+@read,+get");
         assert_eq!(claims.token_type, "access");
 
         let refresh_claims = manager.verify_token(&pair.refresh_token).await.unwrap();
+
         assert_eq!(refresh_claims.sub, "cry");
         assert_eq!(refresh_claims.token_type, "refresh");
     }
@@ -318,15 +333,14 @@ mod tests {
             .generate_token_pair("stepan", &["+@admin"])
             .await
             .unwrap();
-
         // Используем refresh токен, чтобы получить новый токен доступа
         let new_pair = manager
             .refresh_access_token(&pair.refresh_token)
             .await
             .unwrap();
-
         // Новый токен доступа должен быть действительным
         let claims = manager.verify_token(&new_pair.access_token).await.unwrap();
+
         assert_eq!(claims.sub, "stepan");
         assert_eq!(claims.permissions, "+@admin");
     }
@@ -338,8 +352,8 @@ mod tests {
             .generate_token_pair("pavel", &["+@read", "+set"])
             .await
             .unwrap();
-
         let claims = manager.introspect(&pair.access_token).await.unwrap();
+
         assert_eq!(claims.sub, "pavel");
         assert_eq!(claims.permissions, "+@read,+set");
         assert!(claims.exp > claims.iat);

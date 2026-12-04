@@ -4,32 +4,18 @@ use std::io::{Read, Write};
 
 use zumic_error::{ResultExt, ZdbError, ZumicResult};
 
-/// Максимальное кол-во байт для u32 в varint encoding (5 байт)
+/// Maximum number of bytes for a `u32` varint encoding (5 bytes).
 pub const MAX_VARINT_LEN: usize = 5;
 
-/// Записывает u32 в varint формате.
+/// Writes a `u32` in varint format.
 ///
-/// # Формат
-/// - Каждый байт: 7 бит данных + 1 бит continuation
-/// - MSB=1: есть ещё байты
-/// - MSB=0: последний байт
+/// # Returns
 ///
-/// # Examples
-/// ```
-/// use std::io::Cursor;
-///
-/// use zumic::engine::varint::write_varint;
-///
-/// let mut buf = Vec::new();
-/// write_varint(&mut buf, 127).unwrap();
-/// assert_eq!(buf, vec![0x7F]); // 1 байт
-///
-/// let mut buf = Vec::new();
-/// write_varint(&mut buf, 128).unwrap();
-/// assert_eq!(buf, vec![0x80, 0x01]); // 2 байта
-/// ```
+/// The number of bytes written.
 ///
 /// # Errors
+///
+/// Returns an error if a byte cannot be written.
 pub fn write_varint<W: Write>(
     w: &mut W,
     mut value: u32,
@@ -56,11 +42,13 @@ pub fn write_varint<W: Write>(
     Ok(bytes_written)
 }
 
-/// Читает u32 из varint формата.
+/// Reads a `u32` from varint format.
 ///
 /// # Errors
-/// - `UnexpectedEof` если файл кончился раньше времени
-/// - `InvalidData` если varint слишком длинный (>5 байт)
+///
+/// - Returns an `UnexpectedEof` error if the input ends before the varint is
+///   complete.
+/// - Returns an `InvalidData` error if the varint is too long (> 5 bytes).
 pub fn read_varint<R: Read>(r: &mut R) -> ZumicResult<u32> {
     let mut result: u32 = 0;
     let mut shift = 0;
@@ -81,7 +69,7 @@ pub fn read_varint<R: Read>(r: &mut R) -> ZumicResult<u32> {
 
         shift += 7;
 
-        // NOTE: Защита varint не должен быть длиннее 5 байт для u32
+        // NOTE: The varint guard must not exceed 5 bytes for u32.
         if i == MAX_VARINT_LEN - 1 {
             return Err(ZdbError::ParseError {
                 structure: "varint".to_string(),
@@ -96,9 +84,7 @@ pub fn read_varint<R: Read>(r: &mut R) -> ZumicResult<u32> {
     unreachable!()
 }
 
-/// Вычисляет размер varint для числа (без записи).
-///
-/// Полезно для предварительного расчёта размера буфера.
+/// Computes the varint size for a number (without writing).
 #[must_use]
 pub const fn varint_size(mut value: u32) -> usize {
     if value == 0 {
@@ -115,9 +101,7 @@ pub const fn varint_size(mut value: u32) -> usize {
     size
 }
 
-/// Проверяет, выгодно ли использовать varint (экономия места).
-///
-/// Varint выгоден для значений <16384 (2 байта vs 4 байта fixed).
+/// Checks whether the varint encoding is more space-efficient than fixed-size.
 #[must_use]
 pub const fn varint_is_efficient(value: u32) -> bool {
     varint_size(value) < 4
@@ -183,19 +167,15 @@ mod tests {
         // 1 byte: 0-127
         assert_eq!(varint_size(127), 1);
         assert_eq!(varint_size(128), 2);
-
         // 2 bytes: 128-16383
         assert_eq!(varint_size(16383), 2);
         assert_eq!(varint_size(16384), 3);
-
         // 3 bytes: 16384-2097151
         assert_eq!(varint_size(2_097_151), 3);
         assert_eq!(varint_size(2_097_152), 4);
-
         // 4 bytes: 2097152-268435455
         assert_eq!(varint_size(268_435_455), 4);
         assert_eq!(varint_size(268_435_456), 5);
-
         // 5 bytes: 268435456-u32::MAX
         assert_eq!(varint_size(u32::MAX), 5);
     }
@@ -205,19 +185,15 @@ mod tests {
         // 1 байт - выгодно
         assert!(varint_is_efficient(0));
         assert!(varint_is_efficient(127));
-
         // 2 байта - выгодно
         assert!(varint_is_efficient(128));
         assert!(varint_is_efficient(16383));
-
         // 3 байта - выгодно! (3 < 4 байта fixed)
         assert!(varint_is_efficient(16384));
         assert!(varint_is_efficient(2_097_151));
-
         // 4 байта - НЕ выгодно (4 == 4 байта fixed)
         assert!(!varint_is_efficient(2_097_152));
         assert!(!varint_is_efficient(268_435_455));
-
         // 5 байт - НЕ выгодно (5 > 4 байта fixed)
         assert!(!varint_is_efficient(268_435_456));
         assert!(!varint_is_efficient(u32::MAX));

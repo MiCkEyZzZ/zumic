@@ -186,7 +186,9 @@ impl ConsistentHashRing {
         self.nodes.retain(|_, &mut id| id != shard_id);
 
         let mut v: Vec<u64> = self.nodes.keys().copied().collect();
+
         v.sort_unstable();
+
         self.sorted_hashes = v;
     }
 }
@@ -264,9 +266,11 @@ impl SlotManager {
         key: &str,
     ) -> ShardId {
         let slot = self.calculate_slot(key);
+
         self.get_slot_shard(slot).unwrap_or(0)
     }
 
+    #[allow(clippy::unused_self)]
     /// Вычисляет слот по ключу с поддержкой hash-tag синтаксиса `{tag}`:
     /// если ключ содержит `{...}`, то хешируется только содержимое внутри
     /// фигурных скобок.
@@ -323,6 +327,7 @@ impl SlotManager {
         let last_rebalance = *self.last_rebalance.lock().unwrap();
         {
             let metrics = self.load_metrics.read().unwrap();
+
             if last_rebalance.elapsed() < self.rebalance_interval
                 && metrics.operations_per_second.is_empty()
             {
@@ -334,8 +339,9 @@ impl SlotManager {
         // background-агрегатор).
         {
             let metrics = self.load_metrics.read().unwrap();
+
             if !metrics.operations_per_second.is_empty() {
-                let loads: Vec<u64> = metrics.operations_per_second.values().cloned().collect();
+                let loads: Vec<u64> = metrics.operations_per_second.values().copied().collect();
                 if loads.len() < 2 {
                     return false;
                 }
@@ -356,17 +362,21 @@ impl SlotManager {
         if loads.len() < 2 {
             return false;
         }
+
         if loads.iter().all(|&x| x == 0) {
             return false;
         }
         let max_load = *loads.iter().max().unwrap() as f64;
         let min_load = *loads.iter().min().unwrap() as f64;
+
         if min_load == 0.0 {
             return max_load > 0.0;
         }
+
         (max_load / min_load) > REBALANCE_THRESHOLD
     }
 
+    #[allow(clippy::too_many_lines)]
     /// Планирует (и ставит в очередь) миграции слотов для ребалансинга.
     ///
     /// # Panics
@@ -379,6 +389,7 @@ impl SlotManager {
         // 1) сначала пробуем load_metrics
         {
             let metrics = self.load_metrics.read().unwrap();
+
             if !metrics.operations_per_second.is_empty() {
                 // reuse existing logic based on load_metrics
                 let avg_load: f64 = metrics.operations_per_second.values().sum::<u64>() as f64
@@ -430,6 +441,7 @@ impl SlotManager {
                             break;
                         }
                     }
+
                     if migrations.len() >= MIGRATION_BATCH_SIZE {
                         break;
                     }
@@ -453,6 +465,7 @@ impl SlotManager {
             .collect();
 
         let total_shard_ops: u64 = shard_loads.iter().map(|(_, v)| *v).sum();
+
         if total_shard_ops == 0 {
             return migrations;
         }
@@ -480,17 +493,20 @@ impl SlotManager {
 
         let assignments = self.slot_assignments.read().unwrap();
 
-        'outer: for (ov_shard, _) in overloaded.iter() {
-            for (ud_shard, _) in underloaded.iter() {
+        'outer: for (ov_shard, _) in &overloaded {
+            for (ud_shard, _) in &underloaded {
                 for (slot_idx, state) in assignments.iter().enumerate() {
                     if migrations.len() >= MIGRATION_BATCH_SIZE {
                         break 'outer;
                     }
+
                     if let SlotState::Stable(sid) = state {
                         if *sid == *ov_shard {
                             let access = self.slot_access[slot_idx].load(Ordering::Relaxed);
+
                             if access > HOT_KEY_THRESHOLD {
                                 let slot: SlotId = slot_idx as SlotId;
+
                                 migrations.push((slot, *ov_shard, *ud_shard));
                             }
                         }

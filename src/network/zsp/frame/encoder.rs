@@ -4,20 +4,28 @@ use super::{
 };
 use crate::ZspEncodeError;
 
-/// Структура энкодера для кодирования в формат ZSP.
+/// Encodes [`ZspFrame`] values into the ZSP wire format.
 pub struct ZspEncoder;
 
 impl ZspEncoder {
+    /// Creates a new ZSP encoder.
     #[must_use]
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         ZspEncoder
     }
 
+    /// Encodes a frame into its ZSP wire representation.
+    ///
     /// # Errors
+    ///
+    /// - [`ZspEncodeError`] if the frame contains invalid line-based strings,
+    ///   exceeds a supported size or nesting limit, or otherwise cannot be
+    ///   represented by this encoder.
     pub fn encode(frame: &ZspFrame) -> Result<Vec<u8>, ZspEncodeError> {
         Self::encode_frame(frame, 0)
     }
 
+    /// Encodes a frame while tracking its current nesting depth.
     fn encode_frame(
         frame: &ZspFrame,
         current_depth: usize,
@@ -143,6 +151,7 @@ impl ZspEncoder {
         }
     }
 
+    /// Validates a simple string before it is written as a line-based frame.
     fn validate_simple_string(s: &str) -> Result<(), ZspEncodeError> {
         if s.contains('\r') || s.contains('\n') {
             let err_msg = "Simple string contains CR or LF characters";
@@ -152,6 +161,7 @@ impl ZspEncoder {
         }
     }
 
+    /// Validates an error message before it is written as a line-based frame.
     fn validate_error_string(s: &str) -> Result<(), ZspEncodeError> {
         if s.contains('\r') || s.contains('\n') {
             let err_msg = "Error message contains CR or LF characters";

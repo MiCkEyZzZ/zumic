@@ -23,6 +23,7 @@ where
 }
 
 impl SessionManager<InMemoryStore> {
+    #[must_use]
     pub fn new(config: SessionConfig) -> Self {
         let storage = Arc::new(RwLock::new(InMemoryStore::new()));
         let cleanup_handle = Some(spawn_cleanup_task(storage.clone(), config.cleanup_interval));
@@ -34,6 +35,7 @@ impl SessionManager<InMemoryStore> {
         }
     }
 
+    #[must_use]
     pub fn with_token_manager(
         config: SessionConfig,
         token_manager: Arc<TokenManager>,
@@ -67,6 +69,7 @@ where
         }
     }
 
+    /// # Errors
     pub async fn create_session(
         &self,
         username: impl Into<String>,
@@ -76,6 +79,7 @@ where
             .await
     }
 
+    /// # Errors
     pub async fn create_session_from_token(
         &self,
         token_claims: TokenClaims,
@@ -112,6 +116,7 @@ where
         Ok(session_id)
     }
 
+    /// # Errors
     pub async fn create_session_full(
         &self,
         username: impl Into<String>,
@@ -146,6 +151,7 @@ where
         Ok(session_id)
     }
 
+    /// # Errors
     pub async fn validate_session(
         &self,
         session_id: &SessionId,
@@ -167,6 +173,7 @@ where
         })?
     }
 
+    /// # Errors
     pub async fn validate_session_full(
         &self,
         session_id: &SessionId,
@@ -208,6 +215,7 @@ where
         })?
     }
 
+    /// # Errors
     pub async fn get_username(
         &self,
         session_id: &SessionId,
@@ -226,6 +234,7 @@ where
         Ok(session.username.clone())
     }
 
+    /// # Errors
     pub async fn get_session_info(
         &self,
         session_id: &SessionId,
@@ -245,6 +254,7 @@ where
         Ok(session)
     }
 
+    /// # Errors
     pub async fn revoke_session(
         &self,
         session_id: &SessionId,
@@ -267,6 +277,7 @@ where
         Ok(())
     }
 
+    /// # Errors
     pub async fn revoke_user_sessions(
         &self,
         username: &str,
@@ -341,11 +352,11 @@ mod tests {
     async fn test_create_and_validate_session() {
         let config = SessionConfig::default();
         let manager = SessionManager::new(config);
-
         let session_id = manager
             .create_session("anton", Some("127.0.0.1".to_string()))
             .await
             .unwrap();
+
         assert!(manager
             .validate_session(&session_id, Some("127.0.0.1"))
             .await
@@ -358,6 +369,7 @@ mod tests {
         let manager = SessionManager::new(config);
         let fake_id = SessionId::new();
         let result = manager.validate_session(&fake_id, None).await;
+
         assert!(matches!(result, Err(SessionError::NotFound)));
     }
 
@@ -365,7 +377,6 @@ mod tests {
     async fn test_ip_validation() {
         let config = SessionConfig::builder().validate_ip(true).build();
         let manager = SessionManager::new(config);
-
         let session_id = manager
             .create_session("anton", Some("127.0.0.1".to_string()))
             .await
@@ -381,6 +392,7 @@ mod tests {
         let result = manager
             .validate_session(&session_id, Some("192.168.1.1"))
             .await;
+
         assert!(matches!(result, Err(SessionError::IpMismatch)));
     }
 
@@ -392,7 +404,6 @@ mod tests {
             .ttl(Duration::from_secs(10))
             .build();
         let manager = SessionManager::new(config);
-
         let session_id = manager
             .create_session("anton", None::<String>)
             .await
@@ -405,6 +416,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(11)).await;
 
         let result = manager.validate_session(&session_id, None).await;
+
         assert!(matches!(result, Err(SessionError::Expired)));
     }
 
@@ -412,7 +424,6 @@ mod tests {
     async fn test_max_sessions_per_user() {
         let config = SessionConfig::builder().max_sessions_per_user(2).build();
         let manager = SessionManager::new(config);
-
         let s1 = manager.create_session("anton", None).await.unwrap();
         let s2 = manager.create_session("anton", None).await.unwrap();
 
@@ -438,10 +449,9 @@ mod tests {
     async fn test_get_username() {
         let config = SessionConfig::default();
         let manager = SessionManager::new(config);
-
         let session_id = manager.create_session("anton", None).await.unwrap();
-
         let username = manager.get_username(&session_id).await.unwrap();
+
         assert_eq!(username, "anton");
     }
 
@@ -449,13 +459,13 @@ mod tests {
     async fn test_revoke_session() {
         let config = SessionConfig::default();
         let manager = SessionManager::new(config);
-
         let session_id = manager.create_session("anton", None).await.unwrap();
 
         assert!(manager.revoke_session(&session_id).await.is_ok());
 
         // Больше не существует
         let result = manager.validate_session(&session_id, None).await;
+
         assert!(matches!(result, Err(SessionError::NotFound)));
     }
 
@@ -463,14 +473,12 @@ mod tests {
     async fn test_revoke_user_sessions() {
         let config = SessionConfig::default();
         let manager = SessionManager::new(config);
-
         let s1 = manager.create_session("anton", None).await.unwrap();
         let s2 = manager.create_session("anton", None).await.unwrap();
         let s3 = manager.create_session("boris", None).await.unwrap();
-
         let count = manager.revoke_user_sessions("anton").await.unwrap();
-        assert_eq!(count, 2);
 
+        assert_eq!(count, 2);
         // anton сессии удалены
         assert!(matches!(
             manager.validate_session(&s1, None).await,
@@ -480,7 +488,6 @@ mod tests {
             manager.validate_session(&s2, None).await,
             Err(SessionError::NotFound)
         ));
-
         // boris сессия осталась
         assert!(manager.validate_session(&s3, None).await.is_ok());
     }
@@ -506,11 +513,11 @@ mod tests {
             .ttl(Duration::from_secs(10))
             .build();
         let manager = SessionManager::new(config);
-
         let session_id = manager.create_session("anton", None).await.unwrap();
 
         // Через 5 секунд валидируем (обновляем активность)
         tokio::time::advance(Duration::from_secs(5)).await;
+
         assert!(manager.validate_session(&session_id, None).await.is_ok());
 
         // Ещё через 7 секунд (12 с момента создания, но 7 с момента обновления)
@@ -524,7 +531,6 @@ mod tests {
     async fn test_no_ip_validation_when_disabled() {
         let config = SessionConfig::builder().validate_ip(false).build();
         let manager = SessionManager::new(config);
-
         let session_id = manager
             .create_session("anton", Some("127.0.0.1".to_string()))
             .await

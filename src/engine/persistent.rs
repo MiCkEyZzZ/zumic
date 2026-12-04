@@ -1,3 +1,8 @@
+//! Persistent sharded key-value store backed by AOF and snapshots.
+//!
+//! Provides [`InPersistentStore`], which persists writes through the
+//! [`AofLog`] and can compact or recover via the recovery/compaction managers.
+
 use std::{
     cmp::Ordering as CmpOrdering,
     collections::HashMap,
@@ -24,50 +29,56 @@ use crate::{
     StoreError, StoreResult, Value,
 };
 
-/// Конфигурация для [`InPersistentStore`] с поддержкой компактизации.
+/// Configuration for [`InPersistentStore`] with compaction support.
 #[derive(Debug, Clone)]
 pub struct PersistentStoreConfig {
-    /// Конфигурация шардирования
+    /// Sharding configuration.
     pub sharding: ShardingConfig,
 
-    /// Политика синхронизации
+    /// Sync policy.
     pub sync_policy: SyncPolicy,
 
-    /// Политика обработки повреждений AOF при replay
+    /// AOF corruption handling policy during replay.
     pub corruption_policy: CorruptionPolicy,
 
-    /// Включить детальное логирование операций
+    /// Enable detailed operation logging.
     pub enable_operation_logging: bool,
 
-    /// Конфигурация компактирования и снапшотов
+    /// Compaction and snapshot configuration.
     pub compaction: CompactionConfig,
 
-    /// Стратегия восстановления
+    /// Recovery strategy.
     pub recovery_strategy: RecoveryStrategy,
 }
 
-/// Хранилище с поддержкой постоянства через AOF и sharded индекс.
-/// Ключи и значения распределены по шардам, изменения логируются на диск.
+/// Persistent store with durability through AOF and sharded index.
+///
+/// Keys and values are distributed across shards, and changes are logged to
+/// disk.
 pub struct InPersistentStore {
-    /// Sharded in-memory индекс для concurrent access
+    /// Sharded in-memory index for concurrent access.
     index: ShardedIndex<Vec<u8>>,
 
-    /// Журнал AOF, логирующий изменения (один для всех шардов)
+    /// AOF journal logging changes (one for all shards).
     aof: Mutex<AofLog>,
 
-    /// Менеджер компактирования и восстановления
+    /// Recovery manager.
     recovery_manager: Mutex<RecoveryManager>,
 
-    /// Конфигурация хранилища
+    /// Store configuration.
     #[allow(dead_code)]
     config: PersistentStoreConfig,
 
-    /// Путь к AOF файлу
+    /// Path to the AOF file.
     aof_path: PathBuf,
 }
 
 impl InPersistentStore {
+    /// Opens the persistent store and replays the AOF into the shards.
+    ///
     /// # Errors
+    ///
+    /// - Returns a store error if the AOF cannot be opened or replayed.
     pub fn new<P: AsRef<Path>>(
         path: P,
         config: PersistentStoreConfig,
@@ -97,14 +108,19 @@ impl InPersistentStore {
         Ok(store)
     }
 
+    /// Returns the sharding statistics for the cluster.
     pub fn sharding_info(&self) -> (usize, GlobalShardStats) {
         (self.index.num_shards(), self.index.global_stats())
     }
 
+    /// Returns per-shard metrics snapshots.
     pub fn get_shard_metrics(&self) -> Vec<ShardMetricsSnapshot> {
         self.index.collect_metrics()
     }
 
+    /// Returns the current compaction metrics, if a compaction manager is
+    /// running.
+    ///
     /// # Panics
     #[must_use]
     pub fn get_compaction_metrics(&self) -> Option<CompactionMetrics> {
@@ -115,22 +131,32 @@ impl InPersistentStore {
             .map(CompactionManager::metrics)
     }
 
+    /// Returns the current recovery metrics.
+    ///
     /// # Panics
     pub fn get_recovery_metrics(&self) -> RecoveryMetrics {
         let recovery_guard = self.recovery_manager.lock().unwrap();
         recovery_guard.recovery_metrics()
     }
 
-    ///  # Errors
+    /// Triggers an immediate compaction.
     ///
-    ///  # Panics
+    /// # Errors
+    ///
+    /// - Returns a store error if the compaction trigger fails.
+    ///
+    /// # Panics
     pub fn trigger_compaction(&self) -> StoreResult<()> {
         let recovery_guard = self.recovery_manager.lock().unwrap();
 
         recovery_guard.trigger_compaction()
     }
 
+    /// Creates a snapshot of the current state.
+    ///
     /// # Errors
+    ///
+    /// - Returns a store error if the snapshot cannot be created.
     ///
     /// # Panics
     pub fn create_snapshot(&self) -> StoreResult<SnapshotInfo> {

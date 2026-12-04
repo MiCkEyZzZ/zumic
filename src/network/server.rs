@@ -34,7 +34,7 @@ pub struct Server {
 
     shutdown_tx: Option<oneshot::Sender<()>>,
 
-    server_handle: Option<JoinHandle<Result<()>>>,
+    handle: Option<JoinHandle<Result<()>>>,
 }
 
 /// Статистика по соединениям.
@@ -57,7 +57,7 @@ impl Server {
             connection_manager,
             engine,
             shutdown_tx: None,
-            server_handle: None,
+            handle: None,
         }
     }
 
@@ -94,11 +94,12 @@ impl Server {
             let _ = tx.send(());
         }
 
-        if let Some(handle) = self.server_handle.take() {
+        if let Some(handle) = self.handle.take() {
             match handle.await {
                 Ok(result) => result,
                 Err(e) => {
                     error!("Server task panicked: {e}");
+
                     Err(e.into())
                 }
             }
@@ -115,6 +116,7 @@ impl Server {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     /// Основной цикл сервера.
     /// Обрабатывает новые соединения и сигналы shutdown.
     async fn run_server(
@@ -125,12 +127,10 @@ impl Server {
         shutdown_timeout: Duration,
     ) -> Result<()> {
         let mut connection_tasks: Vec<JoinHandle<()>> = Vec::new();
-
         // На Unix: подготовим обработчики сигналов заранее
         #[cfg(unix)]
         let mut term_signal = signal::unix::signal(signal::unix::SignalKind::terminate())
             .context("failed to create SIGTERM handler")?;
-
         #[cfg(unix)]
         let mut int_signal = signal::unix::signal(signal::unix::SignalKind::interrupt())
             .context("failed to create SIGINT handler")?;
@@ -236,7 +236,7 @@ impl Server {
         // Graceful shutdown
         info!("Stopping server, waiting for active connections to finish...");
 
-        connection_manager.shutdown();
+        let () = connection_manager.shutdown();
 
         if let Err(e) = connection_manager.wait_for_shutdown(shutdown_timeout).await {
             warn!("Not all connections finished gracefully: {e}");
@@ -249,6 +249,7 @@ impl Server {
         }
 
         info!("Server shutdown completed");
+
         Ok(())
     }
 
@@ -288,6 +289,8 @@ impl Default for ServerConfig {
 /// TODO: удалить после внедрения полноценного Server.
 ///
 /// # Errors
+///
+/// # Panics
 #[deprecated(note = "Use Server struct instead")]
 pub async fn handle_connection(
     socket: tokio::net::TcpStream,
@@ -324,17 +327,19 @@ pub async fn handle_connection(
             "SET" if parts.len() == 3 => {
                 let k = Sds::from(parts[1].as_bytes());
                 let v = Value::Str(Sds::from(parts[2].as_bytes()));
+
                 engine
                     .set(&k, v)
-                    .map(|_| "+OK\r\n".to_string())
-                    .unwrap_or("-ERR set failed\r\n".to_string())
+                    .map_or("-ERR set failed\r\n".to_string(), |()| {
+                        "+OK\r\n".to_string()
+                    })
             }
             "GET" if parts.len() == 2 => {
                 let k = Sds::from(parts[1].as_bytes());
+
                 match engine.get(&k) {
                     Ok(Some(Value::Str(s))) => String::from_utf8(s.to_vec())
-                        .map(|s| format!("+{s}\r\n"))
-                        .unwrap_or("-ERR utf8\r\n".to_string()),
+                        .map_or("-ERR utf8\r\n".to_string(), |s| format!("+{s}\r\n")),
                     Ok(Some(_)) => "-ERR unsupported type\r\n".to_string(),
                     Ok(None) => "$-1\r\n".to_string(),
                     Err(_) => "-ERR get failed\r\n".to_string(),
@@ -386,21 +391,18 @@ mod tests {
         let conn_cfg = ConnectionConfig {
             read_timeout: Duration::from_secs(5),
             write_timeout: Duration::from_secs(5),
-            idle_timeout: Duration::from_secs(60),
+            idle_timeout: Duration::from_mins(1),
             ..ConnectionConfig::default()
         };
 
         // Движок и менеджер
         let engine = Arc::new(StorageEngine::Memory(InMemoryStore::new()));
         let manager = Arc::new(ConnectionManager::new(conn_cfg.clone()));
-
         // listener на свободном порту
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let local_addr: SocketAddr = listener.local_addr()?;
-
         // oneshot для остановки сервера
         let (tx, rx) = oneshot::channel::<()>();
-
         // LocalSet для spawn_local (нужно для spawn_local внутри run_server на unix)
         let local = LocalSet::new();
 
@@ -432,12 +434,15 @@ mod tests {
                     // ждём ответ с таймаутом чтобы не зависнуть в тесте
                     let n = timeout(Duration::from_secs(2), stream.read(&mut buf)).await??;
                     let got = String::from_utf8_lossy(&buf[..n]).to_string();
+
                     assert!(got.contains("+PONG"), "expected +PONG, got: {got:?}");
 
                     // QUIT
                     stream.write_all(b"QUIT\r\n").await?;
+
                     let n = timeout(Duration::from_secs(2), stream.read(&mut buf)).await??;
                     let got = String::from_utf8_lossy(&buf[..n]).to_string();
+
                     assert!(got.contains("+OK"), "expected +OK, got: {got:?}");
 
                     Ok::<(), anyhow::Error>(())
@@ -451,6 +456,7 @@ mod tests {
 
                 // Ждём завершения серверной задачи
                 server_task.await.expect("server task panicked");
+
                 Ok::<(), anyhow::Error>(())
             })
             .await?;
@@ -463,10 +469,8 @@ mod tests {
         let conn_cfg = ConnectionConfig::default();
         let engine = Arc::new(StorageEngine::Memory(InMemoryStore::new()));
         let manager = Arc::new(ConnectionManager::new(conn_cfg.clone()));
-
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let (tx, rx) = oneshot::channel::<()>();
-
         let local = LocalSet::new();
 
         local
@@ -480,10 +484,12 @@ mod tests {
 
                 // Подождём немного, затем пошлем shutdown
                 sleep(Duration::from_millis(50)).await;
+
                 let _ = tx.send(());
 
                 // Ждём, что сервер корректно завершится
                 server_task.await.expect("server task panicked");
+
                 Ok::<(), anyhow::Error>(())
             })
             .await?;

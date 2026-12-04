@@ -165,7 +165,7 @@ impl ClientConnection {
     }
 
     #[must_use]
-    pub fn server_addr(&self) -> SocketAddr {
+    pub const fn server_addr(&self) -> SocketAddr {
         self.addr
     }
 
@@ -255,6 +255,7 @@ fn value_to_frame(value: &Value) -> ClientResult<ZspFrame<'static>> {
     }
 }
 
+#[allow(clippy::match_same_arms)]
 fn frame_to_response(frame: ZspFrame) -> ClientResult<Response> {
     match frame {
         ZspFrame::SimpleString(s) => {

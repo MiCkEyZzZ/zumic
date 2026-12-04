@@ -1,3 +1,8 @@
+//! Block compression helpers for the ZDB format.
+//!
+//! Provides the compression threshold check and Zstandard (Zstd) block
+//! compression and decompression wrappers.
+
 use std::io;
 
 use zstd::stream::{decode_all, encode_all};
@@ -18,7 +23,7 @@ pub const fn should_compress(size: usize) -> bool {
 ///
 /// - I/O error if the Zstd encoder fails to compress the input.
 pub fn compress_block(data: &[u8]) -> io::Result<Vec<u8>> {
-    // Уровень сжатия: 3 — баланс между скоростью и размером
+    // Compression level: 3 balances speed and size.
     encode_all(data, 3)
 }
 

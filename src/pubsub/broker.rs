@@ -236,14 +236,14 @@ impl Broker {
 
         // Публикуем сообщение
         let subscribers_reached = if let Some(sender) = self.channels.get(&channel_key) {
-            match sender.send(message) {
-                Ok(subscriber_count) => subscriber_count,
-                Err(_) => {
-                    // Канал закрыт, удаляем его
-                    self.channels.remove(&channel_key);
-                    self.stats.remove(&channel_key);
-                    0
-                }
+            if let Ok(subscriber_count) = sender.send(message) {
+                subscriber_count
+            } else {
+                // Канал закрыт, удаляем его
+                self.channels.remove(&channel_key);
+                self.stats.remove(&channel_key);
+
+                0
             }
         } else {
             0 // Нет подписчиков
@@ -390,8 +390,7 @@ impl Broker {
         let channel_key = intern_channel(channel);
         self.channels
             .get(&channel_key)
-            .map(|sender| sender.receiver_count())
-            .unwrap_or(0)
+            .map_or(0, |sender| sender.receiver_count())
     }
 
     /// Возвращает вписок всех активных каналов.
@@ -539,19 +538,22 @@ impl Broker {
         }
     }
 
-    /// Сжимает payload сообщение.
+    #[allow(clippy::needless_pass_by_value)]
+    #[allow(clippy::unused_self)]
+    /// Compresses the message payload using gzip.
     fn compress_payload(
         &self,
         payload: MessagePayload,
     ) -> Result<MessagePayload, RecvError> {
-        let bytes = payload.to_bytes()?;
-
-        // Используем простое gzip сжатие
         use std::io::Write;
+
+        let bytes = payload.to_bytes()?;
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+
         encoder
             .write_all(&bytes)
             .map_err(|e| RecvError::SerializationError(e.to_string()))?;
+
         let compressed = encoder
             .finish()
             .map_err(|e| RecvError::SerializationError(e.to_string()))?;
@@ -658,11 +660,11 @@ impl Default for BrokerConfig {
     fn default() -> Self {
         Self {
             default_channel_capacity: 1024,
-            max_subscribers_per_channel: Some(10000),
-            max_message_size: Some(1024 * 1024),         // 1MБ
-            channel_ttl: Some(Duration::from_secs(300)), // 5 минут
+            max_subscribers_per_channel: Some(10_000),
+            max_message_size: Some(1024 * 1024),       // 1 MB
+            channel_ttl: Some(Duration::from_mins(5)), // 5 минут
             enable_compression: false,
-            compression_threshold: 1024, // 1KБ
+            compression_threshold: 1024, // 1 KB
         }
     }
 }

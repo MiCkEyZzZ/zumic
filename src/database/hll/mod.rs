@@ -1,3 +1,8 @@
+//! [`HyperLogLog`] cardinality estimation.
+//!
+//! Re-exports the HLL type and builder, the dense and sparse encodings, the
+//! supported hashers, and the metrics collector.
+
 pub mod hll_base;
 pub mod hll_dense;
 pub mod hll_hash;

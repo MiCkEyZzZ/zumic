@@ -105,11 +105,10 @@ impl ConnectionManager {
     }
 
     #[must_use]
-    pub fn registry(&self) -> &Arc<ConnectionRegistry> {
+    pub const fn registry(&self) -> &Arc<ConnectionRegistry> {
         &self.registry
     }
 
-    #[must_use]
     pub fn shutdown(&self) {
         info!("Initiating graceful shutdown for connection manager");
 
@@ -184,7 +183,7 @@ impl ConnectionManager {
         let remaining = self.active_connections.fetch_sub(1, Ordering::Relaxed) - 1;
 
         match &result {
-            Ok(_) => debug!(
+            Ok(()) => debug!(
                 "Connection {} from {} closed gracefully (remaining: {})",
                 connection_id, addr, remaining
             ),
@@ -292,14 +291,14 @@ impl ConnectionHandler {
 
         loop {
             select! {
-                _ = shutdown.notified() => {
+                () = shutdown.notified() => {
                     info!("Connection {} ({}): Received shutdown signal", connection_id, addr);
                     ctx.connection_info.set_state(ConnectionState::Closing);
                     Self::send_response(&mut self.writer, "-ERR Server shutting down\r\n", ctx.config.write_timeout).await?;
                     break;
                 }
 
-                _ = sleep(ctx.config.idle_timeout) => {
+                () = sleep(ctx.config.idle_timeout) => {
                     if last_activity.elapsed() >= ctx.config.idle_timeout {
                         warn!("Connection {} ({}): Idle timeout", connection_id, addr);
                         ctx.connection_info.set_state(ConnectionState::Closing);
@@ -453,33 +452,27 @@ impl ConnectionHandler {
 
         // Все остальные команды — конвертируем в ZspFrame и пускаем
         // через тот же единый пайплайн.
-        match Self::text_to_zsp_frame(trimmed) {
-            Some(frame) => {
-                if let Err(e) = Self::handle_zsp_frame(
-                    ctx.engine,
-                    frame,
-                    writer,
-                    ctx.config,
-                    ctx.connection_info,
-                )
-                .await
-                {
-                    error!(
-                        "Connection {} ({}): text command error: {}",
-                        ctx.connection_id, ctx.addr, e
-                    );
-                    ctx.connection_info.record_error();
-                }
-                ctx.connection_info.record_command(bytes_received, 0);
-            }
-            None => {
-                Self::send_response(writer, "-ERR Unknown command\r\n", ctx.config.write_timeout)
-                    .await?;
+        if let Some(frame) = Self::text_to_zsp_frame(trimmed) {
+            if let Err(e) =
+                Self::handle_zsp_frame(ctx.engine, frame, writer, ctx.config, ctx.connection_info)
+                    .await
+            {
+                error!(
+                    "Connection {} ({}): text command error: {}",
+                    ctx.connection_id, ctx.addr, e
+                );
                 ctx.connection_info.record_error();
             }
+
+            ctx.connection_info.record_command(bytes_received, 0);
+        } else {
+            Self::send_response(writer, "-ERR Unknown command\r\n", ctx.config.write_timeout)
+                .await?;
+            ctx.connection_info.record_error();
         }
 
         ctx.connection_info.set_state(ConnectionState::Idle);
+
         Ok(())
     }
 
@@ -651,9 +644,9 @@ impl ConnectionHandler {
 impl Default for ConnectionConfig {
     fn default() -> Self {
         Self {
-            max_connections: 10000,
+            max_connections: 10_000,
             max_connections_per_ip: 100,
-            idle_timeout: Duration::from_secs(300),
+            idle_timeout: Duration::from_mins(5),
             read_timeout: Duration::from_secs(30),
             write_timeout: Duration::from_secs(10),
             read_buffer_size: 8192,
@@ -668,7 +661,7 @@ fn execute_store_command(
     match cmd {
         crate::StoreCommand::Set(c) => engine
             .set(&Sds::from(c.key.as_bytes()), c.value)
-            .map(|_| ZspFrame::SimpleString(Cow::Owned("OK".into())))
+            .map(|()| ZspFrame::SimpleString(Cow::Owned("OK".into())))
             .map_err(|e| e.to_string()),
 
         crate::StoreCommand::Get(c) => {
@@ -687,7 +680,7 @@ fn execute_store_command(
 
         crate::StoreCommand::Del(c) => engine
             .del(&Sds::from(c.key.as_bytes()))
-            .map(|deleted| ZspFrame::Integer(if deleted { 1 } else { 0 }))
+            .map(|deleted| ZspFrame::Integer(i64::from(deleted)))
             .map_err(|e| e.to_string()),
 
         crate::StoreCommand::Incr(c) => engine
@@ -748,12 +741,12 @@ fn execute_store_command(
 
         crate::StoreCommand::Rename(c) => engine
             .rename(&Sds::from(c.from.as_bytes()), &Sds::from(c.to.as_bytes()))
-            .map(|_| ZspFrame::SimpleString(Cow::Owned("OK".into())))
+            .map(|()| ZspFrame::SimpleString(Cow::Owned("OK".into())))
             .map_err(|e| e.to_string()),
 
         crate::StoreCommand::Renamenx(c) => engine
             .renamenx(&Sds::from(c.from.as_bytes()), &Sds::from(c.to.as_bytes()))
-            .map(|ok| ZspFrame::Integer(if ok { 1 } else { 0 }))
+            .map(|ok| ZspFrame::Integer(i64::from(ok)))
             .map_err(|e| e.to_string()),
 
         crate::StoreCommand::Auth(_) => {
@@ -796,7 +789,7 @@ mod tests {
             ConnectionConfig {
                 read_timeout: Duration::from_secs(5),
                 write_timeout: Duration::from_secs(5),
-                idle_timeout: Duration::from_secs(60),
+                idle_timeout: Duration::from_hours(1),
                 ..Default::default()
             },
             shutdown,

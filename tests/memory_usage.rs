@@ -107,8 +107,9 @@ fn test_constant_memory_1mb_dump() {
     let (stop_flag, monitor_handle) = start_rss_monitor(100);
 
     let file = File::open(&dump_path).unwrap();
-    let mut parser = StreamingParser::new(file).unwrap();
+    let mut parser = StreamingParser::new(file);
     let mut handler = CountHandler::new();
+
     parser.parse(&mut handler).unwrap();
 
     stop_flag.store(true, Ordering::Relaxed);
@@ -156,7 +157,7 @@ fn test_constant_memory_100mb_dump() {
     let (stop_flag, monitor_handle) = start_rss_monitor(100);
 
     let file = File::open(&dump_path).unwrap();
-    let mut parser = StreamingParser::new(file).unwrap();
+    let mut parser = StreamingParser::new(file);
     let mut handler = CountHandler::new();
     parser.parse(&mut handler).unwrap();
 
@@ -202,7 +203,7 @@ fn test_constant_memory_1gb_dump() {
 
     println!("Parsing...");
     let file = File::open(&dump_path).unwrap();
-    let mut parser = StreamingParser::new(file).unwrap();
+    let mut parser = StreamingParser::new(file);
     let mut handler = CountHandler::new();
     parser.parse(&mut handler).unwrap();
 
@@ -252,7 +253,7 @@ fn test_peak_memory_during_parsing() {
     let (stop_flag, monitor_handle) = start_rss_monitor(100);
 
     let file = File::open(&dump_path).unwrap();
-    let mut parser = StreamingParser::new(file).unwrap();
+    let mut parser = StreamingParser::new(file);
     let mut handler = CountHandler::new();
     parser.parse(&mut handler).unwrap();
 

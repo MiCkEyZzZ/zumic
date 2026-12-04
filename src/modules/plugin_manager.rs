@@ -210,7 +210,7 @@ mod tests {
     }
 
     impl Module for DummyModule {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "dummy"
         }
         fn init(

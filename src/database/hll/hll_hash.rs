@@ -1,3 +1,9 @@
+//! Hashing backends and hash quality benchmarks.
+//!
+//! Provides the [`HllHasher`] trait, [`MurmurHash`], xxHash, and [`SipHash`]
+//! implementations, plus a benchmark helper that measures hash speed and HLL
+//! estimate error.
+
 use std::{hash::Hasher, io::Cursor, time::Instant};
 
 use murmur3::murmur3_x64_128;
@@ -6,128 +12,153 @@ use xxhash_rust::xxh64::xxh64;
 
 use super::HllDense;
 
+/// Hash function usable by a [`HyperLogLog`].
 pub trait HllHasher: Default + Clone {
+    /// Hashes the given bytes into a 64-bit value.
     fn hash_bytes(
         &self,
         bytes: &[u8],
     ) -> u64;
 
+    /// Returns the human-readable name of the hasher.
     fn name(&self) -> &'static str;
 }
 
+/// [`MurmurHash3`] x64 128-bit hasher (uses the high 64 bits).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MurmurHasher {
+    /// Hash seed.
     seed: u64,
 }
 
+/// xxHash64 hasher.
 #[derive(Debug, Clone, Copy)]
 pub struct XxHasher {
+    /// Hash seed.
     seed: u64,
 }
 
+/// SipHash-1-3 hasher.
 #[derive(Debug, Clone)]
 pub struct SipHasher {
+    /// First [`SipHash`] key.
     key0: u64,
+
+    /// Second [`SipHash`] key.
     key1: u64,
 }
 
+/// Metrics collected while benchmarking a hash function and an HLL.
 #[derive(Debug, Clone, Copy)]
 pub struct HashMetrics {
-    /// Среднее время хещирования
+    /// Average hashing time.
     pub avg_hash_time_ns: f64,
 
-    /// задержка p50
+    /// p50 latency.
     pub p50_ns: f64,
 
-    /// задержка p95
+    /// p95 latency.
     pub p95_ns: f64,
 
-    /// Пропускная способность (элементов в секунду)
+    /// Throughput in operations per second.
     pub throughput_ops_sec: f64,
 
-    /// Стандартное отклонение распредления индексов регистров
+    /// Standard deviation of the register-index distribution.
     pub register_index_stddev: f64,
 
-    /// Среднее относительная ошибка HLL
+    /// Average relative HLL error.
     pub avg_relative_error: f64,
 
-    /// Максимальная относительная ошибка HLL
+    /// Maximum relative HLL error.
     pub max_relative_error: f64,
 }
 
 impl MurmurHasher {
+    /// Creates a [`MurmurHasher`] with the given seed.
     #[must_use]
-    pub fn new(seed: u64) -> Self {
+    pub const fn new(seed: u64) -> Self {
         Self { seed }
     }
 
+    /// Creates a [`MurmurHasher`] with the default seed.
     #[must_use]
-    pub fn with_default_seed() -> Self {
+    pub const fn with_default_seed() -> Self {
         Self::new(0)
     }
 }
 
 impl XxHasher {
+    /// Creates an [`XxHasher`] with the given seed.
     #[must_use]
-    pub fn new(seed: u64) -> Self {
+    pub const fn new(seed: u64) -> Self {
         Self { seed }
     }
 
+    /// Creates an [`XxHasher`] with the default seed.
     #[must_use]
-    pub fn with_default_seed() -> Self {
+    pub const fn with_default_seed() -> Self {
         Self::new(0)
     }
 }
 
 impl SipHasher {
+    /// Creates a [`SipHasher`] with the given keys.
     #[must_use]
-    pub fn new(
+    pub const fn new(
         key0: u64,
         key1: u64,
     ) -> Self {
         Self { key0, key1 }
     }
 
+    /// Creates a [`SipHasher`] with the default keys.
     #[must_use]
-    pub fn with_default_key() -> Self {
+    pub const fn with_default_key() -> Self {
         Self::new(0, 0)
     }
 }
 
 impl Default for MurmurHasher {
+    /// Creates a [`MurmurHasher`] with the default seed.
     fn default() -> Self {
         Self::new(0)
     }
 }
 
 impl Default for XxHasher {
+    /// Creates an [`XxHasher`] with the default seed.
     fn default() -> Self {
         Self::with_default_seed()
     }
 }
 
 impl Default for SipHasher {
+    /// Creates a [`SipHasher`] with the default keys.
     fn default() -> Self {
         Self::with_default_key()
     }
 }
 
 impl HllHasher for MurmurHasher {
+    /// Hashes bytes with [`MurmurHash3`] and returns the high 64 bits.
     fn hash_bytes(
         &self,
         bytes: &[u8],
     ) -> u64 {
         let mut cursor = Cursor::new(bytes);
         let hash128 = murmur3_x64_128(&mut cursor, self.seed as u32).unwrap();
+
         (hash128 >> 64) as u64
     }
 
+    /// Returns [`MurmurHash`].
     fn name(&self) -> &'static str {
         "MurmurHash"
     }
 }
 
 impl HllHasher for XxHasher {
+    /// Hashes bytes with xxHash64.
     fn hash_bytes(
         &self,
         bytes: &[u8],
@@ -135,27 +166,36 @@ impl HllHasher for XxHasher {
         xxh64(bytes, self.seed)
     }
 
+    /// Returns [`XxHasher`].
     fn name(&self) -> &'static str {
         "XxHasher"
     }
 }
 
 impl HllHasher for SipHasher {
+    /// Hashes bytes with SipHash-1-3.
     fn hash_bytes(
         &self,
         bytes: &[u8],
     ) -> u64 {
         let mut hasher = SipHasher13::new_with_keys(self.key0, self.key1);
+
         hasher.write(bytes);
         hasher.finish()
     }
 
+    /// Returns [`SipHash`].
     fn name(&self) -> &'static str {
         "SipHash"
     }
 }
 
+/// Benchmarks a hasher by feeding synthetic samples through an [`HllDense`].
+///
 /// # Panics
+///
+/// Panics if `num_samples` is zero, because percentile lookups require at least
+/// one sample.
 pub fn benchmark_hasher<H: HllHasher, const P: usize>(
     hasher: &H,
     num_samples: usize,
@@ -184,7 +224,6 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
         }
 
         index_counts[idx] += 1;
-
         // относительная ошибка
         true_cardinality += 1;
 
@@ -196,9 +235,11 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
 
     // Метрики времени
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
     let avg_time = times.iter().sum::<f64>() / num_samples as f64;
     let p50 = times[num_samples / 2];
-    let p95_idx = ((num_samples as f64 * 0.95).ceil() as usize).min(num_samples - 1);
+    let p95_rank = (num_samples / 100) * 95 + (num_samples % 100 * 95).div_ceil(100);
+    let p95_idx = p95_rank - 1;
     let p95 = times[p95_idx];
     let throughput_ops_sec = 1_000_000_000.0 / avg_time;
     // Стандартное отклонение распределения индексов регистров
@@ -213,7 +254,7 @@ pub fn benchmark_hasher<H: HllHasher, const P: usize>(
         / m as f64;
     let register_index_stddev = var.sqrt();
     let avg_relative_error = errors.iter().sum::<f64>() / errors.len() as f64;
-    let max_relative_error = errors.iter().cloned().reduce(f64::max).unwrap_or(0.0);
+    let max_relative_error = errors.iter().copied().reduce(f64::max).unwrap_or(0.0);
 
     HashMetrics {
         avg_hash_time_ns: avg_time,
@@ -286,7 +327,7 @@ mod tests {
         let hasher = SipHasher::default();
         let metrics = benchmark_hasher::<_, P>(&hasher, 10000);
         // Стандартное отклонение должно быть меньше ~2 * среднее
-        let expected_mean = 10000.0 / (1 << P) as f64;
+        let expected_mean = 10000.0 / f64::from(1 << P);
 
         assert!(metrics.register_index_stddev < expected_mean * 2.0);
     }
@@ -467,6 +508,7 @@ mod tests {
         for i in 0..100_000 {
             let h = hasher.hash_bytes(format!("k{i}").as_bytes());
             let idx = (h >> (64 - P)) as usize;
+
             buckets[idx] += 1;
         }
 

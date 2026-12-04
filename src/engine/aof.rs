@@ -1,3 +1,9 @@
+//! Append-only file (AOF) journal for the storage engine.
+//!
+//! Provides [`AofLog`] for writing set/del operations with checksums and sync
+//! policies, replay and rewrite helpers, integrity validation and repair, plus
+//! the corresponding operations, policies, and metrics types.
+
 use std::{
     fs::{File, OpenOptions},
     io::{self, BufWriter, Read, Seek, Write},
@@ -17,142 +23,144 @@ use crate::engine::aof_integrity::{
     AofValidator, IntegrityStats, RepairMode, RepairResult, ValidationResult,
 };
 
-/// AOF2 включает checksumming для каждой записи
+/// Magic number for the AOF2 format, which includes checksumming for each
+/// record.
 const MAGIC: &[u8; 4] = b"AOF2";
 
-/// Коды операций в AOF-логе.
-/// Используются для сериализации и восстановления команд.
+/// Operation codes used in the AOF log.
 #[repr(u8)]
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum AofOp {
-    /// Установка пары ключ-значение (аналог команды SET)
+    /// Sets a key-value pair (analogous to the `SET` command).
     Set = 1,
 
-    /// Удаление ключа (аналог команды DEL)
+    /// Removes a key (analogous to the `DEL` command).
     Del = 2,
 }
 
-/// Политика синхронизации AOF.
-/// Определяет, когда именно сбрасывать данные из буфера на диск.
+/// AOF sync policy.
 #[derive(Debug, Clone, Copy)]
 pub enum SyncPolicy {
-    /// Сбрасывать буфер после каждой команды (максимальная надёжность, но
-    /// медленно)
+    /// Discard the buffer after each command (maximum reliability, but slow).
     Always,
 
-    /// Сбрасывать в фоновом потоке каждую секунду
+    /// Flush to the background thread every second.
     EverySec,
 
-    /// Никогда не сбрасывать явно (надеемся на ОС и кэш)
+    /// Never flush explicitly (rely on the OS and page cache).
     No,
 }
 
-/// Политика обработки повреждённых данных при reply.
+/// Policy for handling damaged entries during reply/replay.
 #[derive(Debug, Clone, Copy)]
 pub enum CorruptionPolicy {
-    /// Остановиться на первой ошибке (Строгий режим)
+    /// Stop at the first error (strict mode).
     Strict,
 
-    /// Пропускать повреждение записи и продолжать
+    /// Skip the corrupted entry and continue.
     Skip,
 
-    /// Логировать ошибки но продолжать (для отладки)
+    /// Log errors but continue (for debugging).
     Log,
 }
 
-/// Статистика работы AOF-журнала.
+/// AOF journal metrics.
 #[derive(Debug, Default)]
 pub struct AofMetrics {
-    /// Общее количество операций (SET + DEL)
+    /// Total number of operations (SET + DEL).
     pub ops_total: usize,
 
-    /// Количество операций SET
+    /// Number of `SET` operations.
     pub ops_set: usize,
 
-    /// Количество операций DEL
+    /// Number of `DEL` operations.
     pub ops_del: usize,
 
-    /// Количество вызовов flush
+    /// Number of flush calls.
     pub flush_count: usize,
 
-    /// Количество ошибок при flush
+    /// Number of flush errors.
     pub flush_errors: usize,
 
-    /// Общее время всех flush-операций в наносекундах
+    /// Total time of all flush operations in nanoseconds.
     pub flush_total_ns: u64,
 
-    /// Статистика integrity проверок
+    /// Integrity check statistics.
     pub integrity: IntegrityStats,
 
-    /// Кол-во записей, пропущенных при replay из-за corruption
+    /// Number of records skipped during replay due to corruption.
     pub replay_skipped: usize,
 
-    /// Время последнего integrity check в секундах
+    /// Last integrity check time in seconds since the Unix epoch.
     pub last_integrity_check: u64,
 }
 
-/// Основная структура журнала AOF (Append-Only File).
-/// Поддерживает буферизованную запись, восстановление, компактацию и integrity
-/// проверки.
+/// The main AOF journal structure.
 pub struct AofLog {
-    /// Буферизованный writer, защищённый мьютексом для потокобезопасности.
+    /// Buffered writer protected by a mutex for thread safety.
     writer: Arc<Mutex<BufWriter<File>>>,
 
-    /// Reader для воспроизведения операций из начала файла.
+    /// Reader used to replay operations from the start of the file.
     reader: File,
 
-    /// Выбранная политика синхронизации.
+    /// The chosen sync policy.
     policy: SyncPolicy,
 
-    /// Политика обработки corruption
+    /// Corruption handling policy.
     corruption_policy: CorruptionPolicy,
 
-    /// Канал для остановки фонового флешера (для `EverySec`).
+    /// Channel used to stop the background flusher (for `EverySec`).
     flusher_stop_tx: Option<Sender<()>>,
 
-    /// Хэндл фонового потока флешера, чтобы ждать его завершения.
+    /// Handle of the background flusher thread, to wait for its completion.
     flusher_handle: Option<JoinHandle<()>>,
 
-    /// Validator для integrity проверок
+    /// Validator used for integrity checks.
     validator: AofValidator,
 
+    /// Number of pending operations (until flush).
     pending_ops: AtomicUsize,
 
-    /// Текущий порог батча (количество операций до flush)
+    /// Current batch size threshold (number of operations before flush).
     batch_size: AtomicUsize,
 
-    /// Время последней операции (секунды с UNIX epoch)
+    /// Time of the last activity (seconds since the Unix epoch).
     last_activity: AtomicU64,
 
+    /// Metrics: total operations counter.
     metrics_ops_total: AtomicUsize,
 
+    /// Metrics: SET operations counter.
     metrics_ops_set: AtomicUsize,
 
+    /// Metrics: DEL operations counter.
     metrics_ops_del: AtomicUsize,
 
+    /// Metrics: flush counter.
     metrics_flush_count: AtomicUsize,
 
+    /// Metrics: flush errors counter.
     metrics_flush_errors: AtomicUsize,
 
+    /// Metrics: total flush time in nanoseconds.
     metrics_flush_total_ns: AtomicU64,
 
+    /// Metrics: replay skipped counter.
     metrics_replay_skipped: AtomicUsize,
 
+    /// Metrics: last integrity check time in seconds.
     metrics_last_integrity_check: AtomicU64,
 }
 
 impl AofLog {
-    /// Изначальный размер батча перед flush в режиме Always.
+    /// Initial batch size before flush in the `Always` mode.
     const INITIAL_BATCH: usize = 32;
 
-    /// Открывает (или создаёт) AOF-файл по указанному пути.
-    ///
-    /// Проверяет или записывает магический заголовок и настраивает буферизацию.
-    /// Если политика `EverySec`, запускается фоновый поток сброса.
+    /// Opens (or creates) an AOF file at the given path.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при некорректном заголовке или ошибке открытия
+    /// - Returns `Err(io::Error)` on an invalid header or open failure.
     pub fn open<P: AsRef<Path>>(
         path: P,
         policy: SyncPolicy,
@@ -248,26 +256,25 @@ impl AofLog {
         Ok(log)
     }
 
-    /// Создаёт AOF-файл с параметрами по умолчанию.
+    /// Creates an AOF file with default parameters.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при ошибке открытия
+    /// - Returns `Err(io::Error)` on open failure.
     pub fn open_default<P: AsRef<Path>>(path: P) -> io::Result<Self> {
         Self::open(path, SyncPolicy::EverySec, CorruptionPolicy::Log)
     }
 
-    /// Добавляет в AOF журнал команду `SET` с ключом и значением.
-    ///
-    /// Формат записи: `[AofOp::Set][checksum][key_len][key][val_len][val]`.
-    /// В зависимости от политики синхронизации выполняется немедленный или
-    /// отложенный flush.
+    /// Appends a `SET` operation to the AOF journal with a key and value.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при ошибке записи или сброса буфера
+    /// - Returns an `io::Error` if writing to the journal or flushing the
+    ///   buffer fails.
     ///
     /// # Panics
+    ///
+    /// Panics if the writer mutex has been poisoned.
     pub fn append_set(
         &mut self,
         key: &[u8],
@@ -316,17 +323,15 @@ impl AofLog {
         }
     }
 
-    /// Добавляет в AOF журнал команду `DEL` с ключом.
-    ///
-    /// Формат записи (AOF2): `[AofOp::Del][checksum][key_len][key]`.
-    /// В зависимости от политики синхронизации выполняется немедленный или
-    /// отложенный flush.
+    /// Appends a `DEL` operation to the AOF journal with a key.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при ошибке записи или сброса буфера
+    /// - `io::Error` if writing to the journal or flushing the buffer fails.
     ///
-    ///  # Panics
+    /// # Panics
+    ///
+    /// Panics if the writer mutex has been poisoned.
     pub fn append_del(
         &mut self,
         key: &[u8],
@@ -368,14 +373,11 @@ impl AofLog {
         }
     }
 
-    /// Воспроизводит все операции из AOF-журнала с начала файла.
-    ///
-    /// Для каждой операции `SET` или `DEL` вызывается переданный callback
-    /// `f(op, key, val)`. Для `DEL` значение передаётся как `None`.
+    /// Replays all operations from the AOF journal from the beginning.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при ошибке чтения файла или некорректных данных
+    /// - Returns `Err(io::Error)` on file read errors or invalid data.
     pub fn replay<F>(
         &mut self,
         f: F,
@@ -407,16 +409,13 @@ impl AofLog {
         }
     }
 
-    /// Компактирует AOF-журнал, записывая только актуальные ключи.
-    ///
-    /// Используется временный файл, затем атомарно заменяет оригинальный.
-    /// Всегда применяется формат AOF2 с checksum.
+    /// Compacts the AOF journal, writing only the live keys.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при ошибке записи или замены файла
+    /// - Returns `Err(io::Error)` on write or file replacement failure.
     ///
-    ///  # Panics
+    /// # Panics
     pub fn rewrite<I, P>(
         &mut self,
         path: P,
@@ -479,12 +478,11 @@ impl AofLog {
         Ok(())
     }
 
-    /// Возвращает текущие метрики AOF-журнала.
+    /// Returns the current AOF journal metrics.
     ///
-    /// Полезно для мониторинга и отладки.
+    /// # Returns
     ///
-    /// # Возвращает:
-    /// - `AofMetrics` с актуальными значениями всех счётчиков
+    /// - Returns an [`AofMetrics`] with up-to-date values of all counters.
     pub fn metrics(&self) -> AofMetrics {
         AofMetrics {
             ops_total: self.metrics_ops_total.load(Ordering::Relaxed),
@@ -499,11 +497,11 @@ impl AofLog {
         }
     }
 
-    /// Выполняет полную проверку целостности AOF-файла.
+    /// Performs a full integrity check of the AOF file.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при ошибке чтения файла или повреждённых данных
+    /// - Returns `Err(io::Error)` on file read errors or corrupted data.
     pub fn verify_integrity(&mut self) -> io::Result<IntegrityStats> {
         self.validator.reset_stats();
 
@@ -514,14 +512,11 @@ impl AofLog {
         Ok(self.validator.stats().clone())
     }
 
-    /// Выполняет ремонт AOF-файла с указанной стратегией.
-    ///
-    /// В зависимости от `mode` может пропускать, строго проверять или пытаться
-    /// восстановить повреждённые записи. При необходимости перезаписывает файл.
+    /// Performs AOF file repair with the specified strategy.
     ///
     /// # Errors
     ///
-    /// - `Err(io::Error)` при строгом режиме и критической ошибке чтения
+    /// - Returns `Err(io::Error)` in strict mode on a critical read error.
     pub fn repair<P: AsRef<Path>>(
         &mut self,
         path: P,
@@ -596,7 +591,7 @@ impl AofLog {
         }
     }
 
-    /// Записывает `u32` в формате big-endian.
+    /// Writes a `u32` in big-endian format.
     #[inline]
     fn write_32<W: Write>(
         w: &mut W,
@@ -605,7 +600,7 @@ impl AofLog {
         w.write_all(&v.to_be_bytes())
     }
 
-    /// Безопасно читает `u32` в формате big-endian из буфера.
+    /// Safely reads a `u32` in big-endian format from a buffer.
     #[inline]
     fn read_u32(
         buf: &[u8],
@@ -623,7 +618,7 @@ impl AofLog {
         Ok(u32::from_be_bytes(arr))
     }
 
-    /// Выполняет flush в соответствии с текущей политикой синхронизации.
+    /// Performs a flush according to the current sync policy.
     fn maybe_flush(&self) -> io::Result<()> {
         match self.policy {
             SyncPolicy::Always => {
@@ -644,7 +639,7 @@ impl AofLog {
         }
     }
 
-    /// Немедленно сбрасывает буфер на диск.
+    /// Immediately flushes the buffer to disk.
     fn flush_immediate(&self) -> io::Result<()> {
         let start = Instant::now();
         let mut buf = self.writer.lock().unwrap();
@@ -660,7 +655,7 @@ impl AofLog {
         res
     }
 
-    /// Адаптивно подстраивает размер батча для flush при политике `Always`.
+    /// Adaptively adjusts the batch size for flush in the `Always` mode.
     fn adjust_batch_size(&self) {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -675,7 +670,7 @@ impl AofLog {
         }
     }
 
-    /// Воспроизводит AOF-журнал в старом формате AOF1 (без checksum).
+    /// Replays the AOF log in the legacy AOF1 format (without checksum).
     fn replay_aof1_format<F>(
         &mut self,
         buf: &[u8],
@@ -712,7 +707,8 @@ impl AofLog {
         Ok(())
     }
 
-    /// Воспроизводит одну запись в формате AOF1.
+    #[allow(clippy::unused_self)]
+    /// Replays a single record in the legacy AOF1 format.
     fn replay_aof1_record<F>(
         &self,
         buf: &[u8],
@@ -767,7 +763,7 @@ impl AofLog {
         Ok(())
     }
 
-    /// Воспроизводит AOF-журнал в новом формате AOF2 (с checksum).
+    /// Replays the AOF log in the current AOF2 format (with checksum).
     fn replay_aof2_format<F>(
         &mut self,
         buf: &[u8],
@@ -816,7 +812,8 @@ impl AofLog {
         Ok(())
     }
 
-    /// Воспроизводит одну запись в формате AOF2 с проверкой checksum.
+    /// Replays a single record in the current AOF2 format with checksum
+    /// validation.
     fn replay_aof2_record<F>(
         &mut self,
         buf: &[u8],
@@ -864,7 +861,9 @@ impl AofLog {
         }
     }
 
-    /// Определяет конец текущей записи в формате AOF2.
+    #[allow(clippy::unnecessary_wraps)]
+    #[allow(clippy::unused_self)]
+    /// Determines the end of the current AOF2 record.
     fn find_record_end(
         &self,
         buf: &[u8],
@@ -922,7 +921,9 @@ impl AofLog {
         Ok(pos.min(buf.len()))
     }
 
-    /// Парсит валидную запись AOF2 и вызывает callback с разобранными данными.
+    #[allow(clippy::unused_self)]
+    /// Parses a valid AOF2 record and invokes the callback with the parsed
+    /// data.
     fn parse_valid_aof2_record<F>(
         &self,
         record_data: &[u8],
@@ -979,7 +980,8 @@ impl AofLog {
         Ok(())
     }
 
-    /// Находит следующую потенциально валидную запись в буфере после ошибки.
+    #[allow(clippy::unused_self)]
+    /// Finds the next potentially valid record in the buffer after an error.
     fn find_next_valid_record(
         &self,
         buf: &[u8],
@@ -1002,6 +1004,11 @@ impl AofLog {
 impl TryFrom<u8> for AofOp {
     type Error = io::Error;
 
+    /// Converts an operation byte into an [`AofOp`].
+    ///
+    /// # Errors
+    ///
+    /// - Returns an error if the byte is not a known operation code.
     fn try_from(v: u8) -> io::Result<Self> {
         match v {
             1 => Ok(AofOp::Set),
@@ -1015,8 +1022,9 @@ impl TryFrom<u8> for AofOp {
 }
 
 impl Drop for AofLog {
+    /// Stops the background flusher thread and waits for its completion.
     fn drop(&mut self) {
-        // при drop отсылаем сигнал остановки и ждём потока
+        // On drop, signal the flusher to stop and wait for it to finish.
         if let Some(tx) = self.flusher_stop_tx.take() {
             let _ = tx.send(()); // сигнал на выход.
         }

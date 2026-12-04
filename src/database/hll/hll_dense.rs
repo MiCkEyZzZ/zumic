@@ -1,15 +1,21 @@
+//! Dense [`HyperLogLog`] register storage.
+//!
+//! Stores registers in a packed 6-bit-per-register byte array and supports
+//! register access, sparse conversion, and cardinality estimation.
+
 use serde::{Deserialize, Serialize};
 
 use crate::database::{dense_size, num_registers, HllSparse};
 
-/// Плотное представление [`HyperLogLog`] с настраиваемой точностью.
+/// Dense [`HyperLogLog`] representation with configurable precision.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HllDense<const P: usize> {
+    /// Packed 6-bit register values.
     pub data: Vec<u8>,
 }
 
 impl<const P: usize> HllDense<P> {
-    /// Создаёт новый пустой dense HLL.
+    /// Creates a new empty dense HLL.
     #[must_use]
     pub fn new() -> Self {
         let size = dense_size(P);
@@ -19,7 +25,7 @@ impl<const P: usize> HllDense<P> {
         }
     }
 
-    /// Возвращает heap-часть, занятую dense-представлением.
+    /// Returns the heap portion used by the dense representation.
     #[must_use]
     pub const fn memory_footprint(&self) -> usize {
         const ALLOC_OVERHEAD: usize = 32;
@@ -33,7 +39,7 @@ impl<const P: usize> HllDense<P> {
             .saturating_add(ALLOC_OVERHEAD)
     }
 
-    /// Записывает 6-битное значение `value` в регистр `index`.
+    /// Writes the 6-bit `value` into register `index`.
     pub fn set_register(
         &mut self,
         index: usize,
@@ -45,24 +51,23 @@ impl<const P: usize> HllDense<P> {
         let bit_index = index * 6;
         let byte_index = bit_index / 8;
         let bit_offset = bit_index % 8;
-
         // Собираем два байта в 16-битное слово
         let byte1 = self.data[byte_index];
         let byte2 = self.data.get(byte_index + 1).copied().unwrap_or(0);
-
-        let mut combined = (byte1 as u16) | ((byte2 as u16) << 8);
+        let mut combined = (u16::from(byte1)) | ((u16::from(byte2)) << 8);
 
         combined &= !(0x3F << bit_offset);
-        combined |= (value as u16 & 0x3F) << bit_offset;
+        combined |= (u16::from(value) & 0x3F) << bit_offset;
 
         // Записываем обратно
         self.data[byte_index] = (combined & 0xFF) as u8;
+
         if byte_index + 1 < self.data.len() {
             self.data[byte_index + 1] = (combined >> 8) as u8;
         }
     }
 
-    /// Считывает 6-битный регистр под номером `index`.
+    /// Reads the 6-bit register at `index`.
     #[must_use]
     pub fn get_register(
         &self,
@@ -73,15 +78,14 @@ impl<const P: usize> HllDense<P> {
         let bit_index = index * 6;
         let byte_index = bit_index / 8;
         let bit_offset = bit_index % 8;
-
         let byte1 = self.data[byte_index];
         let byte2 = self.data.get(byte_index + 1).copied().unwrap_or(0);
+        let combined = (u16::from(byte1)) | ((u16::from(byte2)) << 8);
 
-        let combined = (byte1 as u16) | ((byte2 as u16) << 8);
         ((combined >> bit_offset) & 0x3F) as u8
     }
 
-    /// Создаёт dense представление из sparse.
+    /// Creates a dense representation from a sparse one.
     #[must_use]
     pub fn from_sparse(sparse: &HllSparse<P>) -> Self {
         let mut dense = Self::new();
@@ -89,17 +93,18 @@ impl<const P: usize> HllDense<P> {
         for (index, value) in sparse.iter() {
             dense.set_register(index, value);
         }
+
         dense
     }
 
-    /// Возвращает размер данных в байтах
+    /// Returns the size of the data in bytes.
     #[must_use]
     #[inline]
     pub const fn size(&self) -> usize {
         self.data.len()
     }
 
-    /// Оценка кардинальности [`HyperLogLog`]
+    /// Estimates the cardinality of the [`HyperLogLog`].
     #[must_use]
     pub fn estimate(&self) -> u64 {
         let m = 1 << P;
@@ -109,26 +114,36 @@ impl<const P: usize> HllDense<P> {
             64 => 0.709,
             _ => 0.7213 / (1.0 + 1.079 / m as f64),
         };
-
         let sum: f64 = (0..m)
-            .map(|i| 2f64.powi(-(self.get_register(i) as i32)))
+            .map(|i| 2f64.powi(-i32::from(self.get_register(i))))
             .sum();
-
         let raw_estimate = alpha_m * (m * m) as f64 / sum;
 
         // Small range correction
         if raw_estimate <= 2.5 * m as f64 {
             let v = (0..m).filter(|&i| self.get_register(i) == 0).count();
+
             if v > 0 {
-                return (m as f64 * (m as f64 / v as f64).ln()) as u64;
+                let corrected_estimate = m as f64 * (m as f64 / v as f64).ln();
+
+                // The linear-counting estimate is non-negative because v <= m.
+                #[allow(clippy::cast_sign_loss)]
+                let estimate = corrected_estimate as u64;
+
+                return estimate;
             }
         }
 
-        raw_estimate as u64
+        // The raw HyperLogLog estimate is non-negative.
+        #[allow(clippy::cast_sign_loss)]
+        let estimate = raw_estimate as u64;
+
+        estimate
     }
 }
 
 impl<const P: usize> Default for HllDense<P> {
+    /// Creates a new empty dense HLL by default.
     fn default() -> Self {
         Self::new()
     }
@@ -175,7 +190,7 @@ mod tests {
 
         dense.set_register(10, 31);
 
-        assert_eq!(dense.get_register(10), 31)
+        assert_eq!(dense.get_register(10), 31);
     }
 
     #[test]
@@ -289,7 +304,7 @@ mod tests {
         let mut dense = HllDense::<18>::new();
         // P=18 означает 262144 регистра
         // Тестируем несколько разрозненных регистров
-        let test_indices = [0, 1000, 10000, 200000, 262143];
+        let test_indices = [0, 1000, 10000, 200_000, 262_143];
 
         for &idx in &test_indices {
             dense.set_register(idx, 42);

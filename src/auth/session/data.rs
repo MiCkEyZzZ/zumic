@@ -38,10 +38,12 @@ pub struct SessionData {
 }
 
 impl SessionId {
+    #[must_use]
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
 
+    #[must_use]
     pub fn as_str(&self) -> String {
         self.0.to_string()
     }
@@ -114,14 +116,18 @@ impl SessionData {
         }
     }
 
+    #[must_use]
     pub fn token_id(&self) -> Option<&str> {
         self.token_claims.as_ref().map(|c| c.jti.as_str())
     }
 
+    #[must_use]
     pub fn permissions(&self) -> Option<&str> {
         self.token_claims.as_ref().map(|c| c.permissions.as_str())
     }
 
+    /// # Panics
+    #[must_use]
     pub fn is_token_expired(&self) -> bool {
         if let Some(claims) = &self.token_claims {
             let now = SystemTime::now()
@@ -134,6 +140,7 @@ impl SessionData {
         }
     }
 
+    #[must_use]
     pub fn is_expired(&self) -> bool {
         Instant::now() >= self.expires_at
     }
@@ -146,6 +153,7 @@ impl SessionData {
         self.expires_at = self.last_activity + ttl;
     }
 
+    #[must_use]
     pub fn validate_ip(
         &self,
         ip: Option<&str>,
@@ -156,6 +164,7 @@ impl SessionData {
         }
     }
 
+    #[must_use]
     pub fn validate_user_agent(
         &self,
         user_agent: Option<&str>,
@@ -166,6 +175,7 @@ impl SessionData {
         }
     }
 
+    #[must_use]
     pub fn validate_fingerprint(
         &self,
         ip: Option<&str>,
@@ -174,6 +184,7 @@ impl SessionData {
         self.validate_ip(ip) && self.validate_user_agent(user_agent)
     }
 
+    #[must_use]
     pub fn time_until_expiry(&self) -> Duration {
         self.expires_at
             .checked_duration_since(Instant::now())
@@ -242,6 +253,7 @@ mod tests {
         let id = SessionId::new();
         let id_str = id.to_string();
         let parsed = SessionId::from_str(&id_str).unwrap();
+
         assert_eq!(id, parsed);
     }
 
@@ -261,9 +273,11 @@ mod tests {
 
         // искусственно "перематываем" expire_at в прошлое
         session.expires_at = Instant::now() - Duration::from_secs(1);
+
         assert!(session.is_expired());
     }
 
+    #[allow(clippy::duration_suboptimal_units)]
     #[test]
     fn test_new_with_token() {
         let claims = TokenClaims {
@@ -274,7 +288,6 @@ mod tests {
             exp: 2000,
             token_type: "access".into(),
         };
-
         let session = SessionData::new_with_token(
             "anton",
             claims.clone(),
@@ -303,13 +316,13 @@ mod tests {
         assert_eq!(session.token_id().unwrap(), "jti_456");
     }
 
+    #[allow(clippy::duration_suboptimal_units)]
     #[test]
     fn test_token_expiration_check() {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-
         // токен, который истёк 10 секунд назад
         let expired_claims = TokenClaims {
             jti: "old_token".into(),
@@ -319,7 +332,6 @@ mod tests {
             exp: now - 10,
             token_type: "access".into(),
         };
-
         let session = SessionData::new_with_token(
             "anton",
             expired_claims,
@@ -339,7 +351,6 @@ mod tests {
             exp: now + 3600,
             token_type: "access".into(),
         };
-
         let session2 = SessionData::new_with_token(
             "anton",
             valid_claims,
@@ -385,7 +396,6 @@ mod tests {
             exp: 9999,
             token_type: "access".into(),
         };
-
         let session = SessionData::new_with_token(
             "anton",
             claims,
@@ -409,13 +419,13 @@ mod tests {
             exp: 2000,
             token_type: "access".into(),
         };
-
         let session =
             SessionData::new_with_token("anton", claims, None, None, Duration::from_secs(10));
 
         assert_eq!(session.permissions().unwrap(), "+@read,+@write,-del");
     }
 
+    #[allow(clippy::duration_suboptimal_units)]
     #[test]
     fn test_serde_round_trip() {
         let claims = TokenClaims {
@@ -426,7 +436,6 @@ mod tests {
             exp: 2000,
             token_type: "access".into(),
         };
-
         let session = SessionData::new_with_token(
             "test_user",
             claims,
@@ -434,10 +443,8 @@ mod tests {
             Some("TestAgent".into()),
             Duration::from_secs(3600),
         );
-
         // сериализация в JSON
         let json = serde_json::to_string(&session).unwrap();
-
         // десериализация в JSON
         let restored: SessionData = serde_json::from_str(&json).unwrap();
 
@@ -456,11 +463,11 @@ mod tests {
         assert!(session.validate_ip(None));
     }
 
+    #[allow(clippy::duration_suboptimal_units)]
     #[test]
     fn test_time_until_expiry() {
         let ttl = Duration::from_secs(60);
         let session = SessionData::new("anton", None, ttl);
-
         let remaining = session.time_until_expiry();
 
         // должно быть примерно 60 секунд (с небольшой погрешностью)

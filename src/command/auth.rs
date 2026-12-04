@@ -1,8 +1,12 @@
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
+/// Authenticates a user against the password stored in the storage engine.
 #[derive(Debug)]
 pub struct AuthCommand {
+    /// Username to authenticate
     pub user: String,
+
+    /// Password supplied for authentication
     pub pass: String,
 }
 
@@ -34,9 +38,13 @@ impl CommandExecute for AuthCommand {
     }
 }
 
+/// Represents a command for creating or updating a user's access control rules.
 #[derive(Debug)]
 pub struct AclSetUserCommand {
+    /// Username whose access control rules should be configured
     pub user: String,
+
+    /// Access control rules to assign to the user
     pub rules: Vec<String>,
 }
 
@@ -53,8 +61,10 @@ impl CommandExecute for AclSetUserCommand {
     }
 }
 
+/// Represents a command for retrieving a user's access control configuration.
 #[derive(Debug)]
 pub struct AclGetUserCommand {
+    /// Username whose access control configuration should be retrieved
     pub user: String,
 }
 
@@ -71,8 +81,10 @@ impl CommandExecute for AclGetUserCommand {
     }
 }
 
+/// Represents a command for deleting a user from the access control list.
 #[derive(Debug)]
 pub struct AclDelUserCommand {
+    /// Username to remove from the access control list
     pub user: String,
 }
 

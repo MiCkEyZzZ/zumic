@@ -1,30 +1,49 @@
-/// Строка (Sds)
+//! Tag bytes for the ZDB binary format.
+//!
+//! Each [`crate::Value`] variant is prefixed with one of these single-byte
+//! tags so the decoder can distinguish payload types.
+
+/// String (`Sds`).
 pub const TAG_STR: u8 = 0x01;
-/// Целое число (i64)
+
+/// Signed 64-bit integer (`i64`).
 pub const TAG_INT: u8 = 0x02;
-/// Число с плавающей точкой (f64)
+
+/// 64-bit floating-point number (`f64`).
 pub const TAG_FLOAT: u8 = 0x03;
-/// Логическое значение (bool)
+
+/// Boolean value (`bool`).
 pub const TAG_BOOL: u8 = 0x0B;
-/// Null
+
+/// Null value.
 pub const TAG_NULL: u8 = 0x04;
-/// Список строк
+
+/// List of strings.
 pub const TAG_LIST: u8 = 0x05;
-/// Хэш-таблица (map<Sds, Sds>)
+
+/// Hash table (`map<Sds, Sds>`).
 pub const TAG_HASH: u8 = 0x06;
-/// Упорядоченное множество (`ZSet`)
+
+/// Sorted set (`ZSet`).
 pub const TAG_ZSET: u8 = 0x07;
-/// Множество (Set<Sds>)
+
+/// Set (`Set<Sds>`).
 pub const TAG_SET: u8 = 0x08;
-/// `HyperLogLog`
+
+/// `HyperLogLog`.
 pub const TAG_HLL: u8 = 0x09;
-/// Поток (Stream)
+
+/// Stream.
 pub const TAG_SSTREAM: u8 = 0x0A;
-/// Сжатый блок данных (zstd)
+
+/// Compressed data block (Zstd).
 pub const TAG_COMPRESSED: u8 = 0x0C;
-/// Маркер конца потока (EOF) в streaming-формате дампа.
+
+/// End-of-stream (`EOF`) marker in the streaming dump format.
 pub const TAG_EOF: u8 = 0xFF;
-/// Общий массив произвольных значений (`Value::Array`)
+
+/// Array of arbitrary values (`Value::Array`).
 pub const TAG_ARRAY: u8 = 0x0D;
-/// Битовый массив (`Value::Bitmap`)
+
+/// Bitmap (`Value::Bitmap`).
 pub const TAG_BITMAP: u8 = 0x0E;

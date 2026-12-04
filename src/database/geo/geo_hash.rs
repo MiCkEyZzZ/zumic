@@ -1,6 +1,14 @@
+//! Geohash encoding, decoding, and cell traversal helpers.
+//!
+//! Provides [`Geohash`] values at selectable precisions, cardinal-neighbor
+//! lookup, parent/child navigation, and bounding-box range generation.
+
 use crate::{database::BoundingBox, GeoPoint};
 
+/// Base32 alphabet used by geohash strings.
 const BASE32: &[u8; 32] = b"0123456789bcdefghjkmnpqrstuvwxyz";
+
+/// Reverse lookup table mapping ASCII geohash characters to base32 values.
 const BASE32_REV: [i8; 128] = build_base32_rev();
 
 /// Represents one of the four cardinal directions used for geohash adjacency.
@@ -51,9 +59,10 @@ pub enum GeohashPrecision {
 }
 
 /// Stores a geohash string together with its character precision.
-// Строка выбрана с учетом читаемости;
-// уровень хранения может использовать упакованную форму.
-// NOTE: в будущем будет заменён на SmallVec<[u8; 12]> или [u8; 12] + len
+// A readable string representation is used here; the storage layer may keep a
+// packed form instead.
+// NOTE: this will be replaced with `SmallVec<[u8; 12]>` or `[u8; 12]` + len in
+// the future.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Geohash {
     /// The encoded geohash value
@@ -64,6 +73,7 @@ pub struct Geohash {
 }
 
 impl GeohashPrecision {
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     /// Returns the approximate linear size of a cell at this precision.
     #[must_use]
     pub const fn cell_size_meters(&self) -> f64 {
@@ -281,7 +291,7 @@ pub fn geohash_ranges_for_bbox(
 
     if common_prefix_len == 0 {
         // нет общего префикса - покрываем весь мир (редкий случай)
-        return vec!["".to_string()];
+        return vec![String::new()];
     }
 
     // генерируем все возможные хэши с общим префиксом
@@ -308,7 +318,7 @@ fn generate_ranges_recursive(
     }
 
     // Генерация всех 32-х вариантов следующего символа
-    for &ch in BASE32.iter() {
+    for &ch in BASE32 {
         let mut next = prefix.to_string();
 
         next.push(ch as char);

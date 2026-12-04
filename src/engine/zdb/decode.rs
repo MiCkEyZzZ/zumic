@@ -1,3 +1,9 @@
+//! ZDB dump and value decoding.
+//!
+//! Provides [`StreamReader`] for streaming dumps and version-aware `read_*`
+//! helpers that decode tagged values with size limits, CRC validation, and
+//! optional compression.
+
 use std::{
     collections::HashSet,
     fs::File,
@@ -21,35 +27,58 @@ use crate::{
     Dict, Hll, Sds, SkipList, SmartHash, Value,
 };
 
+/// Size of the dense [`HyperLogLog`] register array in bytes.
 const DENSE_SIZE: usize = 16 * 1024;
-// Константы безопасности для предотвращения атак через огромные размеры
-const MAX_COMPRESSED_SIZE: u32 = 100 * 1024 * 1024; // 100 MB
-const MAX_STRING_SIZE: u32 = 512 * 1024 * 1024; // 512 MB
-const MAX_COLLECTION_SIZE: u32 = 10_000_000; // 10M элементов
-const MAX_BITMAP_SIZE: u32 = 100 * 1024 * 1024; // 100 MB
 
-/// Итератор по парам <Key, Value> из потокового дампа.
+/// Maximum compressed block size in bytes (100 MB).
+const MAX_COMPRESSED_SIZE: u32 = 100 * 1024 * 1024;
+
+/// Maximum string or key size in bytes (512 MB).
+const MAX_STRING_SIZE: u32 = 512 * 1024 * 1024;
+
+/// Maximum number of elements in a single collection (10M).
+const MAX_COLLECTION_SIZE: u32 = 10_000_000;
+
+/// Maximum bitmap size in bytes (100 MB).
+const MAX_BITMAP_SIZE: u32 = 100 * 1024 * 1024;
+
+/// An iterator over `(key, value)` pairs from a streaming dump.
 ///
-/// Будет читать из `r` по одной записи, пока не встретит `TAG_EOF`.
+/// Reads one entry at a time from `r` until it encounters `TAG_EOF`.
 pub struct StreamReader<R: Read> {
+    /// Underlying byte source.
     inner: R,
+
+    /// Version of the dump being read.
     version: FormatVersion,
+
+    /// Whether the `TAG_EOF` marker has already been reached.
     done: bool,
+
+    /// Version compatibility details for the dump.
     compatibility_info: CompatibilityInfo,
+
+    /// Number of bytes consumed so far.
     bytes_read: u64,
 }
 
 impl<R: Read> StreamReader<R> {
-    /// Создаёт новый stream-reader с проверкой совместимости версий.
+    /// Creates a new stream reader and validates version compatibility.
     ///
     /// # Errors
+    ///
+    /// Returns an error if the magic number is invalid, the version byte is
+    /// unsupported, or the dump version is incompatible with the reader.
     pub fn new(r: R) -> ZumicResult<Self> {
         Self::new_with_version(r, FormatVersion::current())
     }
 
-    /// Создаёт stream-reader с явно указанной версией читателя.
+    /// Creates a stream reader with an explicitly specified reader version.
     ///
     /// # Errors
+    ///
+    /// Returns an error if the magic number is invalid, the version byte is
+    /// unsupported, or the dump version is incompatible with `reader_version`.
     pub fn new_with_version(
         mut r: R,
         reader_version: FormatVersion,
@@ -68,7 +97,7 @@ impl<R: Read> StreamReader<R> {
             }
         );
 
-        // Читаем версию дампа
+        // Read the dump version.
         let version_byte = r.read_u8().context("Failed to read version byte")?;
         let dump_version = FormatVersion::try_from(version_byte).map_err(|_| {
             ZdbError::Version(ZdbVersionError::UnsupportedVersion {
@@ -79,7 +108,7 @@ impl<R: Read> StreamReader<R> {
             })
         })?;
 
-        // Проверяем совместимость
+        // Check compatibility.
         let compatibility_info = VersionUtils::validate_compatibility(reader_version, dump_version)
             .map_err(ZdbError::from)?;
 
@@ -92,22 +121,23 @@ impl<R: Read> StreamReader<R> {
         })
     }
 
-    /// Возвращает версию дампа.
+    /// Returns the version of the dump.
     pub const fn version(&self) -> FormatVersion {
         self.version
     }
 
-    /// Возвращает информацию о совместимости
+    /// Returns the version compatibility information.
     pub const fn compatibility_info(&self) -> &CompatibilityInfo {
         &self.compatibility_info
     }
 
-    /// Возвращает предупреждения о совместимости
+    /// Returns the compatibility warnings.
     pub fn warnings(&self) -> &[String] {
         &self.compatibility_info.warnings
     }
 
-    pub fn bytes_read(&self) -> u64 {
+    /// Returns the number of bytes consumed so far.
+    pub const fn bytes_read(&self) -> u64 {
         self.bytes_read
     }
 }
@@ -115,6 +145,7 @@ impl<R: Read> StreamReader<R> {
 impl<R: Read> Iterator for StreamReader<R> {
     type Item = ZumicResult<(Sds, Value)>;
 
+    /// Reads and returns the next entry, or `None` once `TAG_EOF` is reached.
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
@@ -122,7 +153,7 @@ impl<R: Read> Iterator for StreamReader<R> {
 
         let offset = self.bytes_read;
 
-        // Проверяем EOF
+        // Check for EOF.
         let mut peek = [0u8; 1];
         match self.inner.read_exact(&mut peek) {
             Ok(()) => self.bytes_read += 1,
@@ -143,10 +174,10 @@ impl<R: Read> Iterator for StreamReader<R> {
             return None;
         }
 
-        // Читаем длину ключа (varint или u32)
+        // Read the key length (varint or u32).
         let klen = if self.version.uses_varint() {
-            // V3: первый байт уже прочитан в peek[0]
-            // Используем вспомогательную структуру для чтения продолжения
+            // V3: the first byte has already been read into `peek[0]`.
+            // Use a helper reader to read the continuation bytes.
             let mut combined = std::io::Cursor::new([peek[0]]);
             let partial = varint::read_varint(&mut combined);
 
@@ -161,7 +192,7 @@ impl<R: Read> Iterator for StreamReader<R> {
                 }
             }
         } else {
-            // V1/V2: фиксированный u32
+            // V1/V2: fixed u32.
             let mut len_buf = [0u8; 4];
             len_buf[0] = peek[0];
             if self.inner.read_exact(&mut len_buf[1..]).is_err() {
@@ -178,7 +209,7 @@ impl<R: Read> Iterator for StreamReader<R> {
             u32::from_be_bytes(len_buf)
         };
 
-        // Валидация длины ключа
+        // Validate the key length.
         if klen > MAX_STRING_SIZE {
             return Some(Err(ZdbError::SizeLimit {
                 what: "Key".to_string(),
@@ -201,7 +232,7 @@ impl<R: Read> Iterator for StreamReader<R> {
         let key = Sds::from_vec(kb);
         let key_str = String::from_utf8_lossy(key.as_bytes()).to_string();
 
-        // Читаем значение
+        // Read the value.
         match read_value_with_version(&mut self.inner, self.version, Some(&key_str), offset) {
             Ok(v) => Some(Ok((key, v))),
             Err(e) => {
@@ -215,16 +246,23 @@ impl<R: Read> Iterator for StreamReader<R> {
     }
 }
 
-/// Десериализует значение `Value`] из бинарного потока.
+/// Deserializes a [`Value`] from a binary stream using the current format
+/// version.
 ///
 /// # Errors
+///
+/// Returns an error if the value tag is invalid, the input ends prematurely,
+/// a size limit is exceeded, or the payload fails to decode.
 pub fn read_value<R: Read>(r: &mut R) -> ZumicResult<Value> {
     read_value_with_version(r, FormatVersion::current(), None, 0)
 }
 
-/// Десериализует значение с явной версией формата и контекстом.
+/// Deserializes a value with an explicit format version and context.
 ///
 /// # Errors
+///
+/// Returns an error if the value tag is invalid, the input ends prematurely,
+/// a size limit is exceeded, or the payload fails to decode.
 pub fn read_value_with_version<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -287,18 +325,25 @@ pub fn read_value_with_version<R: Read>(
     })
 }
 
-/// `read_dump` (legacy wrapper) - сохраняем для обратной совместимости
+/// `read_dump` (legacy wrapper) retained for backward compatibility.
 ///
 /// # Errors
+///
+/// Returns an error if the dump is too small, has an invalid magic number or
+/// version, fails CRC validation, or contains a corrupt value.
 pub fn read_dump<R: Read>(r: &mut R) -> ZumicResult<Vec<(Sds, Value)>> {
     read_dump_with_version(r, FormatVersion::current())
 }
 
-/// Попытка streaming-safe чтения дампа из файла (без `read_to_end()`).
-/// Для файлов: читает тело (`file_len` - 4) через `Crc32Read`, парсит, затем
-/// сверяет CRC.
+/// Attempts a streaming-safe dump read from a file (without `read_to_end()`).
+///
+/// For files, reads the body (`file_len` - 4) through a [`Crc32Read`], parses
+/// it, then verifies the trailing CRC.
 ///
 /// # Errors
+///
+/// Returns an error if the file cannot be opened or read, is too small, fails
+/// CRC validation, or contains invalid data.
 pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
     let mut file = File::open(path).context("Failed ti open dump file")?;
     let file_size = file
@@ -316,25 +361,25 @@ pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
 
     let body_len = file_size - 4;
 
-    // Создаём take поверх клона файла, чтобы не двигать основную позицию
+    // Create a `take` over a clone of the file so the main position is not moved.
     let take = file
         .try_clone()
         .context("Failed to clone file handle")?
         .take(body_len);
     let crc_reader = Crc32Read::new(take);
 
-    // Парсим через streaming parser (парсер добавит BufReader)
+    // Parse through the streaming parser (the parser adds a `BufReader`).
     let mut parser = StreamingParser::new(crc_reader);
     let mut handler = CollectHandler::new();
 
     parser.parse(&mut handler)?;
 
-    // Извлекаем внутренний reader чтобы получить computed CRC
+    // Extract the inner reader to obtain the computed CRC.
     let buf_reader = parser.into_inner();
     let crc_wrapped = buf_reader.into_inner();
     let (_take_back, computed_crc) = crc_wrapped.into_inner_and_finalize();
 
-    // Читаем записанный CRC из конца файла
+    // Read the recorded CRC from the end of the file.
     file.seek(SeekFrom::End(-4))
         .context("Failed to seek to CRC")?;
 
@@ -352,12 +397,15 @@ pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
     Ok(handler.into_items())
 }
 
-/// Читает дамп с явно указанной версией читателя.
+/// Reads a dump with an explicitly specified reader version.
 ///
-/// По возможности использует `streaming-first` подход; для потоков без seek -
-/// fall back на legacy (`read_to_end`) чтобы сохранить поведение.
+/// Uses a streaming-first approach where possible; for non-seekable streams it
+/// falls back to the legacy (`read_to_end`) path to preserve behavior.
 ///
 /// # Errors
+///
+/// Returns an error if the dump is too small, has an invalid magic number or
+/// version, fails CRC validation, or contains invalid data.
 pub fn read_dump_with_version<R: Read>(
     r: &mut R,
     reader_version: FormatVersion,
@@ -393,7 +441,7 @@ pub fn read_dump_with_version<R: Read>(
         }
     );
 
-    // Попытаемся streaming-парсинг тела (cursor)
+    // Try streaming parsing of the body (cursor).
     let body_vec = body.to_vec();
     {
         {
@@ -407,10 +455,10 @@ pub fn read_dump_with_version<R: Read>(
         }
     }
 
-    // Fallback: legacy parsing (count-based)
+    // Fallback: legacy parsing (count-based).
     {
         let mut cursor = io::Cursor::new(body_vec);
-        // читаем magic
+        // Read the magic number.
         let mut magic = [0u8; 3];
         cursor
             .read_exact(&mut magic)
@@ -424,7 +472,7 @@ pub fn read_dump_with_version<R: Read>(
             }
         );
 
-        // читаем и валидируем версию
+        // Read and validate the version.
         let version_byte = cursor.read_u8().context("Failed to read version")?;
         let dump_version = FormatVersion::try_from(version_byte).map_err(|_| {
             ZdbError::Version(ZdbVersionError::UnsupportedVersion {
@@ -438,7 +486,7 @@ pub fn read_dump_with_version<R: Read>(
         let _compat = VersionUtils::validate_compatibility(reader_version, dump_version)
             .map_err(ZdbError::from)?;
 
-        // читаем count
+        // Read the item count.
         let count = read_length(&mut cursor, dump_version)?;
 
         ensure!(
@@ -489,14 +537,16 @@ pub fn read_dump_with_version<R: Read>(
     }
 }
 
-/// Пропускает значение без десериализации (для фильтров и счётчиков).
+/// Skips a value without deserializing it (for filters and counters).
 ///
-/// Не аллоцирует память для значения - просто пропускает байты.
+/// Does not allocate memory for the value; it simply skips bytes.
 ///
-/// Примечание: для [`TAG_COMPRESSED`] мы пропускаем compressed blob (не
-/// распаковываем).
+/// Note: for [`TAG_COMPRESSED`] the compressed blob is skipped without being
+/// decompressed.
 ///
 /// # Errors
+///
+/// Returns an error if the tag is invalid or the input ends prematurely.
 pub fn skip_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -601,6 +651,7 @@ pub fn skip_value<R: Read>(
     }
 }
 
+/// Reads a string value: a length prefix followed by the raw bytes.
 fn read_string_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -626,6 +677,7 @@ fn read_string_value<R: Read>(
     Ok(Value::Str(Sds::from_vec(buf)))
 }
 
+/// Reads a signed 64-bit integer value.
 fn read_int_value<R: Read>(
     r: &mut R,
     _version: FormatVersion,
@@ -638,6 +690,7 @@ fn read_int_value<R: Read>(
     Ok(Value::Int(i))
 }
 
+/// Reads a 64-bit floating-point value.
 fn read_float_value<R: Read>(
     r: &mut R,
     _version: FormatVersion,
@@ -650,6 +703,7 @@ fn read_float_value<R: Read>(
     Ok(Value::Float(f))
 }
 
+/// Reads a boolean value encoded as a single byte.
 fn read_bool_value<R: Read>(
     r: &mut R,
     _version: FormatVersion,
@@ -660,6 +714,7 @@ fn read_bool_value<R: Read>(
     Ok(Value::Bool(b))
 }
 
+/// Reads a Zstd-compressed, length-prefixed value and decodes the inner value.
 fn read_compressed_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -711,6 +766,7 @@ fn read_compressed_value<R: Read>(
     Ok(val)
 }
 
+/// Reads a hash value as a sequence of string key-value pairs.
 fn read_hash_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -777,6 +833,7 @@ fn read_hash_value<R: Read>(
     Ok(Value::Hash(map))
 }
 
+/// Reads a sorted-set value as member/score pairs.
 fn read_zset_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -837,6 +894,7 @@ fn read_zset_value<R: Read>(
     Ok(Value::ZSet { dict, sorted })
 }
 
+/// Reads a set value as a sequence of strings.
 fn read_set_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -883,6 +941,7 @@ fn read_set_value<R: Read>(
     Ok(Value::Set(set))
 }
 
+/// Reads a [`HyperLogLog`] value and reconstructs it with dense encoding.
 fn read_hll_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -922,13 +981,13 @@ fn read_hll_value<R: Read>(
 
     r.read_exact(&mut regs).context("Failed to read HLL data")?;
 
-    // Создаём плотный массив и копируем прочитанные биты
+    // Create a dense array and copy the read bits.
     let mut data = [0u8; DENSE_SIZE];
     let to_copy = std::cmp::min(regs.len(), DENSE_SIZE);
 
     data[..to_copy].copy_from_slice(&regs[..to_copy]);
 
-    // Преобразуем в HllDense и возвращаем новый Hll с Dense encoding
+    // Convert to `HllDense` and return a new `Hll` with dense encoding.
     let dense = HllDense {
         data: data.to_vec(),
     };
@@ -941,6 +1000,7 @@ fn read_hll_value<R: Read>(
     Ok(Value::HyperLogLog(Box::new(hll)))
 }
 
+/// Reads an array value as a sequence of nested values.
 fn read_array_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -972,6 +1032,7 @@ fn read_array_value<R: Read>(
     Ok(Value::Array(items))
 }
 
+/// Reads a bitmap value as raw bytes.
 fn read_bitmap_value<R: Read>(
     r: &mut R,
     version: FormatVersion,
@@ -1019,9 +1080,12 @@ fn read_bitmap_value<R: Read>(
     Ok(Value::Bitmap(bmp))
 }
 
-/// Пропускает N байт без аллокаций без десериализации (прочитай и выкинь).
+/// Skips `n` bytes without allocating or deserializing them (read and discard).
 ///
-/// Возвращает ошибку [`UnexpectedEof`], если в потоке недостаточно байт.
+/// # Errors
+///
+/// Returns an `UnexpectedEof` error if the stream has fewer than `n` bytes
+/// remaining.
 fn skip_bytes<R: Read>(
     r: &mut R,
     mut n: u64,
@@ -1035,7 +1099,7 @@ fn skip_bytes<R: Read>(
             .context("Failed to skip bytes")?;
 
         if read == 0 {
-            // EOF раньше времени — это ошибка (файл усечён)
+            // EOF before the expected length means the file is truncated.
             return Err(ZdbError::UnexpectedEof {
                 context: "slipping bytes".to_string(),
                 offset: None,
@@ -1051,7 +1115,12 @@ fn skip_bytes<R: Read>(
     Ok(())
 }
 
-/// Читает длину: u32 `BigEndian` (V1/V2) or varint (V3).
+/// Reads a length: a big-endian `u32` (V1/V2) or a varint (V3).
+///
+/// # Errors
+///
+/// Returns an error if the length prefix cannot be read or is not a valid
+/// varint for the active format version.
 #[inline]
 fn read_length<R: Read>(
     r: &mut R,

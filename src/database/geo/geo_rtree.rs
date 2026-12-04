@@ -1,3 +1,8 @@
+//! R-tree spatial index for geographic entries.
+//!
+//! Provides [`BoundingBox`], an R-tree with insertion, bulk loading, range
+//! queries, and branch-and-bound k-nearest-neighbor search.
+
 use std::{cmp::Ordering, collections::BinaryHeap};
 
 use crate::{database::haversine_distance, GeoEntry, GeoPoint};
@@ -54,7 +59,10 @@ pub struct BoundingBox {
 /// An R-tree spatial index for geographic entries.
 #[derive(Debug)]
 pub struct RTree {
+    /// Root node, or `None` when the tree is empty.
     root: Option<Box<RTreeNode>>,
+
+    /// Number of entries stored in the tree.
     size: usize,
 }
 
@@ -75,15 +83,23 @@ pub struct TreeStats {
 /// search.
 #[derive(Debug)]
 struct PqItem<'a> {
+    /// Lower-bound distance used to order the queue.
     dist: f64,
+
+    /// Node being considered.
     node: &'a RTreeNode,
+
+    /// Entry to yield, or `None` when `node` is internal.
     entry: Option<&'a GeoEntry>,
 }
 
 /// A candidate returned by the k-nearest-neighbor search.
 #[derive(Debug, Clone)]
 struct ResultItem {
+    /// The candidate entry.
     entry: GeoEntry,
+
+    /// Distance from the query point, in meters.
     dist: f64,
 }
 
@@ -288,14 +304,16 @@ impl RTree {
         }
     }
 
+    #[allow(clippy::unnecessary_box_returns)]
+    #[allow(clippy::only_used_in_recursion)]
     /// Recursively constructs a tree from entries using the STR grouping
     /// strategy.
     fn build_str_tree(
         entries: Vec<GeoEntry>,
-        _level: usize,
+        level: usize,
     ) -> Box<RTreeNode> {
         if entries.len() <= MAX_ENTRIES {
-            // Листовой узел
+            // Create a leaf node.
             let mut node = RTreeNode::new_leaf();
 
             if let RTreeNode::Leaf {
@@ -309,8 +327,21 @@ impl RTree {
             return Box::new(node);
         }
 
-        // Разбиваем на страйпы по latitude
-        let slice_count = ((entries.len() as f64).sqrt().ceil() as usize).max(2);
+        // Calculate ceil(sqrt(entries.len())) using integer arithmetic.
+        let mut low = 1usize;
+        let mut high = entries.len();
+
+        while low < high {
+            let mid = low + (high - low) / 2;
+
+            if mid >= entries.len().div_ceil(mid) {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+
+        let slice_count = low.max(2);
         let slice_size = entries.len().div_ceil(slice_count);
         let mut slices: Vec<Vec<GeoEntry>> = Vec::new();
         let mut current_slice = Vec::new();
@@ -329,7 +360,7 @@ impl RTree {
             slices.push(current_slice);
         }
 
-        // Сортируем каждый страйп по lat
+        // Sort each slice by latitude.
         for slice in &mut slices {
             slice.sort_by(|a, b| {
                 a.point
@@ -339,11 +370,11 @@ impl RTree {
             });
         }
 
-        // Создаём дочерние узлы
+        // Create child nodes.
         let mut children = Vec::new();
 
         for slice in slices {
-            children.push(Self::build_str_tree(slice, _level + 1));
+            children.push(Self::build_str_tree(slice, level + 1));
         }
 
         let mut node = RTreeNode::new_internal();
@@ -417,6 +448,7 @@ impl RTree {
         self.size += 1;
     }
 
+    #[allow(clippy::too_many_lines)]
     /// Inserts an entry into a subtree and returns a sibling node if the
     /// insertion causes the current node to split.
     fn insert_recursive(
@@ -462,7 +494,7 @@ impl RTree {
                 let mut group1: Vec<GeoEntry> = vec![first_seed];
                 let mut group2: Vec<GeoEntry> = vec![second_seed];
 
-                for e in all_entries.into_iter() {
+                for e in all_entries {
                     // вычисляем bbox для групп
                     let mut bbox1 = BoundingBox::from_point(group1[0].point);
 
@@ -556,7 +588,7 @@ impl RTree {
                 let mut group1: Vec<Box<RTreeNode>> = vec![first_child];
                 let mut group2: Vec<Box<RTreeNode>> = vec![second_child];
 
-                for child in old_children.into_iter() {
+                for child in old_children {
                     let mut bbox1 = *group1[0].bbox();
 
                     for c in &group1 {
@@ -636,6 +668,7 @@ impl RTree {
         best_idx
     }
 
+    #[allow(clippy::unnecessary_box_returns)]
     /// Splits a leaf node into two nodes using the quadratic seed-selection
     /// strategy.
     #[allow(dead_code)]
@@ -702,6 +735,7 @@ impl RTree {
         }
     }
 
+    #[allow(clippy::unnecessary_box_returns)]
     /// Splits an internal node into two nodes using the quadratic
     /// seed-selection strategy.
     #[allow(dead_code)]
@@ -777,6 +811,7 @@ impl RTree {
         for i in 0..entries.len() {
             for j in i + 1..entries.len() {
                 let dist = Self::point_distance(entries[i].point, entries[j].point);
+
                 if dist > max_dist {
                     max_dist = dist;
                     seed1 = i;
@@ -800,6 +835,7 @@ impl RTree {
                 let c1 = children[i].bbox().center();
                 let c2 = children[j].bbox().center();
                 let dist = Self::point_distance(c1, c2);
+
                 if dist > max_dist {
                     max_dist = dist;
                     seed1 = i;
@@ -819,6 +855,7 @@ impl RTree {
     ) -> f64 {
         let dx = p2.lon - p1.lon;
         let dy = p2.lat - p1.lat;
+
         (dx * dx + dy * dy).sqrt()
     }
 
@@ -829,9 +866,11 @@ impl RTree {
         bbox: &BoundingBox,
     ) -> Vec<GeoEntry> {
         let mut results = Vec::new();
+
         if let Some(ref root) = self.root {
             Self::range_query_recursive(root, bbox, &mut results);
         }
+
         results
     }
 
@@ -903,6 +942,7 @@ impl RTree {
                     entry: entry.clone(),
                     dist: item.dist,
                 });
+
                 if results.len() > k {
                     results.pop(); // Удаляем самый дальний
                 }
@@ -922,6 +962,7 @@ impl RTree {
                     RTreeNode::Internal { children, .. } => {
                         for child in children {
                             let dist = child.bbox().min_distance_to_point(point);
+
                             pq.push(PqItem {
                                 dist,
                                 node: child.as_ref(),
@@ -1008,12 +1049,14 @@ impl RTree {
 }
 
 impl Default for RTree {
+    /// Creates an empty R-tree.
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<'a> PartialEq for PqItem<'a> {
+impl PartialEq for PqItem<'_> {
+    /// Compares queue items by their lower-bound distance.
     fn eq(
         &self,
         other: &Self,
@@ -1022,9 +1065,11 @@ impl<'a> PartialEq for PqItem<'a> {
     }
 }
 
-impl<'a> Eq for PqItem<'a> {}
+/// Marks [`PqItem`] as an equivalence relation on its distance.
+impl Eq for PqItem<'_> {}
 
-impl<'a> PartialOrd for PqItem<'a> {
+impl PartialOrd for PqItem<'_> {
+    /// Provides the partial ordering delegated to [`Ord`].
     fn partial_cmp(
         &self,
         other: &Self,
@@ -1033,12 +1078,13 @@ impl<'a> PartialOrd for PqItem<'a> {
     }
 }
 
-impl<'a> Ord for PqItem<'a> {
+impl Ord for PqItem<'_> {
+    /// Orders items as a min-heap, so the smallest distance has priority.
     fn cmp(
         &self,
         other: &Self,
     ) -> Ordering {
-        // Min-heap: меньшая дистанция = выше приоритет
+        // Min-heap: smaller distance means higher priority.
         other
             .dist
             .partial_cmp(&self.dist)
@@ -1047,6 +1093,7 @@ impl<'a> Ord for PqItem<'a> {
 }
 
 impl PartialEq for ResultItem {
+    /// Compares results by their distance.
     fn eq(
         &self,
         other: &Self,
@@ -1055,9 +1102,11 @@ impl PartialEq for ResultItem {
     }
 }
 
+/// Marks [`ResultItem`] as an equivalence relation on its distance.
 impl Eq for ResultItem {}
 
 impl PartialOrd for ResultItem {
+    /// Provides the partial ordering delegated to [`Ord`].
     fn partial_cmp(
         &self,
         other: &Self,
@@ -1067,11 +1116,12 @@ impl PartialOrd for ResultItem {
 }
 
 impl Ord for ResultItem {
+    /// Orders results as a max-heap, so the largest distance is on top.
     fn cmp(
         &self,
         other: &Self,
     ) -> Ordering {
-        // Max-heap: большая дистанция вверху
+        // Max-heap: larger distance on top.
         self.dist
             .partial_cmp(&other.dist)
             .unwrap_or(Ordering::Equal)
@@ -1102,13 +1152,13 @@ mod tests {
     fn test_bbox_operations() {
         let mut bbox = BoundingBox::from_point(GeoPoint { lon: 0.0, lat: 0.0 });
 
-        assert_eq!(bbox.area(), 0.0);
+        assert!(bbox.area().abs() < f64::EPSILON);
 
         bbox.expand(&BoundingBox::new(1.0, 2.0, 1.0, 2.0));
 
-        assert_eq!(bbox.min_lon, 0.0);
-        assert_eq!(bbox.max_lon, 2.0);
-        assert_eq!(bbox.area(), 4.0);
+        assert!(bbox.min_lon.abs() < f64::EPSILON);
+        assert!((bbox.max_lon - 2.0).abs() < f64::EPSILON);
+        assert!((bbox.area() - 4.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -1162,8 +1212,8 @@ mod tests {
         let mut tree = RTree::new();
 
         for i in 0..1000 {
-            let lon = (i % 100) as f64 * 0.1;
-            let lat = (i / 100) as f64 * 0.1;
+            let lon = f64::from(i % 100) * 0.1;
+            let lat = f64::from(i / 100) * 0.1;
 
             tree.insert(make_entry(&format!("P{i}"), lon, lat));
         }

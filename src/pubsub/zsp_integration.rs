@@ -143,6 +143,7 @@ pub fn encode_publish(
     Ok(Bytes::from(encoded))
 }
 
+#[allow(clippy::too_many_lines)]
 /// Декодирует команду (SUBSCRIBE, UNSUBSCRIBE, PUBLISH)
 ///
 /// # Errors

@@ -1,3 +1,9 @@
+//! Cluster metrics collection and reporting.
+//!
+//! Provides [`MetricsCollector`] with operation, performance, rebalancing,
+//! and health metrics, together with the [`ClusterMetrics`] aggregation and
+//! [`HealthReport`] generation types.
+
 use std::{
     collections::{HashMap, VecDeque},
     fmt::Write as _,
@@ -7,105 +13,159 @@ use std::{
 
 use crate::engine::{AdvancedRebalancer, SlotManager};
 
-/// Статус здоровья кластера
+/// Cluster health status.
 #[derive(Debug, Clone)]
 pub enum HealthStatus {
+    /// All monitored shards are healthy.
     Healthy,
+
+    /// The cluster is operating with warnings.
     Warning,
+
+    /// The cluster is operating with critical issues.
     Critical,
+
+    /// Health has not been determined yet.
     Unknown,
 }
 
-/// Тренд производительности во времени
+/// Performance trend over time.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PerformanceTrend {
+    /// Response times are improving.
     Improving,
+
+    /// Response times are stable.
     Stable,
+
+    /// Response times are degrading.
     Degrading,
+
+    /// Trend is unknown.
     Unknown,
 }
 
-/// Сводные метрики состояния кластера
+/// Cluster-wide metrics summary.
 #[derive(Debug, Clone)]
 pub struct ClusterMetrics {
-    /// Метрики операций (GET/SET/DEL/ошибки и т.д.)
+    /// Operation metrics (GET/SET/DEL/errors, etc.).
     pub operations: OperationMetrics,
 
-    /// Метрики производительности (latency, cache, память)
+    /// Performance metrics (latency, cache, memory).
     pub performance: PerformanceMetrics,
 
-    /// Метрики ребалансировки
+    /// Rebalancing metrics.
     pub rebalancing: RebalancingMetrics,
 
-    /// Метрики здоровья (ошибки, баланс нагрузки)
+    /// Health metrics (errors, load balance).
     pub health: HealthMetrics,
 
-    /// Время снятия метрик
+    /// Timestamp of the metrics collection.
     pub timestamp: Instant,
 }
 
-/// Метрики операций с ключами
+/// Operation metrics for keys.
 #[derive(Debug, Clone, Default)]
 pub struct OperationMetrics {
+    /// Total number of operations.
     pub total_ops: u64,
+
+    /// Number of `GET` operations.
     pub get_ops: u64,
+
+    /// Number of `SET` operations.
     pub set_ops: u64,
+
+    /// Number of `DEL` operations.
     pub del_ops: u64,
+
+    /// Number of cross-shard operations.
     pub cross_shard_ops: u64,
+
+    /// Number of failed operations.
     pub failed_ops: u64,
+
+    /// Operations per second.
     pub ops_per_second: f64,
 }
 
-/// Метрики производительности (latency, память, кэш)
+/// Performance metrics (latency, memory, cache).
 #[derive(Debug, Clone, Default)]
 pub struct PerformanceMetrics {
+    /// Average response time (ms).
     pub avg_response_time_ms: f64,
+
+    /// 95th percentile response time (ms).
     pub p95_response_time_ms: f64,
+
+    /// 99th percentile response time (ms).
     pub p99_response_time_ms: f64,
+
+    /// Memory usage (bytes).
     pub memory_usage_bytes: u64,
+
+    /// Cache hit rate.
     pub cache_hit_rate: f64,
 }
 
-/// Метрики ребалансировки слотов
+/// Slot rebalancing metrics.
 #[derive(Debug, Clone, Default)]
 pub struct RebalancingMetrics {
+    /// Currently active migrations.
     pub active_migrations: u32,
+
+    /// Completed migrations.
     pub completed_migrations: u64,
+
+    /// Failed migrations.
     pub failed_migrations: u64,
+
+    /// Rebalancing efficiency.
     pub rebalancing_efficiency: f64,
+
+    /// Time of the last rebalance.
     pub last_rebalance: Option<Instant>,
 }
 
-/// Метрики здоровья кластера
+/// Cluster health metrics.
 #[derive(Debug, Clone, Default)]
 pub struct HealthMetrics {
+    /// Number of healthy shards.
     pub healthy_shards: u32,
+
+    /// Total number of shards.
     pub total_shards: u32,
+
+    /// Load imbalance ratio.
     pub load_imbalance_ratio: f64,
+
+    /// Number of hot keys.
     pub hot_keys_count: u32,
+
+    /// Error rate.
     pub error_rate: f64,
 }
 
-/// Отчёт о здоровье системы
+/// Health system report.
 #[derive(Debug, Clone)]
 pub struct HealthReport {
-    /// Итоговый статус
+    /// Overall health status.
     pub overall_health: HealthStatus,
 
-    /// Предупреждения и алерты
+    /// Warnings and alerts.
     pub alerts: Vec<String>,
 
-    /// Динамика производительности
+    /// Performance trend.
     pub performance_trend: PerformanceTrend,
 
-    /// Сводка метрик (последние данные)
+    /// Metrics summary (latest data).
     pub metrics_summary: Option<ClusterMetrics>,
 
-    /// Время генерации отчёта
+    /// Time the report was generated.
     pub generated_at: Instant,
 }
 
-/// Сборщик и агрегатор метрик кластера
+/// Cluster metrics collector and aggregator.
 pub struct MetricsCollector {
     metrics_history: Arc<RwLock<VecDeque<ClusterMetrics>>>,
     response_times: Arc<Mutex<VecDeque<f64>>>,
@@ -118,7 +178,7 @@ pub struct MetricsCollector {
 }
 
 impl MetricsCollector {
-    /// Создаёт новый сборщик метрик
+    /// Creates a new metrics collector.
     #[must_use]
     pub fn new(
         collection_interval: Duration,
@@ -135,7 +195,7 @@ impl MetricsCollector {
         }
     }
 
-    /// Записывает факт выполнения операции и её время отклика
+    /// Records an operation execution and its response time.
     ///
     /// # Panics
     pub fn record_operation(
@@ -158,7 +218,7 @@ impl MetricsCollector {
         }
     }
 
-    /// Регистрирует ошибку определённого типа
+    /// Records an error of a given type.
     ///
     /// # Panics
     pub fn record_error(
@@ -169,7 +229,8 @@ impl MetricsCollector {
         *errors.entry(error_type.to_string()).or_insert(0) += 1;
     }
 
-    /// Снимает метрики текущего состояния кластера
+    #[allow(clippy::too_many_lines)]
+    /// Collects the current cluster metrics.
     ///
     /// # Panics
     pub fn collect_metrics(
@@ -273,10 +334,12 @@ impl MetricsCollector {
             let load_distribution = slot_manager.get_load_distribution();
             let shard_count = load_distribution.len() as u32;
 
-            let (load_imbalance_ratio, healthy_shards) = if !load_distribution.is_empty() {
-                let loads: Vec<f64> = load_distribution.values().cloned().collect();
-                let max_load = loads.iter().cloned().fold(0.0, f64::max);
-                let min_load = loads.iter().cloned().fold(f64::INFINITY, f64::min);
+            let (load_imbalance_ratio, healthy_shards) = if load_distribution.is_empty() {
+                (1.0, 0)
+            } else {
+                let loads: Vec<f64> = load_distribution.values().copied().collect();
+                let max_load = loads.iter().copied().fold(0.0, f64::max);
+                let min_load = loads.iter().copied().fold(f64::INFINITY, f64::min);
 
                 let imbalance = if min_load > 0.0 {
                     max_load / min_load
@@ -284,7 +347,7 @@ impl MetricsCollector {
                     1.0
                 };
 
-                // Consider a shard healthy if its load is within 2x of average
+                // Consider a shard healthy if its load is within 2x of average.
                 let avg_load = loads.iter().sum::<f64>() / loads.len() as f64;
                 let healthy = loads
                     .iter()
@@ -292,8 +355,6 @@ impl MetricsCollector {
                     .count() as u32;
 
                 (imbalance, healthy)
-            } else {
-                (1.0, 0)
             };
 
             let hot_keys_count = slot_manager.get_hot_keys().len() as u32;
@@ -327,7 +388,7 @@ impl MetricsCollector {
         }
     }
 
-    /// Сохраняет метрики в историю (с обрезкой по `max_history_size`)
+    /// Stores metrics in the history (with trimming up to `max_history_size`).
     ///
     /// # Panics
     pub fn store_metrics(
@@ -342,7 +403,7 @@ impl MetricsCollector {
         }
     }
 
-    /// Возвращает историю метрик за указанное время
+    /// Returns the metrics history for a given duration.
     ///
     /// # Panics
     #[must_use]
@@ -362,7 +423,7 @@ impl MetricsCollector {
             .collect()
     }
 
-    /// Возвращает последние снятые метрики
+    /// Returns the latest collected metrics.
     ///
     /// # Panics
     #[must_use]
@@ -371,7 +432,7 @@ impl MetricsCollector {
         history.back().cloned()
     }
 
-    /// Экспортирует метрики за период в CSV-формат
+    /// Exports metrics for a period into CSV format.
     #[must_use]
     pub fn export_metrics_csv(
         &self,
@@ -405,11 +466,11 @@ impl MetricsCollector {
         csv
     }
 
-    /// Генерирует отчёт о здоровье системы на основе последних метрик
+    /// Generates a health report based on the latest metrics.
     #[must_use]
     pub fn generate_health_report(&self) -> HealthReport {
         let latest_metrics = self.get_latest_metrics();
-        let recent_metrics = self.get_metrics_history(Duration::from_secs(15 * 60));
+        let recent_metrics = self.get_metrics_history(Duration::from_mins(15));
 
         let overall_health = if let Some(ref metrics) = latest_metrics {
             let helth_score = calculate_health_score(&metrics.health);
@@ -489,7 +550,7 @@ impl MetricsCollector {
     }
 }
 
-/// Вычисляет итоговый health score на основе [`HealthMetrics`]
+/// Computes the overall health score based on [`HealthMetrics`].
 fn calculate_health_score(health: &HealthMetrics) -> f64 {
     let mut score = 1.0;
 

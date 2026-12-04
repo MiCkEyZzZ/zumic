@@ -11,31 +11,38 @@ use parking_lot::RwLock;
 
 use crate::network::connection_state::{ConnectionInfo, ConnectionSnapshot};
 
-/// Реестр активных соединений
-///
-/// Потокобезопасное хранилище всех активных соединений сервера.
-/// Используется для мониторинга, статистики и административных команд.
+/// Thread-safe registry of currently active client connections.
 #[derive(Debug)]
 pub struct ConnectionRegistry {
-    /// Хранилище соединений: [`connection_id`] -> [`ConnectionInfo`]
+    /// Active connections indexed by their unique connection ID
     connections: Arc<RwLock<HashMap<u32, Arc<ConnectionInfo>>>>,
 
-    /// Счётчик для генерации уникальных ID
+    /// Atomic counter used to allocate connection IDs
     id_counter: Arc<AtomicU32>,
 }
 
-/// Глобальная статистика по всем соединениям.
+/// Aggregated statistics collected from all connections currently in the
+/// registry.
 #[derive(Debug, Clone, Copy)]
 pub struct GlobalConnectionStats {
+    /// Number of connections currently registered.
     pub active_connections: usize,
+
+    /// Total number of commands processed by active connections.
     pub total_commands: u64,
+
+    /// Total number of bytes sent by active connections.
     pub total_bytes_sent: u64,
+
+    /// Total number of bytes received by active connections.
     pub total_bytes_received: u64,
+
+    /// Total number of errors recorded by active connections.
     pub total_errors: usize,
 }
 
 impl ConnectionRegistry {
-    /// Создаёт новый пустой реестр.
+    /// Creates an empty connection registry.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -44,7 +51,7 @@ impl ConnectionRegistry {
         }
     }
 
-    /// Регистрирует новое соединение и возвращает его ID и `ConnectionInfo`.
+    /// Registers a client connection and returns its ID and metadata handle.
     #[must_use]
     pub fn register(
         &self,
@@ -58,7 +65,7 @@ impl ConnectionRegistry {
         (connection_id, info)
     }
 
-    /// Удаляет соединение из реестра.
+    /// Removes a connection from the registry.
     pub fn unregister(
         &self,
         connection_id: u32,
@@ -66,7 +73,7 @@ impl ConnectionRegistry {
         self.connections.write().remove(&connection_id);
     }
 
-    /// Возвращает `Arc<ConnectionInfo>` по ID.
+    /// Returns a shared handle to a registered connection.
     #[must_use]
     pub fn get(
         &self,
@@ -75,19 +82,19 @@ impl ConnectionRegistry {
         self.connections.read().get(&connection_id).cloned()
     }
 
-    /// Возвращает количество активных соединений.
+    /// Returns the number of currently registered connections.
     #[must_use]
     pub fn active_count(&self) -> usize {
         self.connections.read().len()
     }
 
-    /// Возвращает список всех активных connection IDs.
+    /// Returns the IDs of all currently registered connections.
     #[must_use]
     pub fn active_ids(&self) -> Vec<u32> {
         self.connections.read().keys().copied().collect()
     }
 
-    /// Возвращает snapshots всех активных соединений.
+    /// Creates snapshots of all currently registered connections.
     #[must_use]
     pub fn all_snapshots(&self) -> Vec<ConnectionSnapshot> {
         self.connections
@@ -97,7 +104,7 @@ impl ConnectionRegistry {
             .collect()
     }
 
-    /// Возвращает snapshots соединений, отфильтрованных по предикату.
+    /// Creates snapshots for connections that satisfy a predicate.
     pub fn filter_snapshots<F>(
         &self,
         predicate: F,
@@ -113,7 +120,7 @@ impl ConnectionRegistry {
             .collect()
     }
 
-    /// Возвращает snapshot конкретного соединения по ID.
+    /// Creates a snapshot for a connection identified by its ID.
     #[must_use]
     pub fn get_snapshot(
         &self,
@@ -122,7 +129,7 @@ impl ConnectionRegistry {
         self.get(connection_id).map(|info| info.snapshot())
     }
 
-    /// Возвращает snapshots соединений с указанного IP (строка-совпадение).
+    /// Returns snapshots for connections whose address string starts with `ip`.
     #[must_use]
     pub fn snapshots_by_ip(
         &self,
@@ -131,7 +138,7 @@ impl ConnectionRegistry {
         self.filter_snapshots(|snapshot| snapshot.client_addr.starts_with(ip))
     }
 
-    /// Возвращает агрегированную статистику по всем соединениям.
+    /// Aggregates statistics from all connections currently in the registry.
     #[must_use]
     pub fn global_stats(&self) -> GlobalConnectionStats {
         let connections = self.connections.read();
@@ -158,7 +165,7 @@ impl ConnectionRegistry {
         }
     }
 
-    /// Очищает все соединения (только для тестов или при graceful shutdown).
+    /// Removes all registered connections.
     #[cfg(test)]
     pub fn clear(&self) {
         self.connections.write().clear();

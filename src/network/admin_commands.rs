@@ -29,6 +29,8 @@ impl AdminCommands {
     ///   bulk-строк с информацией о каждом соединении.
     #[must_use]
     pub fn handle_client_list(&self) -> String {
+        use std::fmt::Write as _;
+
         let snapshots = self.registry.all_snapshots();
 
         if snapshots.is_empty() {
@@ -51,10 +53,11 @@ impl AdminCommands {
                 snapshot
                     .username
                     .as_ref()
-                    .map(|u| format!(" user={u}"))
-                    .unwrap_or_default()
+                    .map_or_else(String::new, |u| format!(" user={u}"))
             );
-            response.push_str(&format!("${}\r\n{}\r\n", info.len(), info));
+
+            write!(response, "${}\r\n{}\r\n", info.len(), info)
+                .expect("writing to String cannot fail");
         }
 
         response
@@ -127,10 +130,6 @@ impl AdminCommands {
     }
 
     /// Возвращает глобальные статистики сервера в виде bulk-ответа.
-    ///
-    /// # Возвращает
-    /// - `String` — bulk-строка с числами активных соединений, команд, байтов и
-    ///   ошибок
     #[must_use]
     pub fn handle_server_stats(&self) -> String {
         let stats = self.registry.global_stats();
@@ -158,22 +157,18 @@ impl AdminCommands {
     #[must_use]
     pub fn handle_client_count(&self) -> String {
         let count = self.registry.active_count();
+
         format!(":{count}\r\n")
     }
 
     /// Возвращает список соединений для заданного IP.
-    ///
-    /// Формат совпадает с `CLIENT LIST`, но ограничен соединениями с указанного
-    /// IP.
-    ///
-    /// # Возвращает
-    /// - `String` — ZSP-массив с bulk-строками по каждому соединению
-    /// - `*0` если пусто
     #[must_use]
     pub fn handle_client_by_ip(
         &self,
         ip: &str,
     ) -> String {
+        use std::fmt::Write as _;
+
         let snapshots = self.registry.snapshots_by_ip(ip);
 
         if snapshots.is_empty() {
@@ -193,7 +188,8 @@ impl AdminCommands {
                 snapshot.commands_processed
             );
 
-            response.push_str(&format!("${}\r\n{}\r\n", info.len(), info));
+            write!(response, "${}\r\n{}\r\n", info.len(), info)
+                .expect("writing to String cannot fail");
         }
 
         response
@@ -262,8 +258,8 @@ mod tests {
         assert_eq!(admin.handle_client_count(), ":0\r\n");
 
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
-        registry.register(addr);
-        registry.register(addr);
+        let _ = registry.register(addr);
+        let _ = registry.register(addr);
 
         assert_eq!(admin.handle_client_count(), ":2\r\n");
     }
@@ -325,7 +321,7 @@ mod tests {
         let admin = AdminCommands::new(registry.clone());
 
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
-        registry.register(addr);
+        let _ = registry.register(addr);
 
         // CLIENT COUNT
         let result = admin.execute(&["CLIENT", "COUNT"]);

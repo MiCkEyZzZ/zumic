@@ -109,11 +109,7 @@ impl WasmPlugin {
             .map_err(|e| format!("free failed: {e}"))
     }
 
-    /// Записывает данные в память WASM-модуля и возвращает `(ptr, len)`.
-    ///
-    /// # Ошибки
-    /// Возвращает ошибку, если данные превышают лимит размера или выходят за
-    /// пределы памяти.
+    /// Writes data to WASM memory and returns `(ptr, len)`.
     fn write_raw(
         &mut self,
         data: &[u8],
@@ -121,41 +117,55 @@ impl WasmPlugin {
         if data.len() > 1 << 20 {
             return Err("Input too large".into());
         }
+
+        let len =
+            i32::try_from(data.len()).map_err(|_| "Input length exceeds i32::MAX".to_string())?;
+
         let mem = self.memory()?;
-        let ptr = self.malloc(data.len() as i32)?;
+        let ptr = self.malloc(len)?;
         let buf = mem.data_mut(&mut self.store);
-        let end = ptr as usize + data.len();
+
+        let start = usize::try_from(ptr).map_err(|_| "Invalid WASM memory pointer".to_string())?;
+        let end = start
+            .checked_add(data.len())
+            .ok_or_else(|| "WASM memory overflow".to_string())?;
+
         if end > buf.len() {
             return Err("WASM memory overflow".into());
         }
-        buf[ptr as usize..end].copy_from_slice(data);
+
+        buf[start..end].copy_from_slice(data);
+
         self.allocated.insert(ptr);
-        Ok((ptr, data.len() as i32))
+
+        Ok((ptr, len))
     }
 
-    /// Читает данные из памяти WASM-модуля по указателю и длине.
+    /// Reads data from WASM memory at the specified pointer and length.
     fn read_raw(
         &mut self,
         ptr: i32,
         len: i32,
     ) -> Result<Vec<u8>, String> {
+        let start = usize::try_from(ptr).map_err(|_| "Invalid WASM memory pointer".to_string())?;
+        let len = usize::try_from(len).map_err(|_| "Invalid WASM memory length".to_string())?;
+
+        let end = start
+            .checked_add(len)
+            .ok_or_else(|| "WASM memory overflow".to_string())?;
+
         let mem = self.memory()?;
         let buf = mem.data(&self.store);
-        let end = ptr as usize + len as usize;
+
         if end > buf.len() {
             return Err("WASM memory overflow".into());
         }
-        Ok(buf[ptr as usize..end].to_vec())
+
+        Ok(buf[start..end].to_vec())
     }
 
+    #[allow(clippy::needless_pass_by_value)]
     /// Вызывает WASM-функцию с возможностью прерывания по таймауту.
-    ///
-    /// Использует механизм `epoch` в wasmtime для остановки долгих вычислений.
-    ///
-    /// # Аргументы
-    /// * `func` — вызываемая функция.
-    /// * `args` — аргументы `(ptr, len)`.
-    /// * `timeout` — максимальное время выполнения.
     fn call_with_timeout(
         &mut self,
         func: TypedFunc<(i32, i32), i64>,
@@ -184,7 +194,7 @@ impl WasmPlugin {
 }
 
 impl Module for WasmPlugin {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "WASM"
     }
 
@@ -208,8 +218,6 @@ impl Module for WasmPlugin {
 
     /// Передаёт команду и данные в WASM-функцию `handle`, сериализует ввод и
     /// десериализует результат.
-    ///
-    /// Использует формат CBOR.
     fn handle(
         &mut self,
         command: &str,
@@ -217,6 +225,7 @@ impl Module for WasmPlugin {
         _ctx: &mut DbContext,
     ) -> Result<Vec<u8>, String> {
         let mut input = Vec::new();
+
         serde_cbor::to_writer(&mut input, &(command, data)).map_err(|e| e.to_string())?;
 
         let (in_ptr, in_len) = self.write_raw(&input)?;
@@ -225,13 +234,14 @@ impl Module for WasmPlugin {
             .get_typed_func(&mut self.store, "handle")
             .map_err(|_| "WASM handle not found".to_string())?;
         let ret = self.call_with_timeout(f, (in_ptr, in_len), Duration::from_millis(100))?;
-
-        let out_ptr = (ret as u32) as i32;
-        let out_len = ((ret >> 32) as u32) as i32;
+        let bytes = ret.to_le_bytes();
+        let out_ptr = i32::from_le_bytes(bytes[..4].try_into().expect("4-byte slice"));
+        let out_len = i32::from_le_bytes(bytes[4..].try_into().expect("4-byte slice"));
         let output = self.read_raw(out_ptr, out_len)?;
 
         self.free(in_ptr, in_len)?;
         self.free(out_ptr, out_len)?;
+
         Ok(output)
     }
 

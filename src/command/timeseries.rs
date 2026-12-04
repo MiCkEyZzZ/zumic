@@ -1,9 +1,17 @@
 use crate::CommandExecute;
 
+/// Creates a time series with the specified configuration.
 #[derive(Debug)]
 pub struct TsCreateCommand {
+    /// Key under which the time series will be stored
     pub key: String,
+
+    /// Optional data retention period in milliseconds
+    ///
+    /// When specified, samples older than the retention period may be removed
     pub retention_ms: Option<u64>,
+
+    /// Labels associated with the time series as key-value pairs
     pub labels: Vec<(String, String)>,
 }
 
@@ -20,10 +28,16 @@ impl CommandExecute for TsCreateCommand {
     }
 }
 
+/// Adds a sample to an existing time series.
 #[derive(Debug)]
 pub struct TsAddCommand {
+    /// Key identifying the target time series
     pub key: String,
+
+    /// Sample timestamp, expressed in milliseconds
     pub timestamp: u64,
+
+    /// Numeric value of the sample
     pub value: f64,
 }
 
@@ -40,8 +54,10 @@ impl CommandExecute for TsAddCommand {
     }
 }
 
+/// Retrieves the latest sample from a time series.
 #[derive(Debug)]
 pub struct TsGetCommand {
+    /// Key identifying the target time series
     pub key: String,
 }
 
@@ -58,11 +74,19 @@ impl CommandExecute for TsGetCommand {
     }
 }
 
+/// Retrieves samples within a specified timestamp range.
 #[derive(Debug)]
 pub struct TsRangeCommand {
+    /// Key identifying the target time series
     pub key: String,
+
+    /// Inclusive start timestamp of the requested range, in milliseconds
     pub from: u64,
+
+    /// Inclusive end timestamp of the requested range, in milliseconds
     pub to: u64,
+
+    /// Optional maximum number of samples to return
     pub count: Option<usize>,
 }
 
@@ -79,10 +103,16 @@ impl CommandExecute for TsRangeCommand {
     }
 }
 
+/// Deletes samples within a specified timestamp range.
 #[derive(Debug)]
 pub struct TsDelCommand {
+    /// Key identifying the target time series
     pub key: String,
+
+    /// Inclusive start timestamp of the deletion range, in milliseconds
     pub from: u64,
+
+    /// Inclusive end timestamp of the deletion range, in milliseconds
     pub to: u64,
 }
 

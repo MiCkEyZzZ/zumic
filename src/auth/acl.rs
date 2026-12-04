@@ -43,26 +43,37 @@ static COMMAND_INDEX: phf::Map<&'static str, usize> = phf_map! {
 pub enum AclRule {
     /// Включить пользователя (`on`).
     On,
+
     /// Выключить пользователя (`off`).
     Off,
+
     /// Добавить хэш пароля (`>hash`).
     PasswordHash(String),
+
     /// Разрешить всю категорию (`+@read`, `+@write`, `+@admin`, `+@all`).
     AllowCategory(CmdCategory),
+
     /// Запретить всю категорию (`-@read`, `-@write`, `-@admin`).
     DenyCategory(CmdCategory),
+
     /// Разрешить конкретную команду (`+get`, `+del`).
     AllowCommand(usize),
+
     /// Запретить конкретную команду (`-flushall`, `-mset`).
     DenyCommand(usize),
+
     /// Добавить шаблон ключей (`~pattern`).
     AllowKeyPattern(String),
+
     /// Запретить шаблон ключей (`-~pattern`).
     DenyKeyPattern(String),
+
     /// Добавить шаблон каналов Pub/Sub (`&pattern`).
     AllowChannelPattern(String),
+
     /// Запретить шаблон каналов Pub/Sub (`-&pattern`).
     DenyChannelPattern(String),
+
     /// Пользователь. не требуется пароля (nopass).
     NoPass,
 }
@@ -72,14 +83,19 @@ pub enum AclRule {
 pub struct AclUser {
     /// Имя пользователя.
     pub username: String,
+
     /// Флаг, обозначающий, включён ли пользователь.
     pub enabled: bool,
+
     /// Список хешей паролей для поддержки ротации.
     pub password_hashes: Vec<String>,
+
     /// Разрешённые категории команд.
     pub allowed_categories: CmdCategory,
+
     /// Разрешённые конкретные команды.
     pub allowed_commands: u128,
+
     /// Запрещённые конкретные команды (например, `-flushall`).
     pub denied_commands: u128,
 
@@ -94,10 +110,13 @@ pub struct AclUser {
 
     /// Скомпилированный набор шаблонов ключей.
     pub key_patterns: GlobSet,
+
     /// Скомпилированный набор запрещённых ключей.
     pub deny_key_patterns: GlobSet,
+
     /// Скомпилированный набор шаблонов каналов.
     pub channel_patterns: GlobSet,
+
     /// Скомпилированный набор запрещённых каналов.
     pub deny_channel_patterns: GlobSet,
 }
@@ -110,6 +129,8 @@ pub struct Acl {
 
 impl AclUser {
     /// Создает нового пользователя ACL с заданным именем.
+    ///
+    /// # Errors
     pub fn new(username: &str) -> Result<Self, AclError> {
         let default_glob = DEFAULT_GLOB.clone();
         let mut u = AclUser {
@@ -135,81 +156,105 @@ impl AclUser {
         Ok(u)
     }
 
+    /// # Errors
     pub fn rebuild_globset(patterns: &[Glob]) -> Result<GlobSet, AclError> {
         let mut b = GlobSetBuilder::new();
+
         for g in patterns {
             b.add(g.clone());
         }
+
         b.build()
             .map_err(|_| AclError::InvalidAclRule("globset build".into()))
     }
 
+    /// # Errors
     pub fn rebuild_all_patterns(&mut self) -> Result<(), AclError> {
         self.key_patterns = Self::rebuild_globset(&self.raw_key_patterns)?;
         self.channel_patterns = Self::rebuild_globset(&self.raw_channel_patterns)?;
+
         Ok(())
     }
 
+    /// # Errors
     pub fn rebuild_all_deny_patterns(&mut self) -> Result<(), AclError> {
         self.deny_key_patterns = Self::rebuild_globset(&self.raw_deny_key_patterns)?;
         self.deny_channel_patterns = Self::rebuild_globset(&self.raw_deny_channel_patterns)?;
+
         Ok(())
     }
 
     /// Добавляет новый шаблон ключей для разрешения и помечает
     /// паттерны "dirty".
+    ///
+    /// # Errors
     pub fn allow_key_pattern(
         &mut self,
         pat: &str,
     ) -> Result<(), AclError> {
         let g = Glob::new(pat).map_err(|_| AclError::InvalidAclRule(pat.into()))?;
+
         self.raw_key_patterns.push(g);
         // Пересобираем только ключи:
         self.key_patterns = Self::rebuild_globset(&self.raw_key_patterns)?;
+
         Ok(())
     }
 
     /// Добавляет новый шаблон ключей в список запретов и помечает
     /// паттерны "dirty".
+    ///
+    /// # Errors
     pub fn deny_key_pattern(
         &mut self,
         pat: &str,
     ) -> Result<(), AclError> {
         let g = Glob::new(pat).map_err(|_| AclError::InvalidAclRule(pat.into()))?;
+
         self.raw_deny_key_patterns.push(g);
         // Пересобираем только deny-ключи:
         self.deny_key_patterns = Self::rebuild_globset(&self.raw_deny_key_patterns)?;
+
         Ok(())
     }
 
     /// Добавляет новый шаблон каналов для разрешения и помечает
     /// паттерны "dirty".
+    ///
+    /// # Errors
     pub fn allow_channel_pattern(
         &mut self,
         pat: &str,
     ) -> Result<(), AclError> {
         let g = Glob::new(pat).map_err(|_| AclError::InvalidAclRule(pat.into()))?;
+
         self.raw_channel_patterns.push(g);
         self.channel_patterns = Self::rebuild_globset(&self.raw_channel_patterns)?;
+
         Ok(())
     }
 
     /// Добавляет новый шаблон каналов в список запретов и помечает
     /// паттерны "dirty".
+    ///
+    /// # Errors
     pub fn deny_channel_pattern(
         &mut self,
         pat: &str,
     ) -> Result<(), AclError> {
         let g = Glob::new(pat).map_err(|_| AclError::InvalidAclRule(pat.into()))?;
+
         self.raw_deny_channel_patterns.push(g);
         self.deny_channel_patterns = Self::rebuild_globset(&self.raw_deny_channel_patterns)?;
+
         Ok(())
     }
 
     /// Проверяет, имеет ли пользователь право выполнить команду.
     /// Горячий путь: принимает уже разобранную категорию и
     /// опциональный индекс команды.
-    pub fn check_idx(
+    #[must_use]
+    pub const fn check_idx(
         &self,
         category: CmdCategory,
         cmd_idx: Option<usize>,
@@ -217,21 +262,27 @@ impl AclUser {
         if !self.enabled {
             return false;
         }
+
         if let Some(idx) = cmd_idx {
             let bit = 1u128 << idx;
+
             if self.denied_commands & bit != 0 {
                 return false;
             }
+
             if self.allowed_categories.contains(category) {
                 return true;
             }
+
             return self.allowed_commands & bit != 0;
         }
+
         // неизвестная команда — только по категории
         self.allowed_categories.contains(category)
     }
 
     /// Проверяет, разрешён ли доступ к заданному ключу.
+    #[must_use]
     pub fn check_key(
         &self,
         key: &str,
@@ -239,9 +290,11 @@ impl AclUser {
         if !self.enabled {
             return false;
         }
+
         if self.deny_key_patterns.is_match(key) {
             return false;
         }
+
         if self.key_patterns.is_empty() {
             true
         } else {
@@ -251,6 +304,7 @@ impl AclUser {
 
     /// Проверяет доступность Pub/Sub-канала на основе заданных
     /// шаблонов.
+    #[must_use]
     pub fn check_channel(
         &self,
         channel: &str,
@@ -258,9 +312,11 @@ impl AclUser {
         if !self.enabled {
             return false;
         }
+
         if self.deny_channel_patterns.is_match(channel) {
             return false;
         }
+
         if self.channel_patterns.is_empty() {
             true
         } else {
@@ -276,7 +332,6 @@ impl AclUser {
         self.allowed_categories = CmdCategory::empty();
         self.allowed_commands = 0;
         self.denied_commands = 0;
-
         // Очищаем все "сырые" паттерны
         self.raw_key_patterns.clear();
         self.raw_deny_key_patterns.clear();
@@ -295,6 +350,10 @@ impl AclUser {
 impl Acl {
     /// Устанавливает или обновляет пользователя с набором
     /// правил ACL.
+    ///
+    /// # Errors
+    ///
+    /// # Panics
     pub fn acl_setuser(
         &self,
         username: &str,
@@ -339,6 +398,9 @@ impl Acl {
     }
 
     /// Возвращает копию данных пользователя ACL по его имени.
+    ///
+    /// # Panics
+    #[must_use]
     pub fn acl_getuser(
         &self,
         username: &str,
@@ -347,6 +409,8 @@ impl Acl {
     }
 
     /// Удаляет пользователя ACL по его имени.
+    ///
+    /// # Errors
     pub fn acl_deluser(
         &self,
         username: &str,
@@ -359,12 +423,14 @@ impl Acl {
 
     /// Возвращает список имен всех зарегистрированных
     /// пользователей ACL.
+    #[must_use]
     pub fn acl_users(&self) -> Vec<String> {
         self.users.iter().map(|e| e.key().clone()).collect()
     }
 }
 
 /// Парсим строки категории один раз, сразу в битовую маску.
+#[must_use]
 pub fn parse_category(cat: &str) -> CmdCategory {
     match cat {
         "read" => CmdCategory::READ,
@@ -376,9 +442,11 @@ pub fn parse_category(cat: &str) -> CmdCategory {
 
 /// Парсим имя команды один раз в индекс.
 /// Возвращает `None` для незнакомых команд.
+#[must_use]
 pub fn lookup_cmd_idx(cmd: &str) -> Option<usize> {
     // один раз приводим к to_ascii_lowercase, а в горящем пути уже usize
     let lower = cmd.to_ascii_lowercase();
+
     COMMAND_INDEX.get(lower.as_str()).copied()
 }
 
@@ -438,7 +506,6 @@ mod tests {
         // разрешив все категории и установив шаблоны "*",
         // что позволяет доступ ко всему.
         let user = AclUser::new("u").unwrap();
-
         // категории.
         let cat_read = parse_category("read");
         let cat_write = parse_category("write");
@@ -447,16 +514,13 @@ mod tests {
         assert!(user.check_idx(cat_read, lookup_cmd_idx("wharever")));
         assert!(user.check_idx(cat_write, lookup_cmd_idx("any")));
         assert!(user.check_idx(cat_admin, lookup_cmd_idx("config")));
-
         // команды: незнакомая команда idx == None — но по категориям всё разрешено.
         assert!(user.check_idx(cat_read, lookup_cmd_idx("randomcmd")));
         assert!(user.check_idx(cat_write, lookup_cmd_idx("randomcmd")));
         assert!(user.check_idx(cat_admin, lookup_cmd_idx("randomcmd")));
-
         // ключи.
         assert!(user.check_key("kin"));
         assert!(user.check_key("za:za"));
-
         // каналы.
         assert!(user.check_channel("chan1"));
         assert!(user.check_channel("anything"));
@@ -471,9 +535,10 @@ mod tests {
             "+get",   // разрешаем команду get в любом случае
             "-del",   // запрещаем команду del
         ];
-        acl.acl_setuser("anton", &rules).unwrap();
-        let u = acl.acl_getuser("anton").unwrap();
 
+        acl.acl_setuser("anton", &rules).unwrap();
+
+        let u = acl.acl_getuser("anton").unwrap();
         // парсим категории один раз
         let cat_read = parse_category("read");
         let cat_write = parse_category("write");
@@ -498,7 +563,9 @@ mod tests {
             "&chan?",  /* разрешаем каналы, соответствующие шаблону "chan?" (например, chan1,
                         * chanA) */
         ];
+
         acl.acl_setuser("anton", &rules).unwrap();
+
         let u = acl.acl_getuser("anton").unwrap();
 
         // ключи
@@ -519,9 +586,10 @@ mod tests {
             "+@all", // правило, которое сработало бы, если пользователь был включён
             "~*",    // универсальный шаблон для ключей
         ];
-        acl.acl_setuser("anton", &rules).unwrap();
-        let u = acl.acl_getuser("anton").unwrap();
 
+        acl.acl_setuser("anton", &rules).unwrap();
+
+        let u = acl.acl_getuser("anton").unwrap();
         // Категории парсим один раз
         let cat_read = parse_category("read");
 
@@ -535,9 +603,13 @@ mod tests {
     #[test]
     fn removing_user_works() {
         let acl = Acl::default();
+
         acl.acl_setuser("anton", &["on", "+@read"]).unwrap();
+
         assert!(acl.acl_getuser("anton").is_some());
+
         acl.acl_deluser("anton").unwrap();
+
         assert!(acl.acl_getuser("anton").is_none());
     }
 
@@ -545,6 +617,7 @@ mod tests {
     fn unknown_rule_returns_error() {
         let acl = Acl::default();
         let err = acl.acl_setuser("anton", &["on", "kin=dzadza"]);
+
         assert!(matches!(err, Err(AclError::InvalidAclRule(_))));
     }
 
@@ -552,6 +625,7 @@ mod tests {
     fn test_create_user_and_check_defaults() {
         // Создаём нового пользователя и проверяем базовые поля
         let user = AclUser::new("anton").unwrap();
+
         assert_eq!(user.username, "anton");
         assert!(user.enabled);
 
@@ -559,7 +633,6 @@ mod tests {
         let cat_read = parse_category("read");
         let cat_write = parse_category("write");
         let cat_admin = parse_category("admin");
-
         // Известные команды должны иметь индексы
         let idx_get = lookup_cmd_idx("get").expect("get должно быть в COMMAND_INDEX");
         let idx_set = lookup_cmd_idx("set").expect("set должно быть в COMMAND_INDEX");
@@ -567,12 +640,10 @@ mod tests {
         // Проверяем разрешения по категориям и индексам
         assert!(user.check_idx(cat_read, Some(idx_get)));
         assert!(user.check_idx(cat_write, Some(idx_set)));
-
         // Команда "acl" не в COMMAND_INDEX → lookup_cmd_idx вернёт None,
         // но по категории admin доступ всё равно есть.
         assert_eq!(lookup_cmd_idx("acl"), None);
         assert!(user.check_idx(cat_admin, None));
-
         // Проверяем доступ к ключам и каналам по умолчанию
         assert!(user.check_key("anykey"));
         assert!(user.check_channel("anychannel"));
@@ -585,9 +656,10 @@ mod tests {
         // Изначальные правила: read + get, ключи ~x*
         acl.acl_setuser("anton", &["on", "+@read", "+get", "~x*"])
             .unwrap();
-        let u1 = acl.acl_getuser("anton").unwrap();
 
+        let u1 = acl.acl_getuser("anton").unwrap();
         let cat_read = parse_category("read");
+
         assert!(u1.check_idx(cat_read, lookup_cmd_idx("get")));
         assert!(u1.check_key("x42"));
         assert!(!u1.check_key("y42"));
@@ -595,9 +667,10 @@ mod tests {
         // Перезаписываем правила: write, снимаем +get, ключи ~y*
         acl.acl_setuser("anton", &["on", "+@write", "-get", "~y*"])
             .unwrap();
-        let u2 = acl.acl_getuser("anton").unwrap();
 
+        let u2 = acl.acl_getuser("anton").unwrap();
         let cat_write = parse_category("write");
+
         // Теперь read-get запрещён:
         assert!(!u2.check_idx(cat_read, lookup_cmd_idx("get")));
         // А write-set разрешён:
@@ -610,15 +683,19 @@ mod tests {
     #[test]
     fn test_acl_user_deletion_and_listing() {
         let acl = Acl::default();
+
         acl.acl_setuser("anton", &["on", "+@read"]).unwrap();
         acl.acl_setuser("boris", &["on", "+@write"]).unwrap();
 
         let users = acl.acl_users();
+
         assert!(users.contains(&"anton".to_string()));
         assert!(users.contains(&"boris".to_string()));
 
         acl.acl_deluser("anton").unwrap();
+
         let users = acl.acl_users();
+
         assert!(!users.contains(&"anton".to_string()));
         assert!(users.contains(&"boris".to_string()));
     }
@@ -635,11 +712,13 @@ mod tests {
 
         // Проверяем, что user1 имеет доступ к ключам, начинающимся с "data:"
         let user1 = acl.acl_getuser("user1").unwrap();
+
         assert!(user1.check_key("data:123"));
         assert!(!user1.check_key("other:100"));
 
         // Проверяем, что user2 имеет доступ к каналам, начинающимся с "chan"
         let user2 = acl.acl_getuser("user2").unwrap();
+
         assert!(user2.check_channel("chan1"));
         assert!(!user2.check_channel("channel"));
     }
@@ -655,9 +734,10 @@ mod tests {
             "~data:*", // разрешаем ключи, начинающиеся с "data:"
             "&chan?",  // разрешаем каналы, начинающиеся с "chan"
         ];
-        acl.acl_setuser("user", &rules).unwrap();
-        let u = acl.acl_getuser("user").unwrap();
 
+        acl.acl_setuser("user", &rules).unwrap();
+
+        let u = acl.acl_getuser("user").unwrap();
         // Разбираем категории один раз
         let cat_read = parse_category("read");
         let cat_write = parse_category("write");
@@ -667,11 +747,9 @@ mod tests {
         assert!(u.check_idx(cat_read, lookup_cmd_idx("get")));
         // Для "set" lookup_cmd_idx вернёт Some(idx), но мы его явно запретили
         assert!(!u.check_idx(cat_write, lookup_cmd_idx("set")));
-
         // Проверяем шаблоны ключей
         assert!(u.check_key("data:123"));
         assert!(!u.check_key("other:100"));
-
         // Проверяем шаблоны каналов
         assert!(u.check_channel("chan1"));
         assert!(!u.check_channel("channel"));
@@ -684,7 +762,9 @@ mod tests {
             "on", ">hash1", // хэш пароля 1
             ">hash2", // хэш пароля 2
         ];
+
         acl.acl_setuser("user", &rules).unwrap();
+
         let u = acl.acl_getuser("user").unwrap();
 
         // Проверяем, что пароли добавлены
@@ -696,8 +776,8 @@ mod tests {
     #[test]
     fn test_acl_deluser_removes_user() {
         let acl = Acl::default();
-        acl.acl_setuser("user", &["on", "+@read"]).unwrap();
 
+        acl.acl_setuser("user", &["on", "+@read"]).unwrap();
         // Удаляем пользователя
         acl.acl_deluser("user").unwrap();
 
@@ -708,10 +788,12 @@ mod tests {
     #[test]
     fn lazy_key_rebuild_once() {
         let mut user = AclUser::new("u").unwrap();
+
         // изначально key_patterns = "*"
         // добавим два новых шаблона.
         user.allow_key_pattern("kin").unwrap();
         user.allow_key_pattern("dzadza").unwrap();
+
         // первый вызов check_key должен пересобрать паттерн
         assert!(user.check_key("kin123"));
         // dirty_key сбросился, второй вызов тоже должен работать без паники
@@ -721,8 +803,10 @@ mod tests {
     #[test]
     fn lazy_channel_rebuild_once() {
         let mut user = AclUser::new("u").unwrap();
+
         user.allow_channel_pattern("chan").unwrap();
         user.allow_channel_pattern("topic").unwrap();
+
         // первый вызов пересобирает
         assert!(user.check_channel("chanXYZ"));
         // второй уже без паники.
@@ -737,15 +821,17 @@ mod tests {
         user.allow_key_pattern("kin*").unwrap();
         user.allow_channel_pattern("dzadza*").unwrap();
         user.password_hashes.push("h".into());
+
         // Разрешаем команду "get" через битовую маску:
         let idx = lookup_cmd_idx("get").expect("get должно быть в карте");
-        user.allowed_commands |= 1u128 << idx;
 
+        user.allowed_commands |= 1u128 << idx;
         // Сбрасываем все правила
         user.reset_rules();
 
         // После reset всё должно быть запрещено:
         let cat_read = parse_category("read");
+
         assert!(!user.check_idx(cat_read, lookup_cmd_idx("something")));
         assert!(!user.check_key("kin123"));
         assert!(!user.check_channel("dzadzaXYZ"));
@@ -754,19 +840,24 @@ mod tests {
     #[test]
     fn test_duplicate_patterns_no_panic() {
         let mut user = AclUser::new("u").unwrap();
+
         // дважды один и тот же шаблон.
         user.allow_key_pattern("kin*").unwrap();
         user.allow_key_pattern("kin*").unwrap();
+
         assert!(user.check_key("kinABC"));
+
         // аналогично для каналов.
         user.allow_channel_pattern("kinchan*").unwrap();
         user.allow_channel_pattern("kinchan*").unwrap();
+
         assert!(user.check_channel("kinchan123"));
     }
 
     #[test]
     fn test_invalid_glob_returns_err_and_state_unchanged() {
         let mut user = AclUser::new("u").unwrap();
+
         // невалидный паттерн.
         assert!(user.allow_key_pattern("**[invalid").is_err());
         // старый шаблон "*" должен остаться.
@@ -776,8 +867,10 @@ mod tests {
     #[test]
     fn test_allow_and_deny_pattern_priority_key() {
         let mut user = AclUser::new("u").unwrap();
+
         user.allow_key_pattern("kin*").unwrap();
         user.deny_key_pattern("kindzadza*").unwrap();
+
         // foo123 — разрешено
         assert!(user.check_key("kin123"));
         // foobarXYZ — сначала deny, значит запрещено
@@ -787,11 +880,13 @@ mod tests {
     #[test]
     fn test_allow_and_deny_pattern_priority_channel() {
         let mut user = AclUser::new("u").unwrap();
+
         user.reset_rules();
         // после reset_rules пользователь выключен, нужно снова включить
         user.enabled = true;
         user.allow_channel_pattern("chan*").unwrap();
         user.deny_channel_pattern("chanbad*").unwrap();
+
         assert!(user.check_channel("chanGood"));
         assert!(!user.check_channel("chanbad123"));
     }

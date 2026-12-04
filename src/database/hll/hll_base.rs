@@ -1,90 +1,118 @@
+//! Core [`HyperLogLog`] type and builder.
+//!
+//! Provides the precision-parameterized [`Hll`], its sparse/dense encoding
+//! switch, cardinality estimation, merging, and precision helpers.
+
 use serde::{Deserialize, Serialize};
 
 use super::{HllHasher, MurmurHasher};
 use crate::database::{HllDense, HllSparse};
 
-/// HLL по умолчанию с точностью (P=14, 16K регистров, ~0.81% погрешности)
+/// Default HLL precision (P=14, 16K registers, ~0.81% error).
 pub type HllDefault = Hll<14, MurmurHasher>;
 
-/// HLL с компактной конфигурацией (P=4, 16 регистров, ~26% погрешность)
+/// Compact HLL configuration (P=4, 16 registers, ~26% error).
 pub type HllCompact = Hll<4, MurmurHasher>;
 
-/// HLL с высокой точностью (P=16, 65K регистров, ~0.5% погрешность)
+/// High-precision HLL configuration (P=16, 65K registers, ~0.5% error).
 pub type HllPrecise = Hll<16, MurmurHasher>;
 
-/// HLL с максимальной точностью (P=18, 262K регистров, ~0.4% погрешность)
+/// Maximum-precision HLL configuration (P=18, 262K registers, ~0.4% error).
 pub type HllMaxPrecision = Hll<18, MurmurHasher>;
 
-/// Точность HLL по умолчанию (14 бит = 16,384 регистра).
+/// Default HLL precision (14 bits = 16,384 registers).
 ///
-/// Стандартная погрешность: ~1.04/sqrt(2^14) ≈ 0.81%
+/// Standard error: ~1.04/sqrt(2^14) ≈ 0.81%.
 pub const DEFAULT_PRECISION: usize = 14;
 
-/// Минимальная допустимая точность (4 бита = 16 регистров).
+/// Minimum allowed precision (4 bits = 16 registers).
 ///
-/// Стандартная погрешность: ~26%
+/// Standard error: ~26%.
 pub const MIN_PRECISION: usize = 4;
 
-/// Максимальная допустимая точность (18 бит = 262,144 регистра).
+/// Maximum allowed precision (18 bits = 262,144 registers).
 ///
-/// Стандартная погрешность: ~0.4%
+/// Standard error: ~0.4%.
 pub const MAX_PRECISION: usize = 18;
 
-/// Ширина каждого регистра в битах (6 бит
-///
-/// на регистр для хранения значения rho).
+/// Width of each register in bits (6 bits per register, storing the rho value).
 const REGISTER_BITS: usize = 6;
 
-/// Версия формата сериализации для обратной совместимости.
+/// Serialization format version kept for backward compatibility.
 pub const SERIALIZATION_VERSION: u8 = 1;
 
-/// Внутренний трейт для валидации точности на этапе компиляции.
+/// Internal trait used to validate precision at compile time.
 trait ValidatePrecision {
+    /// Compile-time assertion that the precision is within the allowed range.
     const IS_VALID: ();
 }
 
-/// Представляет [`HyperLogLog`]: плотное или разряженное.
+/// Represents a [`HyperLogLog`] in either dense or sparse form.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum HllEncoding<const P: usize> {
-    /// Разреженное представление для малых множеств
+    /// Sparse representation for small sets.
     Sparse(HllSparse<P>),
 
-    /// Плотное представление для больших множеств
+    /// Dense representation for large sets.
     Dense(Box<HllDense<P>>),
 }
 
-/// [`HyperLogLog`] — структура для приближённого подсчёта мощности множества с
-/// настраиваемой точностью.
+/// [`HyperLogLog`]: a structure for approximate cardinality estimation with
+/// configurable precision.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Hll<const P: usize = DEFAULT_PRECISION, H: HllHasher = MurmurHasher> {
+    /// Current sparse or dense encoding.
     pub encoding: HllEncoding<P>,
+
+    /// Serialization format version.
     pub version: u8,
+
+    /// Hasher used to map values to registers.
+    // NOTE: the hasher is not serialized. After deserialization, `H::default()`
+    // is used instead.
     #[serde(skip, default)]
-    pub hasher: H, /* ПРИМЕЧАНИЕ: хешер не сериализуется. После десериализации будет
-                    * использована функция H::default(). */
+    pub hasher: H,
 }
 
-/// Статистика использования HLL для мониторинга.
+/// Usage statistics for monitoring an HLL.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HllStats {
+    /// Estimated cardinality.
     pub cardinality: f64,
+
+    /// Approximate memory usage in bytes.
     pub memory_bytes: usize,
+
+    /// Whether the HLL currently uses the sparse encoding.
     pub is_sparse: bool,
+
+    /// Number of non-zero registers.
     pub non_zero_registers: usize,
+
+    /// Precision in bits.
     pub precision: usize,
+
+    /// Standard error for the configured precision.
     pub standard_error: f64,
+
+    /// Name of the hasher in use.
     pub hasher_name: &'static str,
+
+    /// Serialization format version.
     pub version: u8,
 }
 
-/// Builder для создания HLL с различными параметрами.
+/// Builder for creating an [`Hll`] with custom parameters.
 pub struct HllBuilder<const P: usize = DEFAULT_PRECISION, H: HllHasher = MurmurHasher> {
+    /// Optional sparse-to-dense conversion threshold.
     threshold: Option<usize>,
+
+    /// Hasher to use for the built HLL.
     hasher: H,
 }
 
 impl<const P: usize, H: HllHasher> Hll<P, H> {
-    /// Создаёт новый пустой HLL с заданной точностью.
+    /// Creates a new empty HLL with the configured precision.
     #[must_use]
     pub fn new() -> Self {
         let _: () = Self::IS_VALID;
@@ -96,8 +124,8 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Создаёт HLL с заданным хешером.
-    pub fn with_hasher(hasher: H) -> Self {
+    /// Creates an HLL with the given hasher.
+    pub const fn with_hasher(hasher: H) -> Self {
         let _: () = Self::IS_VALID;
 
         Self {
@@ -107,7 +135,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Создаёт HLL с заданным порогом конверсии sparse->dense.
+    /// Creates an HLL with the given sparse-to-dense conversion threshold.
     #[must_use]
     pub fn with_threshold(threshold: usize) -> Self {
         let _: () = Self::IS_VALID;
@@ -119,37 +147,41 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Возвращает точность HLL (кол-во бит для индекса регистра).
+    #[allow(clippy::unused_self)]
+    /// Returns the HLL precision (number of bits in the register index).
     #[inline]
     pub const fn precision(&self) -> usize {
         P
     }
 
-    /// Возвращает кол-во регистров.
+    #[allow(clippy::unused_self)]
+    /// Returns the number of registers.
     #[inline]
     pub const fn num_registers(&self) -> usize {
         num_registers(P)
     }
 
-    /// Вовзращает размер dense представления в байтах.
+    #[allow(clippy::unused_self)]
+    /// Returns the size of the dense representation in bytes.
     #[inline]
     pub const fn dense_size(&self) -> usize {
         dense_size(P)
     }
 
-    /// Вовзращает стандартную погрешность для текущей точности.
+    #[allow(clippy::unused_self)]
+    /// Returns the standard error for the current precision.
     #[inline]
     pub fn standard_error(&self) -> f64 {
         standard_error(P)
     }
 
-    /// Возвращает имя используемого хешера.
+    /// Returns the name of the hasher in use.
     #[inline]
     pub fn hasher_name(&self) -> &'static str {
         self.hasher.name()
     }
 
-    /// Добавляет элемент `value` в структуру HLL
+    /// Adds `value` to the HLL.
     pub fn add(
         &mut self,
         value: &[u8],
@@ -178,7 +210,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Оценивает кардинальность множества (количество уникальных элементов).
+    /// Estimates the cardinality of the set (number of unique elements).
     pub fn estimate_cardinality(&self) -> f64 {
         let mut sum = 0.0;
         let mut zeros = 0;
@@ -221,9 +253,9 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Объединяет текущий HLL с другими.
-    // **ВАЖНО**: Оба HLL должны иметь одинаковый тип хешера `H`.
-    // Это гарантирует типовой системой: `merge(&mut self, other: &Hll<P, H>)`.
+    /// Merges another HLL into this one.
+    // **IMPORTANT**: both HLLs must use the same hasher type `H`.
+    // The type system enforces this via `merge(&mut self, other: &Hll<P, H>)`.
     pub fn merge(
         &mut self,
         other: &Hll<P, H>,
@@ -261,7 +293,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Возвращает статистику использования HLL.
+    /// Returns usage statistics for the HLL.
     pub fn stats(&self) -> HllStats {
         match &self.encoding {
             HllEncoding::Sparse(sparse) => {
@@ -300,27 +332,27 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
+    /// Converts the HLL to the dense representation if it is currently sparse.
     pub fn convert_to_dense(&mut self) {
         if let HllEncoding::Sparse(sparse) = &self.encoding {
             let dense = HllDense::from_sparse(sparse);
+
             self.encoding = HllEncoding::Dense(Box::new(dense));
         }
     }
 
-    /// Проверяем, использует ли HLL sparse представление.
+    /// Checks whether the HLL uses the sparse representation.
     #[inline]
     pub const fn is_sparse(&self) -> bool {
         matches!(self.encoding, HllEncoding::Sparse(_))
     }
 
-    /// Делит 64-битный хэш:
+    /// Splits a 64-bit hash into a register index and a rho value.
     fn index_and_rho(hash: u64) -> (usize, u8) {
         // Старшие Р бит индекс регистра
         let index = (hash >> (64 - P)) as usize;
-
         // Оставшиеся (64 - Р) бит
         let w = hash << P;
-
         // rho = число ведущих нулей + 1
         // но НЕ больше (64 - Р + 1)
         let rho = ((w.leading_zeros() + 1).min((64 - P) as u32 + 1)) as u8;
@@ -332,7 +364,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
     // Они сохранены как внутренние всп. ф-ии для возможной унификации логики
     // доступа к Sparse/Dense в будущем.
 
-    /// Считывает 6-битный регистр под номером `index`.
+    /// Reads the 6-bit register at `index`.
     #[allow(dead_code)]
     fn get_register(
         &self,
@@ -344,7 +376,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         }
     }
 
-    /// Записывает 6-битное значение `value` в регистр `index`.
+    /// Writes the 6-bit `value` into register `index`.
     #[allow(dead_code)]
     fn set_register(
         &mut self,
@@ -354,6 +386,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         match &mut self.encoding {
             HllEncoding::Sparse(sparse) => {
                 sparse.set_register(index, value);
+
                 if sparse.should_convert_to_dense() {
                     self.convert_to_dense();
                 }
@@ -366,7 +399,7 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
 }
 
 impl<const P: usize, H: HllHasher> HllBuilder<P, H> {
-    /// Создаёт новый builder
+    /// Creates a new builder.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -375,7 +408,7 @@ impl<const P: usize, H: HllHasher> HllBuilder<P, H> {
         }
     }
 
-    /// Создаёт builder с заданным хешером.
+    /// Creates a builder with the given hasher.
     pub const fn with_hasher(hasher: H) -> Self {
         Self {
             threshold: None,
@@ -383,7 +416,7 @@ impl<const P: usize, H: HllHasher> HllBuilder<P, H> {
         }
     }
 
-    /// Устанавливаем порого конверсии sparse->dense
+    /// Sets the sparse-to-dense conversion threshold.
     #[must_use]
     pub const fn threshold(
         mut self,
@@ -393,7 +426,7 @@ impl<const P: usize, H: HllHasher> HllBuilder<P, H> {
         self
     }
 
-    /// Строит HLL с заданными параметрами.
+    /// Builds the HLL using the configured parameters.
     pub fn build(self) -> Hll<P, H> {
         match self.threshold {
             Some(t) => Hll {
@@ -418,44 +451,46 @@ impl<const P: usize, H: HllHasher> ValidatePrecision for Hll<P, H> {
 }
 
 impl<const P: usize, H: HllHasher> Default for Hll<P, H> {
-    /// По умолчанию создаёт новый пустой HLL.
+    /// Creates a new empty HLL by default.
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl<const P: usize, H: HllHasher> Default for HllBuilder<P, H> {
+    /// Creates a new builder by default.
     fn default() -> Self {
         Self::new()
     }
 }
 
-/// Вычисляет кол-во регистров для заданной точности.
+/// Computes the number of registers for the given precision.
 #[must_use]
 #[inline]
 pub const fn num_registers(precision: usize) -> usize {
     1 << precision
 }
 
-/// Вычисляет размер dense массива в байтах для заданной точности.
+/// Computes the size of the dense array in bytes for the given precision.
 #[must_use]
 #[inline]
 pub const fn dense_size(precision: usize) -> usize {
     num_registers(precision) * REGISTER_BITS / 8
 }
 
-/// Вычисляет стандартную погрешность для заданной точности.
+/// Computes the standard error for the given precision.
 ///
-/// Формула: σ = 1.04 / sqrt(m), где m = 2^precision
+/// Formula: σ = 1.04 / sqrt(m), where m = 2^precision.
 #[must_use]
 pub fn standard_error(precision: usize) -> f64 {
     1.04 / (num_registers(precision) as f64).sqrt()
 }
 
-/// Вычисляет альфу константу для заданной точности.
+/// Computes the alpha constant for the given precision.
 #[must_use]
 pub fn alpha_constant(precision: usize) -> f64 {
     let m = num_registers(precision) as f64;
+
     if precision >= 7 {
         0.7213 / (1.0 + 1.079 / m) // m >= 128
     } else if precision == 4 {
@@ -467,8 +502,8 @@ pub fn alpha_constant(precision: usize) -> f64 {
     }
 }
 
-/// Выбирает оптимальную точность на основе ожидаемой кардинальности и целевой
-/// погрешности.
+/// Chooses the optimal precision based on the expected cardinality and target
+/// error.
 #[must_use]
 pub fn choose_precision(
     _expected_cardinality: u64,
@@ -476,13 +511,23 @@ pub fn choose_precision(
 ) -> usize {
     let required_registers = (1.04 / target_error).powi(2);
 
-    (required_registers.log2().ceil() as usize).clamp(MIN_PRECISION, MAX_PRECISION)
+    if required_registers.is_nan() {
+        return MIN_PRECISION;
+    }
+
+    (MIN_PRECISION..=MAX_PRECISION)
+        .find(|&precision| {
+            let exponent = i32::try_from(precision).unwrap_or(i32::MAX);
+            required_registers <= 2.0_f64.powi(exponent)
+        })
+        .unwrap_or(MAX_PRECISION)
 }
 
-/// Вычисляет рекомендуемый sparse threshold для заданной точности.
+/// Computes the recommended sparse threshold for the given precision.
 #[must_use]
 pub fn recommended_threshold(precision: usize) -> usize {
     let num_regs = num_registers(precision);
+
     (num_regs / 4).min(3000)
 }
 
@@ -500,6 +545,7 @@ mod tests {
     #[test]
     fn test_new_hll_is_sparse() {
         let hll = H::new();
+
         assert!(hll.is_sparse());
 
         let stats = hll.stats();
@@ -519,6 +565,7 @@ mod tests {
         // Добавляем одинаковые данные
         for i in 0..1000 {
             let data = format!("item_{i}");
+
             hll_murmur.add(data.as_bytes());
             hll_xxhash.add(data.as_bytes());
             hll_siphash.add(data.as_bytes());
@@ -572,11 +619,13 @@ mod tests {
     #[test]
     fn test_different_precisions() {
         let n = 200_000;
+        let expected = f64::from(n);
+
         let mut hll4 = Hll::<4>::new();
         let mut hll14 = Hll::<14>::new();
         let mut hll18 = Hll::<18>::new();
 
-        // Добавляем одинаковые элементы
+        // Add the same elements to all HyperLogLog instances.
         for i in 0..n {
             let elem = format!("item_{i}");
 
@@ -585,9 +634,9 @@ mod tests {
             hll18.add(elem.as_bytes());
         }
 
-        let error4 = (hll4.estimate_cardinality() - n as f64).abs() / n as f64;
-        let error14 = (hll14.estimate_cardinality() - n as f64).abs() / n as f64;
-        let error18 = (hll18.estimate_cardinality() - n as f64).abs() / n as f64;
+        let error4 = (hll4.estimate_cardinality() - expected).abs() / expected;
+        let error14 = (hll14.estimate_cardinality() - expected).abs() / expected;
+        let error18 = (hll18.estimate_cardinality() - expected).abs() / expected;
 
         assert!(error18 < error14);
         assert!(error14 < error4);
@@ -686,19 +735,19 @@ mod tests {
     #[test]
     fn test_cardinality_estimation() {
         let mut hll = H::new();
-
-        // Добавляем известное кол-во уникальных элементов
-        let num_elements = 10000;
+        // Add a known number of unique elements.
+        let num_elements = 10_000;
+        let expected = f64::from(num_elements);
 
         for i in 0..num_elements {
             hll.add(format!("unique_{i}").as_bytes());
         }
 
         let estimate = hll.estimate_cardinality();
-        let error = (estimate - num_elements as f64).abs() / num_elements as f64;
+        let error = (estimate - expected).abs() / expected;
 
-        // Стандартная погрешность HLL ~1.04/sqrt(m) ~ 0.81% для m = 16384
-        // Проверяем, что ошибка в пределах 5%
+        // The standard HLL error is approximately 1.04 / sqrt(m), or 0.81% for m =
+        // 16384. Verify that the estimation error remains within 5%.
         assert!(
             error < 0.05,
             "Error: {:.2}%, estimate: {}",
@@ -856,8 +905,11 @@ mod tests {
 
         for i in 0..200 {
             hll.add(format!("elem_{i}").as_bytes());
+
             let mem = hll.stats().memory_bytes;
+
             assert!(mem >= last_mem);
+
             last_mem = mem;
         }
     }

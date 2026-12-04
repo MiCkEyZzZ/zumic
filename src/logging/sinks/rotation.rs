@@ -56,13 +56,13 @@ pub struct RotationStats {
 #[derive(Debug, Clone)]
 pub struct RetentionPolicy {
     /// Максимальный возраст файлов (дни)
-    pub max_age_days: Option<u32>,
+    pub age_days: Option<u32>,
 
     /// Максимальное количество файлов
-    pub max_files: Option<usize>,
+    pub files: Option<usize>,
 
     /// Максимальный общий размер (байты)
-    pub max_total_size_bytes: Option<u64>,
+    pub total_size_bytes: Option<u64>,
 }
 
 /// Size-based rotation writer.
@@ -115,12 +115,12 @@ impl RetentionPolicy {
         file_path: &Path,
     ) -> bool {
         // Проверяем возраста файла.
-        if let Some(max_age) = self.max_age_days {
+        if let Some(max_age) = self.age_days {
             if let Ok(metadata) = fs::metadata(file_path) {
                 if let Ok(modified) = metadata.modified() {
                     if let Ok(duration) = SystemTime::now().duration_since(modified) {
                         let days = duration.as_secs() / 86400;
-                        if days > max_age as u64 {
+                        if days > u64::from(max_age) {
                             return true;
                         }
                     }
@@ -132,6 +132,7 @@ impl RetentionPolicy {
 }
 
 impl SizeRotatingWriter {
+    #[allow(clippy::needless_pass_by_value)]
     /// # Errors
     pub fn new(
         base_path: PathBuf,
@@ -158,28 +159,36 @@ impl SizeRotatingWriter {
     }
 
     /// # Errors
+    ///
+    /// # Panics
     pub fn rotate(&self) -> io::Result<()> {
         let new_path = self.get_next_filename();
         let new_file = File::create(&new_path)?;
 
         // Заменяем текущий файл
         let mut current = self.current_file.lock().unwrap();
+
         *current = Some(new_file);
 
         // Сбрасываем размер
         let mut size = self.current_size.lock().unwrap();
+
         *size = 0;
 
         // Записываем метрику
         self.metrics.record_rotation();
+
         tracing::debug!(
             path = %new_path.display(),
             "Log file rotated"
         );
+
         Ok(())
     }
 
     /// # Errors
+    ///
+    /// # Panics
     pub fn write_all(
         &self,
         buf: &[u8],
@@ -241,6 +250,7 @@ impl SizeRotatingWriter {
             )),
             FileNaming::Full => {
                 let date = chrono::Local::now().format("%Y-%m-%d");
+
                 self.base_path.with_file_name(format!(
                     "{}-{}-{:03}.{}",
                     base_name,
@@ -256,9 +266,9 @@ impl SizeRotatingWriter {
 impl Default for RetentionPolicy {
     fn default() -> Self {
         Self {
-            max_age_days: Some(30),
-            max_files: None,
-            max_total_size_bytes: None,
+            age_days: Some(30),
+            files: None,
+            total_size_bytes: None,
         }
     }
 }
@@ -330,9 +340,9 @@ pub fn apply_retention_policy(
     files.sort_by_key(|(_, modified, _)| *modified);
 
     // Удаление по возрасту
-    if let Some(max_age) = policy.max_age_days {
+    if let Some(max_age) = policy.age_days {
         let now = SystemTime::now();
-        let max_duration = std::time::Duration::from_secs(max_age as u64 * 86400);
+        let max_duration = std::time::Duration::from_secs(u64::from(max_age) * 86400);
 
         for (path, modified, size) in &files {
             if let Ok(duration) = now.duration_since(*modified) {
@@ -351,7 +361,7 @@ pub fn apply_retention_policy(
     }
 
     // Удаление по кол-ву файлов
-    if let Some(max_files) = policy.max_files {
+    if let Some(max_files) = policy.files {
         if files.len() > max_files {
             let to_delete = files.len() - max_files;
             for (path, _, size) in files.iter().take(to_delete) {
@@ -367,7 +377,7 @@ pub fn apply_retention_policy(
     }
 
     // Удаление по общему размеру
-    if let Some(max_total) = policy.max_total_size_bytes {
+    if let Some(max_total) = policy.total_size_bytes {
         let total_size: u64 = files.iter().map(|(_, _, size)| size).sum();
 
         if total_size > max_total {
@@ -412,36 +422,42 @@ mod tests {
     fn test_compress_log_file_creates_gz_and_updates_metrics() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("test.log");
+
         fs::write(&path, b"some content to compress").unwrap();
 
         let metrics = Arc::new(RotationMetrics::new());
         let res = compress_log_file(&path, &metrics);
+
         assert!(res.is_ok());
+
         let gz_path = res.unwrap();
+
         assert!(gz_path.exists(), "gz file should exist");
         assert!(!path.exists(), "original file should be removed");
+
         let stats = metrics.get_stats();
+
         assert_eq!(stats.compressed_count, 1);
     }
 
     #[test]
     fn test_apply_retention_policy_deletes_old_files_by_age() {
         let dir = tempdir().unwrap();
-
-        // Создаем два файла: старый и новый
         let old = dir.path().join("old.log");
         let new = dir.path().join("new.log");
+
         fs::write(&old, b"old").unwrap();
         fs::write(&new, b"new").unwrap();
 
-        // Установим mtime старого файла на 10 дней назад
+        // Set the old file's modification time to 10 days ago.
         let old_time =
-            FileTime::from_system_time(SystemTime::now() - Duration::from_secs(10 * 86400));
+            FileTime::from_system_time(SystemTime::now() - Duration::new(10 * 24 * 60 * 60, 0));
+
         set_file_mtime(&old, old_time).unwrap();
 
         let metrics = Arc::new(RotationMetrics::new());
         let policy = RetentionPolicy {
-            max_age_days: Some(7),
+            age_days: Some(7),
             ..Default::default()
         };
 
@@ -457,27 +473,33 @@ mod tests {
     fn test_apply_retention_policy_deletes_excess_files_by_count() {
         let dir = tempdir().unwrap();
 
-        // Создаём 5 файлов с разным временем
-        for i in 0..5 {
+        // Create five files with different modification times.
+        for i in 0_u64..5 {
             let p = dir.path().join(format!("file-{i}.log"));
+
             fs::write(&p, vec![0u8; 10]).unwrap();
-            // выставим разные времена: чем меньше i — тем старее
-            let t = SystemTime::now() - Duration::from_secs((5 - i) as u64 * 86400);
+
+            // Lower indices represent older files.
+            let t = SystemTime::now() - Duration::from_secs((5 - i) * 86_400);
+
             set_file_mtime(&p, FileTime::from_system_time(t)).unwrap();
         }
 
         let metrics = Arc::new(RotationMetrics::new());
         let policy = RetentionPolicy {
-            max_files: Some(3),
+            files: Some(3),
             ..Default::default()
         };
 
         apply_retention_policy(dir.path(), &policy, &metrics).unwrap();
 
-        // Должно остаться 3 файла
+        // Exactly three files should remain.
         let remaining: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+
         assert_eq!(remaining.len(), 3);
+
         let s = metrics.get_stats();
+
         assert_eq!(s.deleted_count, 2);
     }
 
@@ -488,13 +510,14 @@ mod tests {
         // Создадим три файла: 1KB, 1KB, 1KB => total 3KB
         for i in 0..3 {
             let p = dir.path().join(format!("size-{i}.log"));
+
             fs::write(&p, vec![0u8; 1024]).unwrap();
             // стареее проще не трогать
         }
 
         let metrics = Arc::new(RotationMetrics::new());
         let policy = RetentionPolicy {
-            max_total_size_bytes: Some(1024 * 2), // 2KB
+            total_size_bytes: Some(1024 * 2), // 2KB
             ..Default::default()
         };
 
@@ -502,12 +525,15 @@ mod tests {
 
         // После удаления общий размер <= 2KB -> удалено хотя бы 1 файл
         let s = metrics.get_stats();
+
         assert!(s.deleted_count >= 1);
+
         // Убедимся, что суммарный размер файлов <= limit
         let total: u64 = fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().metadata().unwrap().len())
             .sum();
+
         assert!(total <= 1024 * 2);
     }
 
@@ -516,18 +542,18 @@ mod tests {
         let dir = tempdir().unwrap();
         let base = dir.path().join("zumic.log");
         let metrics = Arc::new(RotationMetrics::new());
-
         // max_size_mb = 1 (1 MiB)
         let writer =
             SizeRotatingWriter::new(base.clone(), 1, FileNaming::Sequential, metrics.clone())
                 .expect("failed to create SizeRotatingWriter");
-
         // Запишем чуть больше 1 MiB чтобы вызвать ротацию
         let buf = vec![b'x'; 1024 * 1024 + 100]; // 1 MiB + 100 bytes
+
         writer.write_all(&buf).expect("write should succeed");
 
         // После записи должна произойти по крайней мере одна ротация
         let stats = metrics.get_stats();
+
         assert!(stats.rotation_count >= 1, "expected rotation_count >= 1");
     }
 
@@ -536,11 +562,11 @@ mod tests {
         let dir = tempdir().unwrap();
         let base = dir.path().join("zumic.log");
         let metrics = Arc::new(RotationMetrics::new());
-
         // For Dated strategy
         let w_dated =
             SizeRotatingWriter::new(base.clone(), 1, FileNaming::Dated, metrics.clone()).unwrap();
         let p1 = w_dated.get_next_filename();
+
         assert!(p1
             .to_string_lossy()
             .contains(&chrono::Local::now().format("%Y-%m-%d").to_string()));
@@ -551,6 +577,7 @@ mod tests {
             SizeRotatingWriter::new(base.clone(), 1, FileNaming::Sequential, metrics.clone())
                 .unwrap();
         let p2 = w_seq.get_next_filename();
+
         assert!(
             p2.to_string_lossy().contains("-002."),
             "Expected -002 because constructor already created -001, got: {}",
@@ -561,6 +588,7 @@ mod tests {
         let w_full =
             SizeRotatingWriter::new(base.clone(), 1, FileNaming::Full, metrics.clone()).unwrap();
         let p3 = w_full.get_next_filename();
+
         assert!(p3
             .to_string_lossy()
             .contains(&chrono::Local::now().format("%Y-%m-%d").to_string()));

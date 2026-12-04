@@ -6,62 +6,67 @@ use std::{
 
 use crate::{Dict, QuickList, Sds, SmartHash, Value};
 
-/// Типы фреймов, поддерживаемые протоколом ZSP/RESP3.
+/// Represents a frame supported by the ZSP/RESP3 protocol.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ZspFrame<'a> {
-    /// ZSP: Simple String - +OK\r\n
+    /// A simple UTF-8 string, encoded as `+OK\r\n`.
     SimpleString(Cow<'a, str>),
 
-    /// ZSP: Error - -ERR message\r\n
+    /// An error message, encoded as `-ERR message\r\n`.
     FrameError(String),
 
-    /// ZSP: Integer - :123\r\n
+    /// A signed integer, encoded as `:123\r\n`.
     Integer(i64),
 
-    /// ZSP: Double - ,3.14\r\n
+    /// A floating-point number, encoded as `,3.14\r\n`.
     Float(f64),
 
-    /// ZSP: Boolean - #t\r\n или #f\r\n
+    /// A boolean, encoded as `#t\r\n` or `#f\r\n`.
     Bool(bool),
 
-    /// ZSP: Binary String - $5\r\nhello\r\n
-    /// None означает $-1\r\n
+    /// A binary string, encoded as `$5\r\nhello\r\n`.
+    ///
+    /// `None` represents a null bulk string, encoded as `$-1\r\n`.
     BulkString(Option<Vec<u8>>),
 
-    /// ZSP: Array - *2\r\n+item1\r\n+item2\r\n
+    /// An ordered sequence of frames, encoded using the array prefix.
+    ///
+    /// For example, `*2\r\n+item1\r\n+item2\r\n`.
     Array(Vec<ZspFrame<'a>>),
 
-    /// ZSP: Map (Dictionary) - %2\r\n$3\r\nkey\r\n$5\r\nvalue\r\n
+    /// A dictionary mapping UTF-8 string keys to frames.
+    ///
+    /// The map is encoded using the ZSP/RESP3 map prefix.
     Map(HashMap<Cow<'a, str>, ZspFrame<'a>>),
 
-    /// ZSP: Set - ~3\r\n+member1\r\n+member2\r\n+member3\r\n
+    /// A collection of unique frames, encoded using the set prefix.
     Set(HashSet<ZspFrame<'a>>),
 
-    /// ZSP: Push - >3\r\n+message\r\n+channel\r\n$7\r\npayload\r\n
-    /// Используется для server-initiated messages (pub/sub)
+    /// A server-initiated sequence of frames, encoded using the push prefix.
+    ///
+    /// This variant is intended for messages such as pub/sub notifications.
     Push(Vec<ZspFrame<'a>>),
 
-    /// ZSP РАСШИРЕНИЕ: [`ZSet`] -
-    /// ^2\r\n$7\r\nmember1\r\n,1.5\r\n$7\r\nmember2\r\n,2.5\r\n Sorted Set
-    /// с парами (member, score)
+    /// A ZSP sorted-set extension containing `(member, score)` pairs.
+    ///
+    /// Members are stored as UTF-8 strings and scores as `f64` values.
     ZSet(Vec<(String, f64)>),
 
-    /// ZSP: Null - _\r\n
+    /// The protocol null value, encoded as `_\r\n`.
     Null,
 }
 
 impl TryFrom<Value> for ZspFrame<'_> {
     type Error = String;
 
-    /// Пытается преобразовать `Value` в `ZspFrame`, обрабатывая
-    /// различные типы.
+    /// Converts a storage [`Value`] into its corresponding protocol frame.
     fn try_from(value: Value) -> Result<Self, Self::Error> {
         match value {
-            Value::Str(s) => convert_sds_to_frame(s),
+            Value::Str(s) => Ok(convert_sds_to_frame(s)),
             Value::Int(i) => Ok(Self::Integer(i)),
             Value::Float(f) => Ok(Self::Float(f)),
             Value::Bool(b) => Ok(Self::Bool(b)),
-            Value::List(list) => convert_quicklist(list),
+            Value::List(list) => Ok(convert_quicklist(&list)),
             Value::Set(set) => convert_hashset_to_set(set),
             Value::Hash(smart_hash) => convert_smart_hash(smart_hash),
             Value::ZSet { dict, .. } => convert_zset(dict),
@@ -74,16 +79,17 @@ impl TryFrom<Value> for ZspFrame<'_> {
 }
 
 impl From<Sds> for ZspFrame<'_> {
-    /// Преобразует `Sds` в бинарную строку в формате ZSP.
+    /// Converts an [`Sds`] value into an owned binary-string frame.
     fn from(value: Sds) -> Self {
         ZspFrame::BulkString(Some(value.to_vec()))
     }
 }
 
-// Для использования ZspFrame в HashSet
+// Enables `ZspFrame` values to be stored in a `HashSet`.
 impl Eq for ZspFrame<'_> {}
 
 impl std::hash::Hash for ZspFrame<'_> {
+    /// Hashes a frame using its variant discriminant and variant-specific data.
     fn hash<H: std::hash::Hasher>(
         &self,
         state: &mut H,
@@ -140,64 +146,73 @@ impl std::hash::Hash for ZspFrame<'_> {
     }
 }
 
-/// Преобразует `Sds` в фрейм ZSP. Пытается интерпретировать
-/// как строку UTF-8.
-///
-/// # Errors
-pub fn convert_sds_to_frame<'a>(sds: Sds) -> Result<ZspFrame<'a>, String> {
+#[allow(clippy::needless_pass_by_value)]
+/// Converts an [`Sds`] value into the most suitable string frame.
+#[must_use]
+pub fn convert_sds_to_frame(sds: Sds) -> ZspFrame<'static> {
     let bytes = sds.as_ref();
+
     match std::str::from_utf8(bytes) {
-        Ok(valid_str) => {
-            // Проверяем на CR/LF для SimpleString
-            if valid_str.contains('\r') || valid_str.contains('\n') {
-                Ok(ZspFrame::BulkString(Some(bytes.to_vec())))
-            } else {
-                Ok(ZspFrame::SimpleString(Cow::Owned(valid_str.to_string())))
-            }
+        Ok(valid_str) if !valid_str.contains(['\r', '\n']) => {
+            ZspFrame::SimpleString(Cow::Owned(valid_str.to_string()))
         }
-        Err(_) => Ok(ZspFrame::BulkString(Some(bytes.to_vec()))),
+        _ => ZspFrame::BulkString(Some(bytes.to_vec())),
     }
 }
 
-/// Преобразует `QuickList<Sds>` в фрейм ZSP Array, оборачивая
-/// каждый элемент в [`BinaryString`].
-///
-/// # Errors
-pub fn convert_quicklist<'a>(list: QuickList<Sds>) -> Result<ZspFrame<'a>, String> {
+/// Converts a [`QuickList`] of [`Sds`] values into an array frame.
+#[must_use]
+pub fn convert_quicklist<'a>(list: &QuickList<Sds>) -> ZspFrame<'a> {
     let mut frames = Vec::with_capacity(list.len());
+
     for item in list.iter() {
         frames.push(item.clone().into());
     }
-    Ok(ZspFrame::Array(frames))
+
+    ZspFrame::Array(frames)
 }
 
-/// Преобразует `HashSet<Sds>` в RESP3 Set.
+#[allow(clippy::unnecessary_wraps)]
+#[allow(clippy::implicit_hasher)]
+/// Converts a set of [`Sds`] values into a ZSP/RESP3 set frame.
 ///
 /// # Errors
+///
+/// - This function currently returns `Ok` for all inputs; the `Result` return
+///   type is retained for API compatibility.
 pub fn convert_hashset_to_set<'a>(set: HashSet<Sds>) -> Result<ZspFrame<'a>, String> {
     let mut frames = HashSet::with_capacity(set.len());
     for item in set {
-        frames.insert(convert_sds_to_frame(item)?);
+        frames.insert(convert_sds_to_frame(item));
     }
+
     Ok(ZspFrame::Set(frames))
 }
 
-/// Преобразует `HashSet<Sds>` в фрейм ZSP Array, пытаясь
-/// представить каждый `Sds` как [`InlineString`] или [`BinaryString`].
+#[allow(clippy::unnecessary_wraps)]
+#[allow(clippy::implicit_hasher)]
+/// Converts a set of [`Sds`] values into a ZSP array frame.
 ///
 /// # Errors
+///
+/// - This function currently returns `Ok` for all inputs; the `Result` return
+///   type is retained for API compatibility.
 pub fn convert_hashset<'a>(set: HashSet<Sds>) -> Result<ZspFrame<'a>, String> {
     let mut frames = Vec::with_capacity(set.len());
+
     for item in set {
-        frames.push(convert_sds_to_frame(item)?);
+        frames.push(convert_sds_to_frame(item));
     }
+
     Ok(ZspFrame::Array(frames))
 }
 
-/// Преобразует `SmartHash` (аналог HashMap<Sds, Sds | Value>) в
-/// фрейм словаря ZSP.
+/// Converts a [`SmartHash`] into a ZSP map frame.
 ///
 /// # Errors
+///
+/// - Returns an error if any key contains invalid UTF-8. The error includes
+///   details from the UTF-8 decoding failure.
 #[inline]
 pub fn convert_smart_hash<'a>(mut smart: SmartHash) -> Result<ZspFrame<'a>, String> {
     let mut map = HashMap::with_capacity(smart.len());
@@ -210,22 +225,28 @@ pub fn convert_smart_hash<'a>(mut smart: SmartHash) -> Result<ZspFrame<'a>, Stri
     Ok(ZspFrame::Map(map))
 }
 
-/// Преобразует ZSet, представленный как `Dict<Sds, f64>`, во
-/// фрейм ZSet (Vec<(String, f64)>).
+#[allow(clippy::unnecessary_wraps)]
+#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::explicit_iter_loop)]
+/// Converts a sorted-set dictionary into a ZSP `ZSet` frame.
 ///
 /// # Errors
+///
+/// - Returns an error if a member key contains invalid UTF-8. The error
+///   includes details from the UTF-8 decoding failure.
 #[inline]
 pub fn convert_zset<'a>(dict: Dict<Sds, f64>) -> Result<ZspFrame<'a>, String> {
     let mut pairs = Vec::with_capacity(dict.len());
     for (k_sds, &score) in dict.iter() {
         let key = String::from_utf8(k_sds.to_vec()).map_err(|e| format!("ZSet key error: {e}"))?;
+
         pairs.push((key, score));
     }
+
     Ok(ZspFrame::ZSet(pairs))
 }
 
-/// Помогает конвертировать Vec<Value> в ZspFrame::Array,
-/// рекурсивно обрабатывая каждый элемент.
+/// Recursively converts a vector of storage values into an array frame.
 #[inline]
 fn convert_array<'a>(arr: Vec<Value>) -> Result<ZspFrame<'a>, String> {
     let mut frames = Vec::with_capacity(arr.len());
@@ -273,12 +294,12 @@ mod tests {
     #[test]
     fn test_handle_sds_utf8_and_binary() {
         let utf8 = Sds::from_str("hello");
-        let frame = convert_sds_to_frame(utf8).unwrap();
+        let frame = convert_sds_to_frame(utf8);
 
         assert_eq!(frame, ZspFrame::SimpleString("hello".into()));
 
         let bin = Sds::from_vec(vec![0xFF, 0xFE]);
-        let frame = convert_sds_to_frame(bin.clone()).unwrap();
+        let frame = convert_sds_to_frame(bin.clone());
 
         assert_eq!(frame, ZspFrame::BulkString(Some(bin.to_vec())));
     }
@@ -306,7 +327,7 @@ mod tests {
         ql.push_back(Sds::from_str("a"));
         ql.push_back(Sds::from_str("b"));
 
-        let zsp = convert_quicklist(ql).unwrap();
+        let zsp = convert_quicklist(&ql);
 
         if let ZspFrame::Array(vec) = zsp {
             let strs: Vec<_> = vec
@@ -401,7 +422,7 @@ mod tests {
     #[test]
     fn test_empty_quicklist() {
         let ql = QuickList::new(16);
-        let zsp = convert_quicklist(ql).unwrap();
+        let zsp = convert_quicklist(&ql);
 
         assert_eq!(zsp, ZspFrame::Array(vec![]));
     }

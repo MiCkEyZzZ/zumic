@@ -1,10 +1,15 @@
 use crate::{CommandExecute, StorageEngine, StoreError, Value};
 
-/// Команда ZADD — добавляет элемент с баллом (score) в упорядоченное множество.
+/// Adds a member with an associated score to a sorted set.
 #[derive(Debug)]
 pub struct ZAddCommand {
+    /// Key identifying the target sorted set
     pub key: String,
+
+    /// Member to add to the sorted set
     pub member: String,
+
+    /// Score associated with the member
     pub score: f64,
 }
 
@@ -21,10 +26,13 @@ impl CommandExecute for ZAddCommand {
     }
 }
 
-/// Команда ZREM — удаляет элемент из упорядоченного множества.
+/// Removes a member from a sorted set.
 #[derive(Debug)]
 pub struct ZRemCommand {
+    /// Key identifying the target sorted set
     pub key: String,
+
+    /// Member to remove
     pub member: String,
 }
 
@@ -41,11 +49,16 @@ impl CommandExecute for ZRemCommand {
     }
 }
 
-/// Команда ZRANGE — возвращает элементы по возрастанию score.
+/// Retrieves members from a sorted set in ascending score order.
 #[derive(Debug)]
 pub struct ZRangeCommand {
+    /// Key identifying the target sorted set
     pub key: String,
+
+    /// Starting rank of the requested range
     pub start: i64,
+
+    /// Ending rank of the requested range
     pub stop: i64,
 }
 
@@ -62,10 +75,13 @@ impl CommandExecute for ZRangeCommand {
     }
 }
 
-/// Команда ZSCORE — возвращает score для указанного элемента.
+/// Retrieves the score associated with a sorted set member.
 #[derive(Debug)]
 pub struct ZScoreCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Member whose score will be retrieved.
     pub member: String,
 }
 
@@ -82,9 +98,10 @@ impl CommandExecute for ZScoreCommand {
     }
 }
 
-/// Команда ZCARD — возвращает количество элементов в упорядоченном множестве.
+/// Returns the number of members in a sorted set.
 #[derive(Debug)]
 pub struct ZCardCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
 }
 
@@ -101,11 +118,16 @@ impl CommandExecute for ZCardCommand {
     }
 }
 
-/// Команда ZREVRANGE — возвращает диапазон элементов по убыванию балла.
+/// Retrieves members from a sorted set in descending score order.
 #[derive(Debug)]
 pub struct ZRevRangeCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Starting rank of the requested range.
     pub start: i64,
+
+    /// Ending rank of the requested range.
     pub stop: i64,
 }
 
@@ -122,10 +144,13 @@ impl CommandExecute for ZRevRangeCommand {
     }
 }
 
-/// Команда ZRANK — возвращает индекс элемента по возрастанию score.
+/// Retrieves the zero-based rank of a member in ascending score order.
 #[derive(Debug)]
 pub struct ZRankCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Member whose rank will be retrieved.
     pub member: String,
 }
 
@@ -142,10 +167,13 @@ impl CommandExecute for ZRankCommand {
     }
 }
 
-/// Команда ZREVRANK — возвращает индекс элемента по убыванию score.
+/// Retrieves the zero-based rank of a member in descending score order.
 #[derive(Debug)]
 pub struct ZRevRankCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Member whose reverse rank will be retrieved.
     pub member: String,
 }
 
@@ -162,12 +190,16 @@ impl CommandExecute for ZRevRankCommand {
     }
 }
 
-/// Команда ZCOUNT — возвращает количество элементов, score которых в диапазоне
-/// [min, max].
+/// Counts sorted set members whose scores fall within a specified range.
 #[derive(Debug)]
 pub struct ZCountCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Lower bound of the score range.
     pub min: f64,
+
+    /// Upper bound of the score range.
     pub max: f64,
 }
 
@@ -184,11 +216,16 @@ impl CommandExecute for ZCountCommand {
     }
 }
 
-/// Команда ZINCRBY — увеличивает score элемента на заданное значение.
+/// Increments the score of a sorted set member.
 #[derive(Debug)]
 pub struct ZIncrByCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Member whose score will be incremented.
     pub member: String,
+
+    /// Amount by which to adjust the member's score.
     pub increment: f64,
 }
 
@@ -205,11 +242,16 @@ impl CommandExecute for ZIncrByCommand {
     }
 }
 
-/// Команда ZRANGEBYSCORE — возвращает элементы с score в диапазоне [min, max].
+/// Retrieves sorted set members whose scores fall within a specified range.
 #[derive(Debug)]
 pub struct ZRangeByScoreCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Lower bound of the score range.
     pub min: f64,
+
+    /// Upper bound of the score range.
     pub max: f64,
 }
 
@@ -226,11 +268,16 @@ impl CommandExecute for ZRangeByScoreCommand {
     }
 }
 
-/// Команда ZRANGEBYLEX — возвращает элементы в лексикографическом диапазоне.
+/// Retrieves sorted set members within a lexicographical range.
 #[derive(Debug)]
 pub struct ZRangeByLexCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Lower bound of the lexicographical range.
     pub min: String,
+
+    /// Upper bound of the lexicographical range.
     pub max: String,
 }
 
@@ -247,11 +294,13 @@ impl CommandExecute for ZRangeByLexCommand {
     }
 }
 
-/// Команда ZUNIONSTORE — объединяет несколько ZSET и сохраняет результат в
-/// dest.
+/// Computes the union of multiple sorted sets and stores the result.
 #[derive(Debug)]
 pub struct ZUnionStoreCommand {
+    /// Key under which the resulting sorted set will be stored.
     pub destination: String,
+
+    /// Keys identifying the sorted sets to combine.
     pub keys: Vec<String>,
 }
 
@@ -268,10 +317,13 @@ impl CommandExecute for ZUnionStoreCommand {
     }
 }
 
-/// Команда ZINTERSTORE — пересечение нескольких ZSET.
+/// Computes the intersection of multiple sorted sets and stores the result.
 #[derive(Debug)]
 pub struct ZInterStoreCommand {
+    /// Key under which the resulting sorted set will be stored.
     pub destination: String,
+
+    /// Keys identifying the sorted sets to intersect.
     pub keys: Vec<String>,
 }
 
@@ -288,10 +340,13 @@ impl CommandExecute for ZInterStoreCommand {
     }
 }
 
-/// Команда ZPOPMIN — удаляет и возвращает элемент с минимальным score.
+/// Removes and retrieves members with the lowest scores from a sorted set.
 #[derive(Debug)]
 pub struct ZPopMinCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Optional maximum number of members to remove and return.
     pub count: Option<usize>,
 }
 
@@ -308,10 +363,13 @@ impl CommandExecute for ZPopMinCommand {
     }
 }
 
-/// Команда ZPOPMAX — удаляет и возвращает элемент с максимальным score.
+/// Removes and retrieves members with the highest scores from a sorted set.
 #[derive(Debug)]
 pub struct ZPopMaxCommand {
+    /// Key identifying the target sorted set.
     pub key: String,
+
+    /// Optional maximum number of members to remove and return.
     pub count: Option<usize>,
 }
 

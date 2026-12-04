@@ -1,9 +1,12 @@
 use crate::{CommandExecute, QuickList, Sds, StorageEngine, StoreError, Value};
 
-/// Команда LPUSH — добавляет элемент в начало списка.
+/// Inserts an element at the beginning of a list.
 #[derive(Debug)]
 pub struct LPushCommand {
+    /// Key identifying the list
     pub key: String,
+
+    /// Element to insert
     pub value: String,
 }
 
@@ -23,7 +26,7 @@ impl CommandExecute for LPushCommand {
 
         list.push_front(element);
 
-        let len = list.len() as i64;
+        let len = i64::try_from(list.len()).map_err(|_| StoreError::InvalidType)?;
 
         store.set(&key, Value::List(list))?;
 
@@ -35,10 +38,13 @@ impl CommandExecute for LPushCommand {
     }
 }
 
-/// Команда RPUSH — добавляет элемент в конец списка.
+/// Inserts an element at the end of a list.
 #[derive(Debug)]
 pub struct RPushCommand {
+    /// Key identifying the list.
     pub key: String,
+
+    /// Element to insert.
     pub value: String,
 }
 
@@ -58,7 +64,7 @@ impl CommandExecute for RPushCommand {
 
         list.push_back(element);
 
-        let len = list.len() as i64;
+        let len = i64::try_from(list.len()).map_err(|_| StoreError::InvalidType)?;
 
         store.set(&key, Value::List(list))?;
 
@@ -70,9 +76,10 @@ impl CommandExecute for RPushCommand {
     }
 }
 
-/// Команда LPOP — удаляет и возвращает первый элемент списка.
+/// Removes and returns the first element of a list.
 #[derive(Debug)]
 pub struct LPopCommand {
+    /// Key identifying the list.
     pub key: String,
 }
 
@@ -102,9 +109,10 @@ impl CommandExecute for LPopCommand {
     }
 }
 
-/// Команда RPOP — удаляет и возвращает последний элемент списка.
+/// Removes and returns the last element of a list.
 #[derive(Debug)]
 pub struct RPopCommand {
+    /// Key identifying the list.
     pub key: String,
 }
 
@@ -134,9 +142,10 @@ impl CommandExecute for RPopCommand {
     }
 }
 
-/// Команда LLEN — возвращает длину списка.
+/// Returns the number of elements in a list.
 #[derive(Debug)]
 pub struct LLenCommand {
+    /// Key identifying the list.
     pub key: String,
 }
 
@@ -148,7 +157,11 @@ impl CommandExecute for LLenCommand {
         let key = Sds::from_str(&self.key);
 
         match store.get(&key)? {
-            Some(Value::List(list)) => Ok(Value::Int(list.len() as i64)),
+            Some(Value::List(list)) => {
+                let len = i64::try_from(list.len()).map_err(|_| StoreError::InvalidType)?;
+
+                Ok(Value::Int(len))
+            }
             Some(_) => Err(StoreError::InvalidType),
             None => Ok(Value::Int(0)),
         }
@@ -159,15 +172,22 @@ impl CommandExecute for LLenCommand {
     }
 }
 
-/// Команда LRANGE — возвращает диапазон элементов списка.
+/// Returns a range of elements from a list.
 #[derive(Debug)]
 pub struct LRangeCommand {
+    /// Key identifying the list.
     pub key: String,
+
+    /// Zero-based starting index, or an offset from the end when negative.
     pub start: i64,
+
+    /// Inclusive ending index, or an offset from the end when negative.
     pub stop: i64,
 }
 
 impl CommandExecute for LRangeCommand {
+    #[allow(clippy::cast_possible_wrap)]
+    #[allow(clippy::cast_sign_loss)]
     fn execute(
         &self,
         store: &mut StorageEngine,
@@ -205,11 +225,16 @@ impl CommandExecute for LRangeCommand {
     }
 }
 
-/// Команда LSET — устанавливает значение элемента списка по индексу.
+/// Replaces the element at a specified list index.
 #[derive(Debug)]
 pub struct LSetCommand {
+    /// Key identifying the list.
     pub key: String,
+
+    /// Zero-based index of the element to replace.
     pub index: i64,
+
+    /// Replacement value.
     pub value: String,
 }
 
@@ -226,11 +251,19 @@ impl CommandExecute for LSetCommand {
     }
 }
 
-/// Команда LREM — удаляет элементы из списка по значению.
+/// Removes matching elements from a list.
 #[derive(Debug)]
 pub struct LRemCommand {
+    /// Key identifying the list.
     pub key: String,
+
+    /// Number of matching elements to remove.
+    ///
+    /// A positive value removes elements from the head, a negative value
+    /// removes elements from the tail, and zero removes all matching elements.
     pub count: i64,
+
+    /// Value to match when removing elements.
     pub value: String,
 }
 

@@ -1,15 +1,8 @@
-//! SAX-style streaming parser для ZDB дампов.
+//! SAX-style streaming parser for ZDB dumps.
 //!
-//! Этот модуль предоставляет event-driven архитектуру для парсинга дампов без
-//! загрузки всего содержимого в память.
-//!
-//! # Архитектура
-//!
-//! Парсер читает дамп порциями и вызывает callback'и для каждого события:
-//! - `on_header()` - начало дампа с версией
-//! - `on_entry()` - каждая пара ключ-значение
-//! - `on_end()` - конец дампа
-//! - `on_error()` - ошибка парсинга (опционально recoverable)
+//! Emits [`ParseEvent`]s while reading a dump, letting [`ParseHandler`]
+//! implementations collect, count, filter, transform, or otherwise process
+//! entries without loading the whole dump into memory.
 
 use std::io::{self, BufReader, Read, Write};
 
@@ -22,153 +15,191 @@ use crate::{
     Sds, Value,
 };
 
-/// Трейт для обработки событий парсинга.
+/// Trait for handling parser events.
 pub trait ParseHandler {
-    /// Вызывается для каждого события парсинга.
+    /// Called for each parsing event.
     ///
     /// # Errors
+    ///
+    /// Returns an error to abort parsing or to signal that event handling
+    /// failed.
     fn handle_event(
         &mut self,
         event: ParseEvent,
     ) -> ZumicResult<()>;
 
-    /// Должен ли парсер продолжать работу после recoverable ошибки?
+    /// Whether the parser should continue after a recoverable error.
     fn should_continue_on_error(&self) -> bool {
         false
     }
 
-    /// Вызывается в конце парсинга для финализации.
+    /// Called at the end of parsing to finalize the handler.
     ///
     /// # Errors
+    ///
+    /// Returns an error if finalization fails.
     fn finalize(&mut self) -> ZumicResult<()> {
         Ok(())
     }
 }
 
-/// Reader обёртка для вычисления CRC32 на лету.
-///
-/// Обновляет hasher при каждом чтении, не требуя загрузки всех данных.
+/// Reader wrapper that computes a running CRC32 checksum.
 pub struct Crc32Read<R: Read> {
+    /// Inner reader.
     inner: R,
+
+    /// Running CRC32 hasher.
     hasher: crc32fast::Hasher,
+
+    /// Number of bytes read so far.
     bytes_read: u64,
 }
 
-/// События, генерируемые парсером во время обработки дампа.
+/// Events emitted by the parser while processing a dump.
 #[derive(Debug, Clone)]
 pub enum ParseEvent {
-    /// Начало дампа с информацией о версии
+    /// Start of a dump with version information.
     Header {
+        /// Version of the dump.
         version: FormatVersion,
+
+        /// Compatibility details for the dump.
         compatibility: CompatibilityInfo,
     },
-    /// Найдена пара ключ-значение
-    Entry { key: Sds, value: Value },
-    /// Конец дампа (успешное завершение)
+
+    /// A key-value pair was found.
+    Entry {
+        /// Entry key.
+        key: Sds,
+
+        /// Entry value.
+        value: Value,
+    },
+
+    /// End of the dump (successful completion).
     End,
-    /// Ошибка парсинга (может быть recoverable)
+
+    /// Parsing error (may be recoverable).
     Error {
+        /// Error message.
         error: String,
+
+        /// Key associated with the error, if any.
         key: Option<Sds>,
+
+        /// Byte offset of the error, if known.
         offset: Option<u64>,
+
+        /// Whether the error is recoverable.
         recoverable: bool,
     },
 }
 
-/// Статистика парсинга дампа.
+/// Statistics for a dump parse.
 #[derive(Debug, Clone, Default)]
 pub struct ParseStats {
-    /// Кол-во байт прочитано
+    /// Number of bytes read.
     pub bytes_read: u64,
 
-    /// Кол-во успешно обработанных записей
+    /// Number of successfully processed records.
     pub records_parsed: u64,
 
-    /// Кол-во ошибок парсинга
+    /// Number of parsing errors.
     pub errors_count: u64,
 
-    /// Кол-во пропущенных записей
+    /// Number of skipped records.
     pub skipped_records: u64,
 
-    /// Версия дампа
+    /// Version of the dump.
     pub version: Option<FormatVersion>,
 }
 
-/// SAX-style streaming parser для ZDB дампов.
-///
-/// Читает дамп порциями и вызывает hander для каждого события.
-/// Не загружает весь дамп в память.
+/// SAX-style streaming parser for ZDB dumps.
 pub struct StreamingParser<R: Read> {
+    /// Buffered source reader.
     reader: BufReader<R>,
+
+    /// Version detected from the dump header.
     version: Option<FormatVersion>,
+
+    /// Parse statistics.
     stats: ParseStats,
+
+    /// Version of the reader used for compatibility checks.
     reader_version: FormatVersion,
 }
 
-/// Handler для сбора всех записей в Vec (обратная совместимость).
-///
-/// Эквивалентен старому `read_dump()`.
+/// Handler that collects all records into a `Vec` (backward compatible).
 #[derive(Debug, Default)]
 pub struct CollectHandler {
+    /// Collected key-value pairs.
     items: Vec<(Sds, Value)>,
 }
 
-/// Handler для подсчёта статистики без загрузки значений.
-///
-/// Собирает информацию о дампе без десериализации значений.
+/// Handler that gathers statistics without retaining values.
 #[derive(Debug, Default)]
 pub struct CountHandler {
+    /// Total number of entries seen.
     total_entries: u64,
+
+    /// Lengths of the keys seen.
     key_lengths: Vec<usize>,
+
+    /// Version detected from the dump header.
     version: Option<FormatVersion>,
 }
 
-/// Handler для фильтрации записей по ключу.
-///
-/// Загружает в память только записи, удовлетворяющие предикату.
+/// Handler that filters records by key.
 pub struct FilterHandler<F>
 where
     F: Fn(&Sds) -> bool,
 {
+    /// Predicate deciding which keys to keep.
     predicate: F,
+
+    /// Matching key-value pairs.
     items: Vec<(Sds, Value)>,
 }
 
-/// Handler с callback ф-ей для каждой записи.
-///
-/// Позволяет обрабатывать записи без создания custom handler.
+/// Handler that invokes a callback for each record.
 pub struct CallbackHandler<F>
 where
     F: FnMut(Sds, Value) -> ZumicResult<()>,
 {
+    /// Callback invoked per entry.
     callback: F,
 }
 
-/// Handler для записи в другой дамп с трансформацией.
+/// Handler that writes a transformed dump to another writer.
 pub struct TransformHandler<W, F>
 where
     W: Write,
     F: Fn(&Sds, &Value) -> Option<(Sds, Value)>,
 {
+    /// Destination writer.
     writer: W,
+
+    /// Transformation applied to each entry.
     transform: F,
+
+    /// Number of entries written.
     count: u64,
 }
 
 impl CollectHandler {
-    /// Создаёт новый `CollectHandler`.
+    /// Creates a new `CollectHandler`.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Возвращает собаранные записи.
+    /// Returns the collected records.
     #[must_use]
     pub fn items(&self) -> &[(Sds, Value)] {
         &self.items
     }
 
-    /// Забирает собранные записи.
+    /// Consumes the handler and returns the collected records.
     #[must_use]
     pub fn into_items(self) -> Vec<(Sds, Value)> {
         self.items
@@ -176,19 +207,19 @@ impl CollectHandler {
 }
 
 impl CountHandler {
-    /// Создаёт новый `CountHandler`.
+    /// Creates a new `CountHandler`.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Возвращает общее кол-во записей.
+    /// Returns the total number of records.
     #[must_use]
     pub const fn total_entries(&self) -> u64 {
         self.total_entries
     }
 
-    /// Вовзаращает среднюю дилну ключа.
+    /// Returns the average key length.
     #[must_use]
     pub fn avg_key_length(&self) -> f64 {
         if self.key_lengths.is_empty() {
@@ -198,7 +229,7 @@ impl CountHandler {
         }
     }
 
-    /// Возвращает версию дампа.
+    /// Returns the dump version.
     #[must_use]
     pub const fn version(&self) -> Option<FormatVersion> {
         self.version
@@ -206,13 +237,13 @@ impl CountHandler {
 }
 
 impl<R: Read> StreamingParser<R> {
-    /// Создаёт новый парсер из Reader.
+    /// Creates a new parser from a reader using the current format version.
     #[must_use]
     pub fn new(reader: R) -> Self {
         Self::new_with_version(reader, FormatVersion::current())
     }
 
-    /// Создаёт парсер с явно указанной версией читателя.
+    /// Creates a parser with an explicitly specified reader version.
     #[must_use]
     pub fn new_with_version(
         reader: R,
@@ -226,29 +257,32 @@ impl<R: Read> StreamingParser<R> {
         }
     }
 
-    /// Парсит дамп, вызывая handler для каждого события.
+    /// Parses the dump, invoking the handler for each event.
     ///
     /// # Errors
+    ///
+    /// Returns an error if the header is invalid, the reader and dump versions
+    /// are incompatible, the handler rejects an event, or the dump is corrupt.
     pub fn parse<H: ParseHandler>(
         &mut self,
         handler: &mut H,
     ) -> ZumicResult<()> {
-        // Читаем и валидируем заголовок
+        // Read and validate the header.
         let version = self.read_and_validate_header()?;
         self.version = Some(version);
         self.stats.version = Some(version);
 
-        // Проверяем совметсимость
+        // Check compatibility.
         let compatibility = VersionUtils::validate_compatibility(self.reader_version, version)
             .map_err(ZdbError::from)?;
 
-        // Отправляем событие Header
+        // Emit the Header event.
         handler.handle_event(ParseEvent::Header {
             version,
             compatibility: compatibility.clone(),
         })?;
 
-        // Читаем записи до EOF
+        // Read records until EOF.
         loop {
             let offset = self.stats.bytes_read;
 
@@ -256,12 +290,12 @@ impl<R: Read> StreamingParser<R> {
                 Ok(Some((key, value))) => {
                     self.stats.records_parsed += 1;
 
-                    // Отправляем событие Entry
+                    // Emit the Entry event.
                     if let Err(e) = handler.handle_event(ParseEvent::Entry {
                         key: key.clone(),
                         value,
                     }) {
-                        // Handler вернул ошибку
+                        // The handler returned an error.
                         let error_event = ParseEvent::Error {
                             error: e.to_string(),
                             key: Some(key),
@@ -274,18 +308,18 @@ impl<R: Read> StreamingParser<R> {
                     }
                 }
                 Ok(None) => {
-                    // EOF достигнут
+                    // Reached EOF.
                     break;
                 }
                 Err(e) => {
                     self.stats.errors_count += 1;
 
-                    // Проверяем, является ли ошибка recoverable
+                    // Check whether the error is recoverable.
                     let recoverable = e
                         .downcast_ref::<ZdbError>()
                         .is_some_and(ZdbError::is_recoverable);
 
-                    // Создаём событие ошибки
+                    // Build the error event.
                     let error_event = ParseEvent::Error {
                         error: e.to_string(),
                         key: None,
@@ -295,7 +329,7 @@ impl<R: Read> StreamingParser<R> {
 
                     handler.handle_event(error_event.clone())?;
 
-                    // Решаем продолжать ли
+                    // Decide whether to continue.
                     if !handler.should_continue_on_error() {
                         return Err(e);
                     }
@@ -304,34 +338,40 @@ impl<R: Read> StreamingParser<R> {
             }
         }
 
-        // Отправляем событие End
+        // Emit the End event.
         handler.handle_event(ParseEvent::End)?;
 
-        // Финализация
+        // Finalize the handler.
         handler.finalize()?;
 
         Ok(())
     }
 
-    /// Возвращает статистику парсинга.
+    /// Returns the parse statistics.
     pub const fn stats(&self) -> &ParseStats {
         &self.stats
     }
 
-    /// Возвращает версию дампа (если заголовок был прочитан).
+    /// Returns the dump version, if the header has been read.
     pub const fn version(&self) -> Option<FormatVersion> {
         self.version
     }
 
-    /// Потребляет парсер и возвращает внутренний `BufReader<R>`.
+    /// Consumes the parser and returns the inner `BufReader<R>`.
     pub fn into_inner(self) -> BufReader<R> {
         self.reader
     }
 
+    /// Reads and validates the dump header, returning its version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the magic number or version byte is invalid or the
+    /// input ends prematurely.
     fn read_and_validate_header(&mut self) -> ZumicResult<FormatVersion> {
         let start_offset = self.stats.bytes_read;
 
-        // Читаем magic number
+        // Read the magic number.
         let mut magic = [0u8; 3];
         self.reader
             .read_exact(&mut magic)
@@ -352,7 +392,7 @@ impl<R: Read> StreamingParser<R> {
             }
         );
 
-        // Читаем версию
+        // Read the version.
         let mut version_bytes = [0u8; 1];
         self.reader
             .read_exact(&mut version_bytes)
@@ -370,23 +410,34 @@ impl<R: Read> StreamingParser<R> {
         Ok(version)
     }
 
+    /// Reads the next entry, or `None` at `TAG_EOF`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the key length is malformed or too large, the input
+    /// ends prematurely, or the value cannot be decoded.
+    #[allow(clippy::too_many_lines)]
     fn read_next_entry(
         &mut self,
         version: FormatVersion,
         offset: u64,
     ) -> ZumicResult<Option<(Sds, Value)>> {
-        // Пытаемся прочитать первый байт
+        const MAX_KEY_SIZE: usize = 512 * 1024 * 1024; // 512 MB.
+
+        // Try to read the first byte.
         let mut peek = [0u8; 1];
+
         match self.reader.read_exact(&mut peek) {
-            Ok(_) => {
-                // успешно прочли байт - учитываем
+            Ok(()) => {
+                // Successfully read a byte; account for it.
                 self.stats.bytes_read += 1;
             }
             Err(ref e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                // Если до этого не было разобрано ни одной записи — считаем это корректным EOF.
+                // If no records have been parsed yet, treat this as a valid EOF.
                 if self.stats.records_parsed == 0 {
                     return Ok(None);
                 }
+
                 return Err(ZdbError::UnexpectedEof {
                     context: "expecting next entry".to_string(),
                     offset: Some(offset),
@@ -399,29 +450,30 @@ impl<R: Read> StreamingParser<R> {
             Err(e) => return Err(StackError::from(e)),
         }
 
-        // Проверяем на TAG_EOF
+        // Check for `TAG_EOF`.
         if peek[0] == TAG_EOF {
             return Ok(None);
         }
 
-        // Переменная для количества байт, занятых полем длины (включая прочитанный
-        // peek[0])
+        // Number of bytes occupied by the length field (including the already
+        // read `peek[0]`).
         let mut length_field_bytes: usize;
 
-        // Читаем длину ключа: для V3 — varint (первый байт уже в peek[0]), для V1/V2 —
-        // 4-байтовый big-endian (первый байт уже в peek[0]).
+        // Read the key length: for V3 a varint (the first byte is already in
+        // `peek[0]`), for V1/V2 a 4-byte big-endian integer (the first byte is
+        // already in `peek[0]`).
         let key_len = if version.uses_varint() {
-            // V3: обработка varint, первый байт в peek[0]
-            length_field_bytes = 1; // уже прочитанный байт
+            // V3: varint handling, with the first byte in `peek[0]`.
+            length_field_bytes = 1; // Already-read byte.
 
             let mut value = u32::from(peek[0] & 0x7F);
 
             if (peek[0] & 0x80) == 0 {
-                // одно-байтовый varint
+                // Single-byte varint.
                 value as usize
             } else {
                 let mut shift = 7;
-                let mut consumed = 1usize; // уже прочитанный байт
+                let mut consumed = 1usize; // Already-read byte.
 
                 loop {
                     let mut b = [0u8; 1];
@@ -435,7 +487,7 @@ impl<R: Read> StreamingParser<R> {
                             expected_bytes: Some(1),
                             got_bytes: Some(0),
                         })?;
-                    // учёт прочитанного continuation-байта
+                    // Account for the read continuation byte.
                     self.stats.bytes_read += 1;
 
                     consumed += 1;
@@ -451,7 +503,8 @@ impl<R: Read> StreamingParser<R> {
 
                     shift += 7;
 
-                    // защита: varint для u32 не должен быть длиннее MAX_VARINT_LEN
+                    // Guard: a varint for a `u32` must not exceed
+                    // `MAX_VARINT_LEN` bytes.
                     if consumed >= varint::MAX_VARINT_LEN {
                         return Err(ZdbError::ParseError {
                             structure: "varint".to_string(),
@@ -469,7 +522,7 @@ impl<R: Read> StreamingParser<R> {
                 value as usize
             }
         } else {
-            // V1/V2: фиксированный 4-байтовый big-endian length
+            // V1/V2: fixed 4-byte big-endian length.
             let mut len_buf = [0u8; 4];
 
             len_buf[0] = peek[0];
@@ -483,15 +536,14 @@ impl<R: Read> StreamingParser<R> {
                     expected_bytes: Some(4),
                     got_bytes: Some(1),
                 })?;
-            // учли дополнительные 3 байта
+
+            // Account for the additional 3 bytes.
             self.stats.bytes_read += 3;
 
             length_field_bytes = 4;
 
             u32::from_be_bytes(len_buf) as usize
         };
-
-        const MAX_KEY_SIZE: usize = 512 * 1024 * 1024; // 512МБ
 
         ensure!(
             key_len <= MAX_KEY_SIZE,
@@ -504,8 +556,9 @@ impl<R: Read> StreamingParser<R> {
             }
         );
 
-        // Читаем ключ
+        // Read the key.
         let mut key_bytes = vec![0u8; key_len];
+
         self.reader
             .read_exact(&mut key_bytes)
             .map_err(|_| ZdbError::UnexpectedEof {
@@ -515,14 +568,13 @@ impl<R: Read> StreamingParser<R> {
                 expected_bytes: Some(key_len as u64),
                 got_bytes: Some(0),
             })?;
+
         self.stats.bytes_read += key_len as u64;
 
         let key = Sds::from_vec(key_bytes);
         let key_str = String::from_utf8_lossy(key.as_bytes()).to_string();
-
-        // Вычисляем offset значения: исходный offset + длина поля длины + длина ключа
+        // Compute the value offset: base offset + length field + key length.
         let value_offset = offset + length_field_bytes as u64 + key_len as u64;
-
         let value =
             read_value_with_version(&mut self.reader, version, Some(&key_str), value_offset)?;
 
@@ -531,7 +583,7 @@ impl<R: Read> StreamingParser<R> {
 }
 
 impl<R: Read> Crc32Read<R> {
-    /// Создаёт новый `Crc32Read`.
+    /// Creates a new `Crc32Read`.
     pub fn new(inner: R) -> Self {
         Self {
             inner,
@@ -540,25 +592,26 @@ impl<R: Read> Crc32Read<R> {
         }
     }
 
-    /// Возвращает (inner, crc) - потребляет self.
+    /// Consumes the wrapper and returns `(inner, crc)`.
     pub fn into_inner_and_finalize(self) -> (R, u32) {
         let crc = self.hasher.finalize();
 
         (self.inner, crc)
     }
 
-    /// Возвращает текущее кол-во прочитанных байт.
+    /// Returns the number of bytes read so far.
     pub const fn bytes_read(&self) -> u64 {
         self.bytes_read
     }
 
-    /// Текущий (не финализированный) CRC.
+    /// Returns the current (not yet finalized) CRC.
     pub fn current_crc(&self) -> u32 {
         self.hasher.clone().finalize()
     }
 }
 
 impl ParseHandler for CollectHandler {
+    /// Pushes each `Entry` event into the internal collection.
     fn handle_event(
         &mut self,
         event: ParseEvent,
@@ -575,7 +628,7 @@ impl<F> FilterHandler<F>
 where
     F: Fn(&Sds) -> bool,
 {
-    /// Создаёт handler с предикатом фильтрации.
+    /// Creates a handler with the given filtering predicate.
     pub const fn new(predicate: F) -> Self {
         Self {
             predicate,
@@ -583,12 +636,12 @@ where
         }
     }
 
-    /// Возвращает отфильтрованные записи.
+    /// Returns the filtered records.
     pub fn items(&self) -> &[(Sds, Value)] {
         &self.items
     }
 
-    /// Забирает отфильтрованные записи.
+    /// Consumes the handler and returns the filtered records.
     pub fn into_items(self) -> Vec<(Sds, Value)> {
         self.items
     }
@@ -598,6 +651,7 @@ impl<F> ParseHandler for FilterHandler<F>
 where
     F: Fn(&Sds) -> bool,
 {
+    /// Keeps `Entry` events whose key matches the predicate.
     fn handle_event(
         &mut self,
         event: ParseEvent,
@@ -613,6 +667,7 @@ where
 }
 
 impl ParseHandler for CountHandler {
+    /// Records the header version and accumulates entry/key statistics.
     fn handle_event(
         &mut self,
         event: ParseEvent,
@@ -636,7 +691,7 @@ impl<F> CallbackHandler<F>
 where
     F: FnMut(Sds, Value) -> ZumicResult<()>,
 {
-    /// Создаёт handler с callback ф-ей.
+    /// Creates a handler with the given per-entry callback.
     pub const fn new(callback: F) -> Self {
         Self { callback }
     }
@@ -646,6 +701,7 @@ impl<F> ParseHandler for CallbackHandler<F>
 where
     F: FnMut(Sds, Value) -> ZumicResult<()>,
 {
+    /// Invokes the callback for each `Entry` event.
     fn handle_event(
         &mut self,
         event: ParseEvent,
@@ -663,7 +719,7 @@ where
     W: Write,
     F: Fn(&Sds, &Value) -> Option<(Sds, Value)>,
 {
-    /// Создаёт handler для трансформации и записи.
+    /// Creates a handler that transforms entries and writes them out.
     pub const fn new(
         writer: W,
         transform: F,
@@ -675,7 +731,7 @@ where
         }
     }
 
-    /// Возвращает кол-во записанных записей.
+    /// Returns the number of records written.
     pub const fn count(&self) -> u64 {
         self.count
     }
@@ -686,13 +742,14 @@ where
     W: Write,
     F: Fn(&Sds, &Value) -> Option<(Sds, Value)>,
 {
+    /// Writes the header, transformed entries, and the EOF marker.
     fn handle_event(
         &mut self,
         event: ParseEvent,
     ) -> ZumicResult<()> {
         match event {
             ParseEvent::Header { version, .. } => {
-                // Записываем заголовок
+                // Write the header.
                 self.writer
                     .write_all(FILE_MAGIC)
                     .context("Failed to write magic")?;
@@ -701,22 +758,25 @@ where
                     .context("Failed to write version")?;
             }
             ParseEvent::Entry { key, value } => {
-                // Применяем трансформацию
+                // Apply the transformation.
                 if let Some((new_key, new_value)) = (self.transform)(&key, &value) {
                     let kb = new_key.as_bytes();
+
                     self.writer
                         .write_u32::<BigEndian>(kb.len() as u32)
                         .context("Failed to write key length")?;
                     self.writer.write_all(kb).context("Failed to write key")?;
+
                     write_value(&mut self.writer, &new_value).context("Failed to write value")?;
+
                     self.count += 1;
                 }
             }
             ParseEvent::End => {
-                // Записываем EOF
+                // Write EOF.
                 self.writer.write_all(&[TAG_EOF])?;
             }
-            _ => {}
+            ParseEvent::Error { .. } => {}
         }
 
         Ok(())
@@ -724,11 +784,13 @@ where
 }
 
 impl<R: Read> Read for Crc32Read<R> {
+    /// Reads from the inner reader and updates the running CRC32.
     fn read(
         &mut self,
         buf: &mut [u8],
     ) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
+
         if n > 0 {
             self.hasher.update(&buf[..n]);
             self.bytes_read += n as u64;

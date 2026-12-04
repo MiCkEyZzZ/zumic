@@ -1,3 +1,9 @@
+//! Dynamically typed value type used by the storage engine.
+//!
+//! Defines [`Value`], the tagged union covering strings, numbers, collections,
+//! bitmaps, and streams, together with ZDB binary serialization and typed
+//! accessor helpers.
+
 use std::{collections::HashSet, io::Cursor};
 
 use ordered_float::OrderedFloat;

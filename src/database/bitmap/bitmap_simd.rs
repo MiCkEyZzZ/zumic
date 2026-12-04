@@ -1,27 +1,44 @@
+//! SIMD-accelerated population count (popcount) for bitmaps.
+//!
+//! Exposes runtime CPU feature detection through [`CpuFeatures`] and several
+//! bitcount strategies through [`BitcountStrategy`]. The public functions are
+//! safe wrappers that fall back to a portable lookup-table implementation when
+//! the required CPU features are unavailable.
+
 use crate::database::BIT_COUNT_TABLE;
 
-/// Стратегия вычисления кол-ва установленных битов.
+/// Strategy used to count the number of set bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BitcountStrategy {
-    /// Таблица поиска (базовый вариант, всегда доступен)
+    /// Byte lookup table, which is available on all supported platforms.
     LookupTable,
-    /// Инструкция POPCNT (`x86_64` с SSE4.2)
+
+    /// The `POPCNT` instruction on `x86_64` processors that support the
+    /// feature.
     Popcnt,
-    /// AVX2 SIMD (256-битные векторы)
+
+    /// AVX2 SIMD instructions operating on 256-bit vectors.
     Avx2,
 }
 
-/// Результат обнаружения возможностей процессора.
+/// CPU capabilities relevant to bitcount optimization.
 #[derive(Debug, Clone, Copy)]
 pub struct CpuFeatures {
-    /// Наличие инструкции POPCNT
+    /// Whether the CPU supports the `POPCNT` instruction.
     pub has_popcnt: bool,
-    /// Наличие AVX2
+
+    /// Whether the CPU supports AVX2 instructions.
     pub has_avx2: bool,
 }
 
 impl CpuFeatures {
-    /// Определяет доступные возможности процессора во время выполнения.
+    /// Detects the available CPU capabilities at runtime.
+    ///
+    /// On non-x86_64 targets, both feature flags are set to `false`.
+    ///
+    /// # Returns
+    ///
+    /// A [`CpuFeatures`] value describing the detected capabilities.
     #[must_use]
     pub fn detect() -> Self {
         #[cfg(target_arch = "x86_64")]
@@ -41,7 +58,15 @@ impl CpuFeatures {
         }
     }
 
-    /// Возвращает наиболее подходящую доступную стратегию подсчёта битов.
+    /// Returns the most suitable bitcount strategy supported by the CPU.
+    ///
+    /// AVX2 is preferred over `POPCNT`, with the lookup table used as the
+    /// portable fallback.
+    ///
+    /// # Returns
+    ///
+    /// The highest-priority available [`BitcountStrategy`].
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn best_strategy(&self) -> BitcountStrategy {
         if self.has_avx2 {
@@ -54,7 +79,18 @@ impl CpuFeatures {
     }
 }
 
-/// Базовый подсчёт битов с использованием таблицы поиска.
+/// Counts the number of set bits using a byte lookup table.
+///
+/// Each byte is mapped to its population count through
+/// [`BIT_COUNT_TABLE`].
+///
+/// # Parameters
+///
+/// - `bytes`: The byte slice to process.
+///
+/// # Returns
+///
+/// The total number of set bits in `bytes`.
 #[must_use]
 #[inline]
 pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
@@ -64,13 +100,26 @@ pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
         .sum()
 }
 
-/// Безопасная оболочка для подсчёта битов с использованием POPCNT.
+/// Counts set bits using the `POPCNT` instruction when available.
+///
+/// Falls back to the lookup-table implementation if the CPU does not support
+/// `POPCNT` or the target architecture is not `x86_64`.
+///
+/// # Parameters
+///
+/// - `bytes`: The byte slice to process.
+///
+/// # Returns
+///
+/// The total number of set bits in `bytes`.
 #[must_use]
 #[inline]
 pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("popcnt") {
+            // SAFETY: Runtime feature detection confirms that the CPU supports
+            // POPCNT before calling the target-feature-specific implementation.
             unsafe { bitcount_popcnt_impl(bytes) }
         } else {
             bitcount_lookup_table(bytes)
@@ -83,12 +132,25 @@ pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
     }
 }
 
-/// Безопасная обёртка для подсчёта битов с использованием AVX2.
+/// Counts set bits using AVX2 SIMD instructions when available.
+///
+/// Falls back to [`bitcount_popcnt`] when AVX2 is unavailable. The POPCNT
+/// wrapper provides a further fallback to the lookup-table implementation.
+///
+/// # Parameters
+///
+/// - `bytes`: The byte slice to process.
+///
+/// # Returns
+///
+/// The total number of set bits in `bytes`.
 #[must_use]
 pub fn bitcount_avx2(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("avx2") {
+            // SAFETY: Runtime feature detection confirms that the CPU supports
+            // AVX2 before calling the target-feature-specific implementation.
             unsafe { bitcount_avx2_impl(bytes) }
         } else {
             bitcount_popcnt(bytes)
@@ -101,7 +163,18 @@ pub fn bitcount_avx2(bytes: &[u8]) -> usize {
     }
 }
 
-/// Автоматический выбор и выполнение оптимальной стратегии подсчёта битов.
+/// Automatically selects the most efficient available bitcount implementation.
+///
+/// On `x86_64`, AVX2 is preferred, followed by `POPCNT` and the lookup table.
+/// Other architectures use the portable lookup-table implementation.
+///
+/// # Parameters
+///
+/// - `bytes`: The byte slice to process.
+///
+/// # Returns
+///
+/// The total number of set bits in `bytes`.
 #[must_use]
 #[inline]
 pub fn bitcount_auto(bytes: &[u8]) -> usize {
@@ -122,7 +195,19 @@ pub fn bitcount_auto(bytes: &[u8]) -> usize {
     }
 }
 
-/// Подсчёт битов с явным выбором стратегии.
+/// Counts set bits using the explicitly selected strategy.
+///
+/// The selected implementation retains its normal runtime feature checks and
+/// falls back to a supported implementation when necessary.
+///
+/// # Parameters
+///
+/// - `bytes`: The byte slice to process.
+/// - `strategy`: The bitcount strategy to use.
+///
+/// # Returns
+///
+/// The total number of set bits in `bytes`.
 #[must_use]
 pub fn bitcount_with_strategy(
     bytes: &[u8],
@@ -135,26 +220,38 @@ pub fn bitcount_with_strategy(
     }
 }
 
-/// Подсчёт битов с использованием инструкции POPCNT (`x86_64`).
+/// Counts set bits using the `POPCNT` instruction on `x86_64`.
+///
+/// Processes the input in 64-bit blocks and handles any remaining bytes
+/// through the lookup table.
+///
+/// # Safety
+///
+/// The caller must ensure that the current CPU supports the `POPCNT` feature.
+/// Calling this function without that feature is undefined behavior.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "popcnt")]
 unsafe fn bitcount_popcnt_impl(bytes: &[u8]) -> usize {
-    // Обрабатываем по 8 байт (u64) блокам, используя portable count_ones()
+    // Process eight bytes (u64) at a time using the hardware population count.
     let mut count: usize = 0;
     let mut i = 0usize;
     let len = bytes.len();
 
-    // Проходим по u64 блокам
+    // Walk over u64-sized blocks.
     while i + 8 <= len {
         let mut chunk_bytes = [0u8; 8];
-        // safe copy — alignment не важен
+
+        // Copying into a local array avoids alignment requirements.
         chunk_bytes.copy_from_slice(&bytes[i..i + 8]);
+
         let v = u64::from_le_bytes(chunk_bytes);
+
         count += v.count_ones() as usize;
+
         i += 8;
     }
 
-    // Оставшиеся байты
+    // Count any remaining bytes using the lookup table.
     while i < len {
         count += BIT_COUNT_TABLE[bytes[i] as usize] as usize;
         i += 1;
@@ -163,68 +260,98 @@ unsafe fn bitcount_popcnt_impl(bytes: &[u8]) -> usize {
     count
 }
 
-/// Подсчёт битов с использованием AVX2 SIMD (256-битные векторы)
+/// Counts set bits using AVX2 SIMD instructions on `x86_64`.
+///
+/// Processes 32 bytes per iteration using nibble-based lookup tables and
+/// accumulates the results with vector instructions. Remaining 8-byte blocks
+/// are processed with the portable `count_ones` operation, and trailing bytes
+/// are handled through the lookup table.
+///
+/// # Safety
+///
+/// The caller must ensure that the current CPU supports the AVX2 feature.
+/// Calling this function without that feature is undefined behavior.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
-    use std::arch::x86_64::{_mm256_set1_epi8, _mm256_setr_epi8};
+    use std::{
+        arch::x86_64::{_mm256_set1_epi8, _mm256_setr_epi8},
+        convert::TryFrom,
+    };
 
     let mut count = 0usize;
-    let mut ptr = bytes.as_ptr();
-    let end = unsafe { ptr.add(bytes.len()) };
+    let mut offset = 0usize;
+    let len = bytes.len();
 
-    // Таблица для подсчёта битов в 4-битных половинках байта (nibbles)
+    // Lookup table for the population count of each 4-bit nibble.
     let lookup = _mm256_setr_epi8(
         0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3,
         3, 4,
     );
     let low_mask = _mm256_set1_epi8(0x0f);
 
-    // Обрабатываем по 32 байта за раз
-    while unsafe { ptr.add(32) <= end } {
+    // Process 32 bytes per iteration.
+    while len - offset >= 32 {
         use std::arch::x86_64::{
             __m256i, _mm256_add_epi8, _mm256_and_si256, _mm256_extracti128_si256,
             _mm256_loadu_si256, _mm256_sad_epu8, _mm256_setzero_si256, _mm256_shuffle_epi8,
             _mm256_srli_epi16, _mm_extract_epi64,
         };
 
+        let ptr = bytes[offset..].as_ptr();
+
+        // SAFETY: The loop condition guarantees that at least 32 bytes remain.
+        // `_mm256_loadu_si256` explicitly supports unaligned memory addresses.
+        #[allow(clippy::cast_ptr_alignment)]
         let vec = unsafe { _mm256_loadu_si256(ptr.cast::<__m256i>()) };
-        // Разделяем на младшие и старшие половинки байта
+
+        // Split each byte into its low and high nibbles.
         let lo = _mm256_and_si256(vec, low_mask);
         let hi = _mm256_and_si256(_mm256_srli_epi16(vec, 4), low_mask);
-        // Получаем количество единиц для каждой половинки через lookup
+
+        // Count the set bits in each nibble using the lookup table.
         let popcnt_lo = _mm256_shuffle_epi8(lookup, lo);
         let popcnt_hi = _mm256_shuffle_epi8(lookup, hi);
-        // Складываем результаты
+
+        // Combine the low- and high-nibble counts.
         let sum = _mm256_add_epi8(popcnt_lo, popcnt_hi);
-        // Горизонтальная сумма с использованием SAD (сумма абсолютных разностей)
+
+        // Sum the byte counts into 64-bit lanes.
         let sad = _mm256_sad_epu8(sum, _mm256_setzero_si256());
-        // Извлекаем и аккумулируем количество единиц
+
+        // Extract and accumulate the population counts from each lane.
         let lower = _mm256_extracti128_si256(sad, 0);
         let upper = _mm256_extracti128_si256(sad, 1);
 
-        count += _mm_extract_epi64(lower, 0) as usize;
-        count += _mm_extract_epi64(lower, 1) as usize;
-        count += _mm_extract_epi64(upper, 0) as usize;
-        count += _mm_extract_epi64(upper, 1) as usize;
-        ptr = unsafe { ptr.add(32) };
+        // Each extracted value is a non-negative sum of byte population counts.
+        count += usize::try_from(_mm_extract_epi64(lower, 0))
+            .expect("AVX2 population count must be non-negative");
+        count += usize::try_from(_mm_extract_epi64(lower, 1))
+            .expect("AVX2 population count must be non-negative");
+        count += usize::try_from(_mm_extract_epi64(upper, 0))
+            .expect("AVX2 population count must be non-negative");
+        count += usize::try_from(_mm_extract_epi64(upper, 1))
+            .expect("AVX2 population count must be non-negative");
+
+        offset += 32;
     }
 
-    // Обрабатываем оставшиеся 8-байтные блоки через POPCNT
-    while unsafe { ptr.add(8) <= end } {
-        use std::arch::x86_64::_popcnt64;
+    // Process remaining 8-byte blocks without assuming POPCNT is available.
+    while len - offset >= 8 {
+        let mut chunk_bytes = [0u8; 8];
+        chunk_bytes.copy_from_slice(&bytes[offset..offset + 8]);
 
-        let chunk = unsafe { (ptr as *const u64).read_unaligned() };
-        count += unsafe { _popcnt64(chunk as i64) as usize };
-        ptr = unsafe { ptr.add(8) };
+        let chunk = u64::from_ne_bytes(chunk_bytes);
+        count += chunk.count_ones() as usize;
+
+        offset += 8;
     }
 
-    // Обрабатываем оставшиеся байты через lookup table
-    while ptr < end {
-        let byte = unsafe { *ptr };
+    // Count any remaining bytes using the lookup table.
+    for &byte in &bytes[offset..] {
         count += BIT_COUNT_TABLE[byte as usize] as usize;
-        ptr = unsafe { ptr.add(1) };
     }
+
     count
 }
 
@@ -236,6 +363,8 @@ unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
 mod tests {
     use super::*;
 
+    /// Verifies that CPU feature detection returns a supported bitcount
+    /// strategy.
     #[test]
     fn test_cpu_features() {
         let features = CpuFeatures::detect();
@@ -243,7 +372,7 @@ mod tests {
         println!("CPU Features: {features:?}");
         println!("Best strategy: {:?}", features.best_strategy());
 
-        // All platforms should at least have lookup table.
+        // Every supported platform has access to the lookup-table strategy.
         assert!(matches!(
             features.best_strategy(),
             BitcountStrategy::LookupTable | BitcountStrategy::Popcnt | BitcountStrategy::Avx2

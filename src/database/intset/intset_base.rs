@@ -1,37 +1,68 @@
-/// Внутренний тип кодирования значений в `IntSet`.
+//! Adaptive set of unique integers.
+//!
+//! Stores values in sorted vectors of `i16`, `i32`, or `i64` and upgrades the
+//! storage width automatically as larger values are inserted. Supports
+//! membership tests, insertion, removal, and ordered iteration.
+
+/// Internal value encoding used by an [`IntSet`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Encoding {
+    /// Values are stored as `i16`.
     Int16,
+
+    /// Values are stored as `i32`.
     Int32,
+
+    /// Values are stored as `i64`.
     Int64,
 }
 
-/// Итератор по всем элементам `IntSet`.
+/// Iterator over all elements of an [`IntSet`].
 pub enum IntSetIter<'a> {
+    /// Iterates over `i16` storage.
     Int16(std::slice::Iter<'a, i16>),
+
+    /// Iterates over `i32` storage.
     Int32(std::slice::Iter<'a, i32>),
+
+    /// Iterates over `i64` storage.
     Int64(std::slice::Iter<'a, i64>),
 }
 
-/// Итератор по диапазону элементов `IntSet` `[start, end]` (inclusive).
+/// Iterator over an inclusive `[start, end]` element range of an [`IntSet`].
 pub enum IntSetRangeIter<'a> {
+    /// Iterates over `i16` storage.
     Int16(std::slice::Iter<'a, i16>),
+
+    /// Iterates over `i32` storage.
     Int32(std::slice::Iter<'a, i32>),
+
+    /// Iterates over `i64` storage.
     Int64(std::slice::Iter<'a, i64>),
+
+    /// An empty range.
     Empty,
 }
 
-/// Компактное множество уникальных целых чисел с адаптивным хранением.
+/// Compact set of unique integers with adaptive storage.
 pub struct IntSet {
+    /// Active storage encoding.
     enc: Encoding,
+
+    /// Storage for `i16`-encoded values.
     data16: Vec<i16>,
+
+    /// Storage for `i32`-encoded values.
     data32: Vec<i32>,
+
+    /// Storage for `i64`-encoded values.
     data64: Vec<i64>,
 }
 
 impl IntSet {
+    /// Creates a new empty set using `i16` storage.
     #[must_use]
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             enc: Encoding::Int16,
             data16: Vec::new(),
@@ -40,7 +71,7 @@ impl IntSet {
         }
     }
 
-    /// Возвращает кол-во элементов во множестве.
+    /// Returns the number of elements in the set.
     #[must_use]
     #[inline]
     pub const fn len(&self) -> usize {
@@ -51,14 +82,14 @@ impl IntSet {
         }
     }
 
-    /// Проверяет, пустое ли множество.
+    /// Checks whether the set is empty.
     #[must_use]
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Проверяет, содержит ли значение во множестве.
+    /// Checks whether the value is present in the set.
     #[must_use]
     #[inline]
     pub fn contains(
@@ -67,31 +98,34 @@ impl IntSet {
     ) -> bool {
         match self.enc {
             Encoding::Int16 => {
-                if v < i16::MIN as i64 || v > i16::MAX as i64 {
-                    return false;
+                if let Ok(x) = i16::try_from(v) {
+                    self.data16.binary_search(&x).is_ok()
+                } else {
+                    false
                 }
-                let x = v as i16;
-                self.data16.binary_search(&x).is_ok()
             }
             Encoding::Int32 => {
-                if v < i32::MIN as i64 || v > i32::MAX as i64 {
-                    return false;
+                if let Ok(x) = i32::try_from(v) {
+                    self.data32.binary_search(&x).is_ok()
+                } else {
+                    false
                 }
-                let x = v as i32;
-                self.data32.binary_search(&x).is_ok()
             }
             Encoding::Int64 => self.data64.binary_search(&v).is_ok(),
         }
     }
 
-    /// Вставляет значение во множество.
+    /// Inserts a value into the set.
+    ///
+    /// Returns `true` if the value was newly inserted, or `false` if it was
+    /// already present.
     pub fn insert(
         &mut self,
         v: i64,
     ) -> bool {
-        let need = if v >= i16::MIN as i64 && v <= i16::MAX as i64 {
+        let need = if (i64::from(i16::MIN)..=i64::from(i16::MAX)).contains(&v) {
             Encoding::Int16
-        } else if v >= i32::MIN as i64 && v <= i32::MAX as i64 {
+        } else if (i64::from(i32::MIN)..=i64::from(i32::MAX)).contains(&v) {
             Encoding::Int32
         } else {
             Encoding::Int64
@@ -104,6 +138,7 @@ impl IntSet {
         match self.enc {
             Encoding::Int16 => {
                 let x = v as i16;
+
                 match self.data16.binary_search(&x) {
                     Ok(_) => false,
                     Err(pos) => {
@@ -114,6 +149,7 @@ impl IntSet {
             }
             Encoding::Int32 => {
                 let x = v as i32;
+
                 match self.data32.binary_search(&x) {
                     Ok(_) => false,
                     Err(pos) => {
@@ -132,32 +168,34 @@ impl IntSet {
         }
     }
 
-    /// Удаляет указанное значение из множества.
+    /// Removes the given value from the set.
+    ///
+    /// Returns `true` if the value was present and removed.
     pub fn remove(
         &mut self,
         v: i64,
     ) -> bool {
         match self.enc {
             Encoding::Int16 => {
-                if v < i16::MIN as i64 || v > i16::MAX as i64 {
-                    return false;
-                }
-                let x = v as i16;
-                if let Ok(pos) = self.data16.binary_search(&x) {
-                    self.data16.remove(pos);
-                    true
+                if let Ok(x) = i16::try_from(v) {
+                    if let Ok(pos) = self.data16.binary_search(&x) {
+                        self.data16.remove(pos);
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
             }
             Encoding::Int32 => {
-                if v < i32::MIN as i64 || v > i32::MAX as i64 {
-                    return false;
-                }
-                let x = v as i32;
-                if let Ok(pos) = self.data32.binary_search(&x) {
-                    self.data32.remove(pos);
-                    true
+                if let Ok(x) = i32::try_from(v) {
+                    if let Ok(pos) = self.data32.binary_search(&x) {
+                        self.data32.remove(pos);
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
@@ -173,7 +211,7 @@ impl IntSet {
         }
     }
 
-    /// Создаёт итератор по всем элементам множества в отсортированном порядке.
+    /// Creates an iterator over all elements in ascending order.
     #[must_use]
     #[inline]
     pub fn iter(&self) -> IntSetIter<'_> {
@@ -184,15 +222,14 @@ impl IntSet {
         }
     }
 
-    /// Создаёт обратный итератор по всем элементам множества (от большего к
-    /// меньшему).
+    /// Creates an iterator over all elements in descending order.
     #[must_use]
     #[inline]
     pub fn rev_iter(&self) -> impl DoubleEndedIterator<Item = i64> + ExactSizeIterator + '_ {
         self.iter().rev()
     }
 
-    /// Создаёт итератор по диапазону значений `[start, end]` включительно.
+    /// Creates an iterator over the inclusive `[start, end]` value range.
     #[must_use]
     pub fn iter_range(
         &self,
@@ -237,87 +274,85 @@ impl IntSet {
         }
     }
 
-    /// Находит позицию начала диапазона для значения `start` в массиве `i16`.
+    /// Finds the inclusive start index for `start` in the `i16` storage.
     #[inline]
     fn find_range_start_i16(
         &self,
         start: i64,
     ) -> usize {
-        if start < i16::MIN as i64 {
+        if start < i64::from(i16::MIN) {
             return 0;
         }
 
-        if start > i16::MAX as i64 {
+        if start > i64::from(i16::MAX) {
             return self.data16.len();
         }
 
-        let start_val = start as i16;
-        match self.data16.binary_search(&start_val) {
-            Ok(idx) => idx,
-            Err(idx) => idx,
-        }
+        let start_val = i16::try_from(start).expect("start must fit in i16");
+
+        self.data16
+            .binary_search(&start_val)
+            .unwrap_or_else(std::convert::identity)
     }
 
-    /// Находит позицию конца диапазона для значения `end` в массиве `i16`
-    /// (exclusive).
+    /// Finds the exclusive end index for `end` in the `i16` storage.
     #[inline]
     fn find_range_end_i16(
         &self,
         end: i64,
     ) -> usize {
-        if end < i16::MIN as i64 {
+        if end < i64::from(i16::MIN) {
             return 0;
         }
 
-        if end > i16::MAX as i64 {
+        if end > i64::from(i16::MAX) {
             return self.data16.len();
         }
 
-        let end_val = end as i16;
+        let end_val = i16::try_from(end).expect("end must fit in i16");
 
         match self.data16.binary_search(&end_val) {
-            Ok(idx) => idx + 1, // inclusive, так что +1
+            Ok(idx) => idx + 1, // Include the matching element.
             Err(idx) => idx,
         }
     }
 
-    /// Находит позицию начала диапазона для значения `start` в массиве `i32`.
+    /// Finds the inclusive start index for `start` in the `i32` storage.
     #[inline]
     fn find_range_start_i32(
         &self,
         start: i64,
     ) -> usize {
-        if start < i32::MIN as i64 {
+        if start < i64::from(i32::MIN) {
             return 0;
         }
 
-        if start > i32::MAX as i64 {
+        if start > i64::from(i32::MAX) {
             return self.data32.len();
         }
 
-        let start_val = start as i32;
+        let start_val = i32::try_from(start).expect("start must fit in i32");
 
         match self.data32.binary_search(&start_val) {
-            Ok(idx) => idx,
-            Err(idx) => idx,
+            Ok(idx) | Err(idx) => idx,
         }
     }
 
-    /// Находит позицию конца диапазона для значения `end` в массиве `i32`.
+    /// Finds the exclusive end index for `end` in the `i32` storage.
     #[inline]
     fn find_range_end_i32(
         &self,
         end: i64,
     ) -> usize {
-        if end < i32::MIN as i64 {
+        if end < i64::from(i32::MIN) {
             return 0;
         }
 
-        if end > i32::MAX as i64 {
+        if end > i64::from(i32::MAX) {
             return self.data32.len();
         }
 
-        let end_val = end as i32;
+        let end_val = i32::try_from(end).expect("end must fit in i32");
 
         match self.data32.binary_search(&end_val) {
             Ok(idx) => idx + 1,
@@ -325,19 +360,18 @@ impl IntSet {
         }
     }
 
-    /// Находит позицию начала диапазона для значения `start` в массиве `i64`.
+    /// Finds the inclusive start index for `start` in the `i64` storage.
     #[inline]
     fn find_range_start_i64(
         &self,
         start: i64,
     ) -> usize {
         match self.data64.binary_search(&start) {
-            Ok(idx) => idx,
-            Err(idx) => idx,
+            Ok(idx) | Err(idx) => idx,
         }
     }
 
-    /// Находит позицию конца диапазона для значения `end` в массиве `i64`.
+    /// Finds the exclusive end index for `end` in the `i64` storage.
     #[inline]
     fn find_range_end_i64(
         &self,
@@ -349,22 +383,22 @@ impl IntSet {
         }
     }
 
-    /// Расширяет внутреннее кодирование для поддержки большёго диапазона
+    /// Upgrades the internal encoding to support a wider value range.
     fn upgrade(
         &mut self,
         new_enc: Encoding,
     ) {
         match (self.enc, new_enc) {
             (Encoding::Int16, Encoding::Int32) => {
-                self.data32 = self.data16.iter().map(|&x| x as i32).collect();
+                self.data32 = self.data16.iter().copied().map(i32::from).collect();
                 self.data16.clear();
             }
             (Encoding::Int16, Encoding::Int64) => {
-                self.data64 = self.data16.iter().map(|&x| x as i64).collect();
+                self.data64 = self.data16.iter().copied().map(i64::from).collect();
                 self.data16.clear();
             }
             (Encoding::Int32, Encoding::Int64) => {
-                self.data64 = self.data32.iter().map(|&x| x as i64).collect();
+                self.data64 = self.data32.iter().copied().map(i64::from).collect();
                 self.data32.clear();
             }
             _ => {}
@@ -374,18 +408,20 @@ impl IntSet {
     }
 }
 
-impl<'a> Iterator for IntSetIter<'a> {
+impl Iterator for IntSetIter<'_> {
     type Item = i64;
 
+    /// Advances the iterator and returns the next value in ascending order.
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            IntSetIter::Int16(iter) => iter.next().map(|&x| x as i64),
-            IntSetIter::Int32(iter) => iter.next().map(|&x| x as i64),
+            IntSetIter::Int16(iter) => iter.next().map(|&x| i64::from(x)),
+            IntSetIter::Int32(iter) => iter.next().map(|&x| i64::from(x)),
             IntSetIter::Int64(iter) => iter.next().copied(),
         }
     }
 
+    /// Returns the bounds on the remaining iterator length.
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         match self {
@@ -396,7 +432,8 @@ impl<'a> Iterator for IntSetIter<'a> {
     }
 }
 
-impl<'a> ExactSizeIterator for IntSetIter<'a> {
+impl ExactSizeIterator for IntSetIter<'_> {
+    /// Returns the exact number of remaining elements.
     #[inline]
     fn len(&self) -> usize {
         match self {
@@ -407,37 +444,41 @@ impl<'a> ExactSizeIterator for IntSetIter<'a> {
     }
 }
 
-impl<'a> DoubleEndedIterator for IntSetIter<'a> {
+impl DoubleEndedIterator for IntSetIter<'_> {
+    /// Advances the iterator from the back and returns the previous value.
     #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         match self {
-            IntSetIter::Int16(iter) => iter.next_back().map(|&x| x as i64),
-            IntSetIter::Int32(iter) => iter.next_back().map(|&x| x as i64),
+            IntSetIter::Int16(iter) => iter.next_back().map(|&x| i64::from(x)),
+            IntSetIter::Int32(iter) => iter.next_back().map(|&x| i64::from(x)),
             IntSetIter::Int64(iter) => iter.next_back().copied(),
         }
     }
 }
 
-impl<'a> IntSetRangeIter<'a> {
+impl IntSetRangeIter<'_> {
+    /// Creates an empty range iterator.
     #[inline]
     const fn empty() -> Self {
         IntSetRangeIter::Empty
     }
 }
 
-impl<'a> Iterator for IntSetRangeIter<'a> {
+impl Iterator for IntSetRangeIter<'_> {
     type Item = i64;
 
+    /// Advances the iterator and returns the next value in ascending order.
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            IntSetRangeIter::Int16(iter) => iter.next().map(|&x| x as i64),
-            IntSetRangeIter::Int32(iter) => iter.next().map(|&x| x as i64),
+            IntSetRangeIter::Int16(iter) => iter.next().map(|&x| i64::from(x)),
+            IntSetRangeIter::Int32(iter) => iter.next().map(|&x| i64::from(x)),
             IntSetRangeIter::Int64(iter) => iter.next().copied(),
             IntSetRangeIter::Empty => None,
         }
     }
 
+    /// Returns the bounds on the remaining iterator length.
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         match self {
@@ -449,7 +490,8 @@ impl<'a> Iterator for IntSetRangeIter<'a> {
     }
 }
 
-impl<'a> ExactSizeIterator for IntSetRangeIter<'a> {
+impl ExactSizeIterator for IntSetRangeIter<'_> {
+    /// Returns the exact number of remaining elements.
     #[inline]
     fn len(&self) -> usize {
         match self {
@@ -461,19 +503,30 @@ impl<'a> ExactSizeIterator for IntSetRangeIter<'a> {
     }
 }
 
-impl<'a> DoubleEndedIterator for IntSetRangeIter<'a> {
+impl DoubleEndedIterator for IntSetRangeIter<'_> {
+    /// Advances the iterator from the back and returns the previous value.
     #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         match self {
-            IntSetRangeIter::Int16(iter) => iter.next_back().map(|&x| x as i64),
-            IntSetRangeIter::Int32(iter) => iter.next_back().map(|&x| x as i64),
+            IntSetRangeIter::Int16(iter) => iter.next_back().map(|&x| i64::from(x)),
+            IntSetRangeIter::Int32(iter) => iter.next_back().map(|&x| i64::from(x)),
             IntSetRangeIter::Int64(iter) => iter.next_back().copied(),
             IntSetRangeIter::Empty => None,
         }
     }
 }
 
+impl<'a> IntoIterator for &'a IntSet {
+    type Item = <IntSetIter<'a> as Iterator>::Item;
+    type IntoIter = IntSetIter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 impl Default for IntSet {
+    /// Creates an empty set by default.
     fn default() -> Self {
         Self::new()
     }
@@ -499,7 +552,7 @@ mod tests {
     #[test]
     fn test_insert_and_contains_i32() {
         let mut set = IntSet::new();
-        let val = i16::MAX as i64 + 1;
+        let val = i64::from(i16::MAX) + 1;
 
         assert!(set.insert(val));
         assert!(set.contains(val));
@@ -510,7 +563,7 @@ mod tests {
     #[test]
     fn test_insert_and_contains_i64() {
         let mut set = IntSet::new();
-        let val = i32::MAX as i64 + 1;
+        let val = i64::from(i32::MAX) + 1;
 
         assert!(set.insert(val));
         assert!(set.contains(val));
@@ -522,11 +575,11 @@ mod tests {
     fn test_encoding_upgrade_chain() {
         let mut set = IntSet::new();
 
-        assert!(set.insert(i16::MAX as i64));
+        assert!(set.insert(i64::from(i16::MAX)));
         assert_eq!(set.enc, Encoding::Int16);
-        assert!(set.insert(i16::MAX as i64 + 1));
+        assert!(set.insert(i64::from(i16::MAX) + 1));
         assert_eq!(set.enc, Encoding::Int32);
-        assert!(set.insert(i32::MAX as i64 + 1));
+        assert!(set.insert(i64::from(i32::MAX) + 1));
         assert_eq!(set.enc, Encoding::Int64);
         assert_eq!(set.len(), 3);
     }
@@ -653,7 +706,7 @@ mod tests {
     #[test]
     fn test_iter_range_i32() {
         let mut set = IntSet::new();
-        let base = i16::MAX as i64 + 1000;
+        let base = i64::from(i16::MAX) + 1000;
 
         for i in 0..10 {
             set.insert(base + i);
@@ -690,10 +743,10 @@ mod tests {
     fn test_insert_max_min_edges() {
         let mut set = IntSet::new();
         let values = [
-            i16::MIN as i64,
-            i16::MAX as i64,
-            i32::MIN as i64,
-            i32::MAX as i64,
+            i64::from(i16::MIN),
+            i64::from(i16::MAX),
+            i64::from(i32::MIN),
+            i64::from(i32::MAX),
             i64::MIN,
             i64::MAX,
         ];
@@ -748,9 +801,6 @@ mod tests {
 
         let collected: Vec<_> = set.iter().collect();
 
-        assert_eq!(
-            collected,
-            (1000..1010).map(|x| x as i64).collect::<Vec<_>>()
-        );
+        assert_eq!(collected, (1000..1010).map(i64::from).collect::<Vec<_>>());
     }
 }

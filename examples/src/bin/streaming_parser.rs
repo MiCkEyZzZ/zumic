@@ -33,7 +33,7 @@ fn example_1_collect() -> io::Result<()> {
     println!("-------------------------------");
 
     let file = File::open("test_dump.zdb")?;
-    let mut parser = StreamingParser::new(file)?;
+    let mut parser = StreamingParser::new(file);
     let mut handler = CollectHandler::new();
 
     parser.parse(&mut handler)?;
@@ -59,7 +59,7 @@ fn example_2_filter() -> io::Result<()> {
     println!("--------------------------------");
 
     let file = File::open("test_dump.zdb")?;
-    let mut parser = StreamingParser::new(file)?;
+    let mut parser = StreamingParser::new(file);
 
     // Фильтруем только ключи, начинающиеся с "user:"
     let mut handler = FilterHandler::new(|key| key.starts_with(b"user:"));
@@ -82,7 +82,7 @@ fn example_3_count() -> io::Result<()> {
     println!("----------------------------");
 
     let file = File::open("test_dump.zdb")?;
-    let mut parser = StreamingParser::new(file)?;
+    let mut parser = StreamingParser::new(file);
     let mut handler = CountHandler::new();
 
     parser.parse(&mut handler)?;
@@ -100,7 +100,7 @@ fn example_4_callback() -> io::Result<()> {
     println!("--------------------------------------");
 
     let file = File::open("test_dump.zdb")?;
-    let mut parser = StreamingParser::new(file)?;
+    let mut parser = StreamingParser::new(file);
 
     let mut sum = 0i64;
     let mut count = 0;
@@ -132,7 +132,7 @@ fn example_5_transform() -> io::Result<()> {
     let input_file = File::open("test_dump.zdb")?;
     let output_file = File::create("filtered_dump.zdb")?;
 
-    let mut parser = StreamingParser::new(input_file)?;
+    let mut parser = StreamingParser::new(input_file);
 
     // Трансформация: оставляем только пользователей и умножаем их ID на 10
     let mut handler = TransformHandler::new(output_file, |key, value| {
@@ -181,7 +181,7 @@ fn example_huge_dump() -> io::Result<()> {
     println!("Processing huge dump with constant memory usage...");
 
     let file = File::open("huge_dump.zdb")?;
-    let mut parser = StreamingParser::new(file)?;
+    let mut parser = StreamingParser::new(file);
 
     // Обрабатываем записи по одной, без загрузки всего в память
     let mut processed = 0u64;

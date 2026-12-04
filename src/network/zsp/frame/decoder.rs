@@ -9,74 +9,120 @@ use memchr::memchr;
 use super::zsp_types::ZspFrame;
 use crate::ZspDecodeError;
 
-/// Максимальная длина строки в протоколе ZSP (1 МБ).
-///
-/// Эта константа ограничивает длину строки, которая может
-/// быть передана в протоколе ZSP. Если строка превышает
-/// это значение, произойдет ошибка декодирования.
+/// Maximum length of a line in the ZSP protocol (1 MiB).
 pub const MAX_LINE_LENGTH: usize = 1024 * 1024;
 
-/// Максимальный размер [`BulkString`] (512 МБ).
-/// Эта константа ограничивает размер бинарных строк в
-/// протоколе ZSP. Если длина бинарной строки превышает
-/// это значение, декодирование завершится ошибкой.
+/// Maximum size of a [`BulkString`] payload (512 MiB).
 pub const MAX_BULK_LENGTH: usize = 512 * 1024 * 1024;
 
-/// Максимальная вложенность массивов (32 уровня).
-/// Эта константа ограничивает глубину вложенности массивов
-/// в протоколе ZSP. Превышение этого значения приведёт к
-/// ошибке декодирования.
+/// Maximum permitted array nesting depth (32 levels).
 pub const MAX_ARRAY_DEPTH: usize = 32;
 
+/// Represents the incremental state of a ZSP decoder.
 #[derive(Debug)]
 pub enum ZspDecodeState<'a> {
+    /// No frame is currently being decoded
     Initial,
+
+    /// A bulk string whose payload is only partially available
     PartialBinaryString {
+        /// Expected payload length in bytes
         len: usize,
+
+        /// Payload bytes received so far
         data: Vec<u8>,
     },
+
+    /// An array whose elements are only partially available
     PartialArray {
+        /// Total number of elements declared by the frame
         len: usize,
+
+        /// Elements decoded so far
         items: Vec<ZspFrame<'a>>,
+
+        /// Number of elements that have not yet been decoded
         remaining: usize,
     },
+
+    /// A map whose key-value pairs are only partially available
     PartialDictionary {
+        /// Total number of key-value pairs declared by the frame
         len: usize,
+
+        /// Entries decoded so far
         items: HashMap<Cow<'a, str>, ZspFrame<'a>>,
+
+        /// Number of key-value pairs that have not yet been decoded
         remaining: usize,
+
+        /// A decoded key waiting for its corresponding value
         pending_key: Option<Cow<'a, str>>,
     },
+
+    /// A set whose elements are only partially available
     PartialSet {
+        /// Total number of elements declared by the frame
         len: usize,
+
+        /// Elements decoded so far
         items: HashSet<ZspFrame<'a>>,
+
+        /// Number of elements that have not yet been decoded
         remaining: usize,
     },
+
+    /// A push frame whose elements are only partially available
     PartialPush {
+        /// Total number of elements declared by the frame
         len: usize,
+
+        /// Elements decoded so far
         items: Vec<ZspFrame<'a>>,
+
+        /// Number of elements that have not yet been decoded
         remaining: usize,
     },
+
+    /// A sorted set whose member-score pairs are only partially available
     PartialZSet {
+        /// Total number of member-score pairs declared by the frame
         len: usize,
+
+        /// Member-score pairs decoded so far
         items: Vec<(String, f64)>,
+
+        /// A decoded member waiting for its score
         pending_member: Option<String>,
+
+        /// Number of member-score pairs that have not yet been decoded
         remaining: usize,
     },
 }
 
+/// Incrementally decodes ZSP/RESP3 frames from byte slices.
 pub struct ZspDecoder<'a> {
     state: ZspDecodeState<'a>,
 }
 
 impl<'a> ZspDecoder<'a> {
+    /// Creates a decoder with no pending input.
     #[must_use]
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             state: ZspDecodeState::Initial,
         }
     }
 
+    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::single_match_else)]
+    /// Decodes the next frame from the supplied input slice.
+    ///
     /// # Errors
+    ///
+    /// - [`ZspDecodeError`] if the input contains an invalid frame, malformed
+    ///   encoding, invalid UTF-8 where required, or a value that exceeds a
+    ///   configured protocol limit.
     pub fn decode(
         &mut self,
         slice: &mut &'a [u8],
@@ -185,6 +231,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Dispatches decoding based on the next frame's type prefix.
     fn initial_decode(
         &mut self,
         slice: &mut &'a [u8],
@@ -211,6 +258,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Decodes a simple string frame (`+...\\r\\n`).
     fn parse_inline_string(
         &mut self,
         slice: &mut &'a [u8],
@@ -220,6 +268,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::SimpleString(Cow::Borrowed(line))))
     }
 
+    /// Decodes an error frame (`-...\\r\\n`).
     fn parse_error(
         &mut self,
         slice: &mut &'a [u8],
@@ -229,6 +278,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::FrameError(line.to_string())))
     }
 
+    /// Decodes a signed 64-bit integer frame (`:...\\r\\n`).
     fn parse_integer(
         &mut self,
         slice: &mut &'a [u8],
@@ -241,8 +291,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Integer(num)))
     }
 
-    /// Декодирует число с плавающей точкой (префикс `,`).
-    /// Формат: `,<float>\r\n`
+    /// Decodes a floating-point frame (`,...\\r\\n`).
     fn parse_float(
         &mut self,
         slice: &mut &'a [u8],
@@ -261,7 +310,8 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Float(num)))
     }
 
-    /// Парсит булево значение: `#t\r\n` или `#f\r\n`
+    #[allow(clippy::unused_self)]
+    /// Decodes a boolean frame (`#t\\r\\n` or `#f\\r\\n`).
     fn parse_bool(
         &mut self,
         slice: &mut &'a [u8],
@@ -285,6 +335,8 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    #[allow(clippy::unused_self)]
+    /// Decodes a null frame (`_\\r\\n`).
     fn parse_null(
         &mut self,
         slice: &mut &'a [u8],
@@ -301,6 +353,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Null))
     }
 
+    /// Decodes a bulk string frame, retaining its payload if it is incomplete.
     fn parse_bulk_string(
         &mut self,
         slice: &mut &'a [u8],
@@ -313,7 +366,8 @@ impl<'a> ZspDecoder<'a> {
         match len {
             -1 => Ok(Some(ZspFrame::BulkString(None))),
             len if len >= 0 => {
-                let len = len as usize;
+                let len = usize::try_from(len).expect("length must be non-negative");
+
                 if len > MAX_BULK_LENGTH {
                     let err_msg = format!("Bulk string too long ({len} > {MAX_BULK_LENGTH})");
                     return Err(ZspDecodeError::InvalidData(err_msg));
@@ -338,6 +392,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Reads the remaining payload bytes of a previously started bulk string.
     fn continue_binary_string(
         &mut self,
         slice: &mut &'a [u8],
@@ -363,6 +418,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Decodes an array and recursively decodes its elements.
     fn parse_array(
         &mut self,
         slice: &mut &'a [u8],
@@ -382,24 +438,21 @@ impl<'a> ZspDecoder<'a> {
         match len {
             -1 | 0 => Ok(Some(ZspFrame::Array(Vec::new()))),
             len if len > 0 => {
-                let len = len as usize;
+                let len = usize::try_from(len).expect("length must be non-negative");
                 let mut items = Vec::with_capacity(len);
                 let mut remaining = len;
 
                 while remaining > 0 {
-                    match self.decode(slice)? {
-                        Some(frame) => {
-                            items.push(frame);
-                            remaining -= 1;
-                        }
-                        None => {
-                            self.state = ZspDecodeState::PartialArray {
-                                len,
-                                items,
-                                remaining,
-                            };
-                            return Ok(None);
-                        }
+                    if let Some(frame) = self.decode(slice)? {
+                        items.push(frame);
+                        remaining -= 1;
+                    } else {
+                        self.state = ZspDecodeState::PartialArray {
+                            len,
+                            items,
+                            remaining,
+                        };
+                        return Ok(None);
                     }
                 }
 
@@ -411,6 +464,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Continues decoding the elements of a partially received array.
     fn continue_array(
         &mut self,
         slice: &mut &'a [u8],
@@ -429,7 +483,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Array(std::mem::take(items))))
     }
 
-    /// ZSP: Map - %2\r\n$3\r\nkey\r\n$5\r\nvalue\r\n
+    /// Decodes a map frame containing the declared number of key-value pairs.
     fn parse_dictionary(
         &mut self,
         slice: &mut &'a [u8],
@@ -442,27 +496,23 @@ impl<'a> ZspDecoder<'a> {
         match len {
             0 => Ok(Some(ZspFrame::Map(HashMap::new()))),
             len if len > 0 => {
-                let len = len as usize;
+                let len = usize::try_from(len).expect("length must be non-negative");
                 let mut items = HashMap::with_capacity(len);
                 let mut remaining = len;
                 let mut pending_key = None;
 
-                match self.continue_dictionary(
-                    slice,
-                    &mut items,
-                    &mut remaining,
-                    &mut pending_key,
-                )? {
-                    Some(dict) => Ok(Some(dict)),
-                    None => {
-                        self.state = ZspDecodeState::PartialDictionary {
-                            len,
-                            items,
-                            remaining,
-                            pending_key,
-                        };
-                        Ok(None)
-                    }
+                if let Some(dict) =
+                    self.continue_dictionary(slice, &mut items, &mut remaining, &mut pending_key)?
+                {
+                    Ok(Some(dict))
+                } else {
+                    self.state = ZspDecodeState::PartialDictionary {
+                        len,
+                        items,
+                        remaining,
+                        pending_key,
+                    };
+                    Ok(None)
                 }
             }
             _ => Err(ZspDecodeError::InvalidData(
@@ -471,6 +521,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Continues decoding a map, preserving a key if its value has not arrived.
     fn continue_dictionary(
         &mut self,
         slice: &mut &'a [u8],
@@ -515,7 +566,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Map(std::mem::take(items))))
     }
 
-    /// ZSP: Set - ~3\r\n+member1\r\n+member2\r\n+member3\r\n
+    /// Decodes a set frame containing the declared number of elements.
     fn parse_set(
         &mut self,
         slice: &mut &'a [u8],
@@ -528,20 +579,19 @@ impl<'a> ZspDecoder<'a> {
         match len {
             0 => Ok(Some(ZspFrame::Set(HashSet::new()))),
             len if len > 0 => {
-                let len = len as usize;
+                let len = usize::try_from(len).expect("length must be non-negative");
                 let mut items = HashSet::with_capacity(len);
                 let mut remaining = len;
 
-                match self.continue_set(slice, &mut items, &mut remaining)? {
-                    Some(set) => Ok(Some(set)),
-                    None => {
-                        self.state = ZspDecodeState::PartialSet {
-                            len,
-                            items,
-                            remaining,
-                        };
-                        Ok(None)
-                    }
+                if let Some(set) = self.continue_set(slice, &mut items, &mut remaining)? {
+                    Ok(Some(set))
+                } else {
+                    self.state = ZspDecodeState::PartialSet {
+                        len,
+                        items,
+                        remaining,
+                    };
+                    Ok(None)
                 }
             }
             _ => Err(ZspDecodeError::InvalidData(
@@ -550,6 +600,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Continues decoding the elements of a partially received set.
     fn continue_set(
         &mut self,
         slice: &mut &'a [u8],
@@ -568,7 +619,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Set(std::mem::take(items))))
     }
 
-    /// ZSP: Push - >3\r\n+message\r\n+channel\r\n$7\r\npayload\r\n
+    /// Decodes a push frame containing the declared number of elements.
     fn parse_push(
         &mut self,
         slice: &mut &'a [u8],
@@ -581,20 +632,19 @@ impl<'a> ZspDecoder<'a> {
         match len {
             0 => Ok(Some(ZspFrame::Push(Vec::new()))),
             len if len > 0 => {
-                let len = len as usize;
+                let len = usize::try_from(len).expect("length must be non-negative");
                 let mut items = Vec::with_capacity(len);
                 let mut remaining = len;
 
-                match self.continue_push(slice, &mut items, &mut remaining)? {
-                    Some(push) => Ok(Some(push)),
-                    None => {
-                        self.state = ZspDecodeState::PartialPush {
-                            len,
-                            items,
-                            remaining,
-                        };
-                        Ok(None)
-                    }
+                if let Some(push) = self.continue_push(slice, &mut items, &mut remaining)? {
+                    Ok(Some(push))
+                } else {
+                    self.state = ZspDecodeState::PartialPush {
+                        len,
+                        items,
+                        remaining,
+                    };
+                    Ok(None)
                 }
             }
             _ => Err(ZspDecodeError::InvalidData(
@@ -603,6 +653,7 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Continues decoding the elements of a partially received push frame.
     fn continue_push(
         &mut self,
         slice: &mut &'a [u8],
@@ -621,8 +672,7 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::Push(std::mem::take(items))))
     }
 
-    /// ZSP: [`ZSet`] -
-    /// ^2\r\n$7\r\nmember1\r\n,1.5\r\n$7\r\nmember2\r\n,2.5\r\n
+    /// Decodes a sorted-set frame as a sequence of member-score pairs.
     fn parse_zset(
         &mut self,
         slice: &mut &'a [u8],
@@ -635,28 +685,23 @@ impl<'a> ZspDecoder<'a> {
         match len {
             -1 | 0 => Ok(Some(ZspFrame::ZSet(Vec::new()))),
             len if len > 0 => {
-                let len = len as usize;
+                let len = usize::try_from(len).expect("length must be non-negative");
                 let mut items = Vec::with_capacity(len);
                 let mut pending_member = None;
                 let mut remaining = len;
 
-                match self.continue_zset(
-                    slice,
-                    len,
-                    &mut items,
-                    &mut pending_member,
-                    &mut remaining,
-                )? {
-                    Some(zs) => Ok(Some(zs)),
-                    None => {
-                        self.state = ZspDecodeState::PartialZSet {
-                            len,
-                            items,
-                            pending_member,
-                            remaining,
-                        };
-                        Ok(None)
-                    }
+                if let Some(zs) =
+                    self.continue_zset(slice, len, &mut items, &mut pending_member, &mut remaining)?
+                {
+                    Ok(Some(zs))
+                } else {
+                    self.state = ZspDecodeState::PartialZSet {
+                        len,
+                        items,
+                        pending_member,
+                        remaining,
+                    };
+                    Ok(None)
                 }
             }
             _ => Err(ZspDecodeError::InvalidData(
@@ -665,6 +710,8 @@ impl<'a> ZspDecoder<'a> {
         }
     }
 
+    /// Continues decoding sorted-set entries, retaining a member until its
+    /// corresponding score is available.
     fn continue_zset(
         &mut self,
         slice: &mut &'a [u8],
@@ -717,6 +764,8 @@ impl<'a> ZspDecoder<'a> {
         Ok(Some(ZspFrame::ZSet(std::mem::take(items))))
     }
 
+    #[allow(clippy::unused_self)]
+    /// Reads a CRLF-terminated line and validates that its contents are UTF-8.
     fn read_line(
         &mut self,
         slice: &mut &'a [u8],
@@ -733,6 +782,8 @@ impl<'a> ZspDecoder<'a> {
         Err(ZspDecodeError::UnexpectedEof("Incomplete line".to_string()))
     }
 
+    #[allow(clippy::unused_self)]
+    /// Verifies and consumes the next CRLF sequence.
     #[inline]
     fn expect_crlf(
         &self,

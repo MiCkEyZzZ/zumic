@@ -28,14 +28,17 @@ pub fn init_logging(
 
     // Console layer
     if config.console_enabled && config.console.enabled {
-        let console_layer = sinks::console::layer_with_config(&config)?;
+        let console_layer = sinks::console::layer_with_config(&config);
+
         layers.push(console_layer);
     }
 
     // File layer
     let file_guard = if config.file_enabled && config.file.enabled {
         let (file_layer, guard) = sinks::file::layer_with_config(&config)?;
+
         layers.push(Box::new(file_layer));
+
         Some(guard)
     } else {
         None
@@ -44,7 +47,9 @@ pub fn init_logging(
     // Slow query layer (NEW!)
     if config.slow_log.enabled {
         init_slow_log(&config)?;
+
         let slow_layer = SlowQueryLayer::new();
+
         layers.push(slow_layer.boxed());
     }
 
@@ -65,9 +70,11 @@ pub fn init_logging(
     );
 
     let handle = LoggingHandle::new(file_guard, None);
+
     Ok(handle)
 }
 
+#[allow(clippy::unnecessary_wraps)]
 /// Инициализация slow query logging
 fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error>> {
     use std::time::Duration;
@@ -105,6 +112,7 @@ fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error
 #[deprecated(note = "Use init_logging() instead")]
 pub fn init_logging_simple() {
     let config = LoggingConfig::default();
+
     if let Err(e) = init_logging(config) {
         eprintln!("Failed to initialize logging: {e}");
     }

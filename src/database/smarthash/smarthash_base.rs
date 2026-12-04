@@ -1,3 +1,9 @@
+//! Adaptive hash map with compact and full representations.
+//!
+//! [`SmartHash`] starts as a small vector of key-value pairs and switches to a
+//! [`HashMap`] once it grows past a threshold, lazily downgrading back to the
+//! compact form when it shrinks again.
+
 use std::{
     collections::{hash_map, HashMap},
     slice,
@@ -7,32 +13,33 @@ use serde::{Deserialize, Serialize};
 
 use crate::Sds;
 
-/// Порог, при достижении которого `SmartHash` переключается с
-/// `Zip` на `Map`.
+/// Threshold at which `SmartHash` switches from `Zip` to `Map`.
 const THRESHOLD: usize = 32;
 
+/// Internal representation of a [`SmartHash`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Repr {
-    /// Компактное представление с использованием вектора пар
-    /// ключ-значение.
+    /// Compact representation using a vector of key-value pairs.
     Zip(Vec<(Sds, Sds)>),
 
-    /// Хеш‑таблица для больших объёмов.
+    /// Hash table for larger volumes.
     Map(HashMap<Sds, Sds>),
 }
 
-/// Адаптивная структура «хеш‑таблица» с автоматическим
-/// переключением внутреннего представления.
+/// Adaptive hash table that automatically switches its internal
+/// representation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SmartHash {
+    /// Active internal representation.
     repr: Repr,
 
+    /// Whether a pending lazy downgrade from `Map` to `Zip` is scheduled.
     #[serde(skip)]
     pending_downgrade: bool,
 }
 
 impl SmartHash {
-    /// Создаёт пустой `SmartHash` (начинаем в Zip‑режиме).
+    /// Creates an empty `SmartHash` (starting in `Zip` mode).
     #[must_use]
     pub const fn new() -> Self {
         SmartHash {
@@ -41,7 +48,7 @@ impl SmartHash {
         }
     }
 
-    /// Возвращает количество элементов в структуре.
+    /// Returns the number of elements in the structure.
     #[must_use]
     pub fn len(&self) -> usize {
         match &self.repr {
@@ -50,13 +57,13 @@ impl SmartHash {
         }
     }
 
-    /// Возвращает `true`, если структура не содержит элементов.
+    /// Returns `true` if the structure contains no elements.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Проверяет наличие ключа.
+    /// Checks whether the key is present.
     #[must_use]
     pub fn contains(
         &self,
@@ -68,11 +75,10 @@ impl SmartHash {
         }
     }
 
-    /// Вставляем или обновляем пару (key, value).
+    /// Inserts or updates a `(key, value)` pair.
     ///
-    /// При превышении количества элементов порогового значения
-    /// происходит автоматическое переключение представления с
-    /// `Zip` на `Map`.
+    /// When the element count exceeds the threshold, the representation is
+    /// automatically switched from `Zip` to `Map`.
     pub fn insert(
         &mut self,
         key: Sds,
@@ -110,8 +116,7 @@ impl SmartHash {
         }
     }
 
-    /// Возвращает ссылку на значение, соответствующее заданному
-    /// ключу, если оно существует.
+    /// Returns a reference to the value associated with the key, if present.
     #[must_use]
     pub fn get(
         &self,
@@ -123,11 +128,11 @@ impl SmartHash {
         }
     }
 
-    /// Удаляет значение, соответствующее заданному ключу.
+    /// Removes the value associated with the given key.
     ///
-    /// Возвращает `true`, если ключ найден и значение удалено.
-    /// При уменьшении размера структуры ниже половины порогового
-    /// значения происходит downgrade до представления `Zip`.
+    /// Returns `true` if the key was found and the value removed. When the
+    /// structure shrinks below half the threshold, a downgrade to the `Zip`
+    /// representation is scheduled.
     pub fn remove(
         &mut self,
         key: &Sds,
@@ -158,7 +163,7 @@ impl SmartHash {
         removed
     }
 
-    /// HGETALL: в виде Vec<(String, String)>
+    /// Implements HGETALL, returning all pairs as `(String, String)`.
     #[must_use]
     pub fn get_all(&self) -> Vec<(String, String)> {
         self.entries()
@@ -172,7 +177,7 @@ impl SmartHash {
             .collect()
     }
 
-    /// Проводит реальный даунгрейд из Map в Zip (вызывается лениво).
+    /// Performs the actual `Map`-to-`Zip` downgrade (called lazily).
     fn do_downgrade(&mut self) {
         if let Repr::Map(mut map) = std::mem::replace(&mut self.repr, Repr::Zip(Vec::new())) {
             let mut vec = Vec::with_capacity(map.len());
@@ -184,13 +189,13 @@ impl SmartHash {
         self.pending_downgrade = false;
     }
 
-    /// Очищает все записи.
+    /// Removes all entries.
     pub fn clear(&mut self) {
         self.repr = Repr::Zip(Vec::new());
         self.pending_downgrade = false;
     }
 
-    /// Список всех ключей (ненумерованный порядок).
+    /// Returns all keys (unordered).
     #[must_use]
     pub fn keys(&self) -> Vec<Sds> {
         match &self.repr {
@@ -199,7 +204,7 @@ impl SmartHash {
         }
     }
 
-    /// Список всех значений.
+    /// Returns all values (unordered).
     #[must_use]
     pub fn values(&self) -> Vec<Sds> {
         match &self.repr {
@@ -208,7 +213,7 @@ impl SmartHash {
         }
     }
 
-    /// Список всех пар (key, value).
+    /// Returns all `(key, value)` pairs (unordered).
     #[must_use]
     pub fn entries(&self) -> Vec<(Sds, Sds)> {
         match &self.repr {
@@ -217,7 +222,7 @@ impl SmartHash {
         }
     }
 
-    /// Возвращает итератор по парам ключ-значение.
+    /// Returns an iterator over the key-value pairs.
     pub fn iter(&mut self) -> SmartHashIter<'_> {
         if self.pending_downgrade {
             self.do_downgrade();
@@ -231,12 +236,14 @@ impl SmartHash {
 }
 
 impl Default for SmartHash {
+    /// Creates an empty `SmartHash` by default.
     fn default() -> Self {
         SmartHash::new()
     }
 }
 
 impl FromIterator<(Sds, Sds)> for SmartHash {
+    /// Builds a `SmartHash` from an iterator of key-value pairs.
     fn from_iter<I: IntoIterator<Item = (Sds, Sds)>>(iter: I) -> Self {
         let mut sh = SmartHash::new();
         for (k, v) in iter {
@@ -247,6 +254,7 @@ impl FromIterator<(Sds, Sds)> for SmartHash {
 }
 
 impl Extend<(Sds, Sds)> for SmartHash {
+    /// Extends the hash with the key-value pairs from the iterator.
     fn extend<I: IntoIterator<Item = (Sds, Sds)>>(
         &mut self,
         iter: I,
@@ -257,17 +265,19 @@ impl Extend<(Sds, Sds)> for SmartHash {
     }
 }
 
-/// Итератор по элементам структуры `SmartHash`.
+/// Iterator over the elements of a `SmartHash`.
 pub enum SmartHashIter<'a> {
-    /// Итератор по компактному представлению `Zip`.
+    /// Iterator over the compact `Zip` representation.
     Zip(slice::Iter<'a, (Sds, Sds)>),
 
-    /// Итератор по представлению `Map`.
+    /// Iterator over the `Map` representation.
     Map(hash_map::Iter<'a, Sds, Sds>),
 }
 
 impl<'a> Iterator for SmartHashIter<'a> {
     type Item = (&'a Sds, &'a Sds);
+
+    /// Advances the iterator and returns the next key-value pair.
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             SmartHashIter::Zip(iter) => iter.next().map(|(k, v)| (k, v)),
@@ -312,24 +322,24 @@ mod tests {
     fn test_auto_convert_to_map_and_lazy_downgrade() {
         let mut sh = SmartHash::new();
 
-        // переполним Zip → Map
-        for i in 0..(THRESHOLD + 1) {
+        // Exceed the threshold to trigger conversion from Zip to Map.
+        for i in 0..=THRESHOLD {
             let k = Sds::from_str(&i.to_string());
             sh.insert(k, Sds::from_str("v"));
         }
 
         assert!(matches!(sh.repr, Repr::Map(_)));
 
-        // удалим всё
-        for i in 0..(THRESHOLD + 1) {
+        // Remove all entries.
+        for i in 0..=THRESHOLD {
             let k = Sds::from_str(&i.to_string());
             assert!(sh.remove(&k));
         }
 
-        // ещё не downgraded
+        // Downgrade is still pending.
         assert!(sh.pending_downgrade);
 
-        // на первой же hset произойдёт downgrade
+        // The first subsequent insertion triggers the downgrade.
         sh.insert(Sds::from_str("x"), Sds::from_str("y"));
 
         assert!(!sh.pending_downgrade);

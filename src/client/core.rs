@@ -55,7 +55,6 @@ impl ZumicClient {
             config.write_timeout,
         )
         .await?;
-
         let client = Self {
             connection,
             config,
@@ -96,10 +95,7 @@ impl ZumicClient {
                 info!("Authentication successful");
                 Ok(())
             }
-            Response::Error(msg) => Err(ClientError::AuthenticationFailed {
-                reason: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::AuthenticationFailed { reason: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -115,10 +111,7 @@ impl ZumicClient {
         match response {
             Response::Ok => Ok(true),
             Response::String(ref s) if s == "PONG" => Ok(true),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -133,16 +126,12 @@ impl ZumicClient {
         let command = Command::Get {
             key: key.to_string(),
         };
-
         let response = self.connection.execute_command(&command).await?;
 
         match response {
             Response::Value(val) => Ok(Some(val)),
             Response::NotFound => Ok(None),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -159,15 +148,11 @@ impl ZumicClient {
             key: key.to_string(),
             value,
         };
-
         let response = self.connection.execute_command(&command).await?;
 
         match response {
             Response::Ok => Ok(()),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -187,10 +172,7 @@ impl ZumicClient {
         match response {
             Response::Integer(1) => Ok(true),
             Response::Integer(0) => Ok(false),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -201,18 +183,17 @@ impl ZumicClient {
         key: &str,
     ) -> ClientResult<i64> {
         debug!("INCR {key}");
+
         let response = self
             .connection
             .execute_command(&Command::Incr {
                 key: key.to_string(),
             })
             .await?;
+
         match response {
             Response::Integer(n) => Ok(n),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -224,6 +205,7 @@ impl ZumicClient {
         value: i64,
     ) -> ClientResult<i64> {
         debug!("INCRBY {key} {value}");
+
         let response = self
             .connection
             .execute_command(&Command::IncrBy {
@@ -231,12 +213,10 @@ impl ZumicClient {
                 value,
             })
             .await?;
+
         match response {
             Response::Integer(n) => Ok(n),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -247,18 +227,17 @@ impl ZumicClient {
         key: &str,
     ) -> ClientResult<i64> {
         debug!("DECR {key}");
+
         let response = self
             .connection
             .execute_command(&Command::Decr {
                 key: key.to_string(),
             })
             .await?;
+
         match response {
             Response::Integer(n) => Ok(n),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -270,6 +249,7 @@ impl ZumicClient {
         value: i64,
     ) -> ClientResult<i64> {
         debug!("DECRBY {key} {value}");
+
         let response = self
             .connection
             .execute_command(&Command::DecrBy {
@@ -277,12 +257,10 @@ impl ZumicClient {
                 value,
             })
             .await?;
+
         match response {
             Response::Integer(n) => Ok(n),
-            Response::Error(msg) => Err(ClientError::ServerError {
-                message: msg.to_string(),
-            }
-            .into()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }
     }
@@ -293,22 +271,24 @@ impl ZumicClient {
         command: Command,
     ) -> ClientResult<Response> {
         debug!("Executing command: {command:?}");
+
         self.connection.execute_command(&command).await
     }
 
     #[must_use]
-    pub fn server_addr(&self) -> SocketAddr {
+    pub const fn server_addr(&self) -> SocketAddr {
         self.connection.server_addr()
     }
 
     #[must_use]
-    pub fn is_authenticated(&self) -> bool {
+    pub const fn is_authenticated(&self) -> bool {
         self.authenticated
     }
 
     /// # Errors
     pub async fn close(self) -> ClientResult<()> {
         info!("Closing connection to the server");
+
         self.connection.close().await
     }
 }

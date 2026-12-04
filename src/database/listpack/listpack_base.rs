@@ -1,30 +1,28 @@
-/// Динамический список элементов переменной длины в бинарном формате.
-///
-/// `ListPack` хранит элементы в виде последовательности байт с кодированием
-/// длины каждого элемента в формате varint и терминатором `0xFF`.
-/// Поддерживаются вставки и удаление элементов с обеих сторон списка.
+//! Compact byte-string list backed by a single buffer.
+//!
+//! [`ListPack`] stores variable-length elements contiguously between a moving
+//! head and tail, each prefixed with a varint length and followed by a `0xFF`
+//! terminator. Supports push/pop at both ends, indexed access, iteration, and
+//! in-place removal.
+
+/// A compact list of byte strings stored in a single contiguous buffer.
 #[derive(Clone)]
 pub struct ListPack {
-    /// Внутренний буфер с элементами и терминатором
+    /// Backing buffer holding the encoded elements.
     data: Vec<u8>,
 
-    /// Индекс начала первого элемента (или позиции для вставки в начало)
+    /// Index of the first used byte in `data`.
     head: usize,
 
-    /// Индекс конца последнего элемента + терминатор (или позиции для вставки в
-    /// конец)
+    /// Index just past the used region in `data`.
     tail: usize,
 
-    /// Количество элементов в списке
+    /// Number of elements currently stored.
     num_entries: usize,
 }
 
 impl ListPack {
-    /// Создаёт новый пустой `ListPack`.
-    ///
-    /// Внутренний буфер инийиализируется с заранее выделенно ёмкостью, а
-    /// байт-завершитель (`0xFF`) размещается по центру буфера для обеспечения
-    /// эффективных вставок как в начало, так и в конец списка.
+    /// Creates a new empty list with a centered initial buffer.
     #[must_use]
     pub fn new() -> Self {
         let cap = 1024;
@@ -41,7 +39,7 @@ impl ListPack {
         }
     }
 
-    /// Вставляет значение в начало списка.
+    /// Prepends `value` to the front of the list.
     pub fn push_front(
         &mut self,
         value: &[u8],
@@ -65,7 +63,7 @@ impl ListPack {
         self.num_entries += 1;
     }
 
-    /// Вставляет значение в конец списка.
+    /// Appends `value` to the back of the list.
     pub fn push_back(
         &mut self,
         value: &[u8],
@@ -95,7 +93,7 @@ impl ListPack {
         self.num_entries += 1;
     }
 
-    /// Удаляет и возвращает элемент из начала списка.
+    /// Removes and returns the first element, or `None` if empty.
     pub fn pop_front(&mut self) -> Option<Vec<u8>> {
         if self.num_entries == 0 {
             return None;
@@ -128,7 +126,7 @@ impl ListPack {
         Some(element)
     }
 
-    /// Удаляет и возвращает элемент из конца списка.
+    /// Removes and returns the last element, or `None` if empty.
     pub fn pop_back(&mut self) -> Option<Vec<u8>> {
         if self.num_entries == 0 {
             return None;
@@ -182,7 +180,8 @@ impl ListPack {
         Some(element)
     }
 
-    /// Очищает список, удаляя все элементы.
+    /// Removes all elements and resets the head/tail to the center while
+    /// keeping the allocated buffer.
     #[inline]
     pub fn clear(&mut self) {
         let cap = self.data.len();
@@ -192,7 +191,7 @@ impl ListPack {
         self.num_entries = 0;
     }
 
-    /// Укорачивает список, оставляя первые `len` элементов и удаляя остальные.
+    /// Truncates the list to at most `len` elements, removing from the back.
     pub fn truncate(
         &mut self,
         len: usize,
@@ -206,7 +205,7 @@ impl ListPack {
         }
     }
 
-    /// Изменяет размер списка до указанной длины.
+    /// Resizes the list to `new_len`, filling any new slots with `fill`.
     pub fn resize(
         &mut self,
         new_len: usize,
@@ -230,42 +229,43 @@ impl ListPack {
         }
     }
 
-    /// Возвращает количество элементов в списке.
+    /// Returns the number of elements in the list.
     #[must_use]
     #[inline]
     pub const fn len(&self) -> usize {
         self.num_entries
     }
 
-    /// Возвращает `true`, если список не содержит элементов.
+    /// Checks whether the list is empty.
     #[must_use]
     #[inline]
     pub const fn is_empty(&self) -> bool {
         self.num_entries == 0
     }
 
-    /// Возвращает ёмкость внетреннуго буфера в байтах.
+    /// Returns the total capacity of the backing buffer in bytes.
     #[must_use]
     #[inline]
     pub const fn capacity(&self) -> usize {
         self.data.len()
     }
 
-    /// Кол-во байт, занятых элементами и терминатором.
+    /// Returns the number of bytes currently used by the encoded elements and
+    /// terminator.
     #[must_use]
     #[inline]
     pub const fn used_bytes(&self) -> usize {
         self.tail - self.head
     }
 
-    /// Кол-во неиспользуемых байт в буфере.
+    /// Returns the free-byte count as `len() - used_bytes()`.
     #[must_use]
     #[inline]
     pub const fn free_bytes(&self) -> usize {
         self.len() - self.used_bytes()
     }
 
-    /// Возвращает ссылку на элемент по указанному индексу, если он существует.
+    /// Returns the element at `index`, or `None` if out of bounds.
     #[must_use]
     pub fn get(
         &self,
@@ -294,7 +294,7 @@ impl ListPack {
         None
     }
 
-    /// Возвращает итератор по всем элементам списка в порядке хранения.
+    /// Creates a forward iterator over the elements.
     pub fn iter(&self) -> impl Iterator<Item = &[u8]> {
         let data = &self.data;
         let mut pos = self.head;
@@ -313,7 +313,7 @@ impl ListPack {
         })
     }
 
-    /// Возвращает reverse iterator по всем элементам списка.
+    /// Creates a reverse iterator over the elements.
     #[must_use]
     pub fn iter_rev(&self) -> impl DoubleEndedIterator<Item = &[u8]> {
         let positions = self.collect_element_positions();
@@ -324,7 +324,9 @@ impl ListPack {
         })
     }
 
-    /// Удаляет элемент по указанному индексу.
+    /// Removes the element at `index`.
+    ///
+    /// Returns `true` if the element existed and was removed.
     pub fn remove(
         &mut self,
         index: usize,
@@ -333,21 +335,21 @@ impl ListPack {
             return false;
         }
 
-        // Оптимизация для первого элемента - О(1) без поиска
+        // Optimize removal of the first element: O(1) without searching.
         if index == 0 {
             self.pop_front();
+
             return true;
         }
 
-        // Для остальных случаев нужно найти позицию элемента
-        let (elem_start, elem_len, consumed) = match self.find_element_pos(index) {
-            Some(pos) => pos,
-            None => return false,
+        // Locate the element to remove.
+        let Some((elem_start, elem_len, consumed)) = self.find_element_pos(index) else {
+            return false;
         };
 
         let elem_end = elem_start + consumed + elem_len;
 
-        // Оптимизация для последнего элемента
+        // Optimize removal of the last element.
         if index == self.num_entries - 1 {
             self.tail = elem_start;
             self.data[self.tail] = 0xFF;
@@ -356,27 +358,28 @@ impl ListPack {
             return true;
         }
 
-        // Удаление из середины: выбираем направдение копирования
+        // Remove an element from the middle by shifting the smaller side.
         let left_bytes = elem_start - self.head;
         let right_bytes = self.tail - elem_end;
 
         if left_bytes < right_bytes {
-            // Копируем левую часть вправо (меньше данных)
+            // Shift the left portion to the right.
             // [head ... elem_start] -> [elem_end ...]
             self.data.copy_within(self.head..elem_start, elem_end);
             self.head += elem_end - elem_start;
         } else {
-            // Копируем правую часть влево (меньше данных)
+            // Shift the right portion to the left.
             // [elem_end ... tail] -> [elem_start ...]
             self.data.copy_within(elem_end..self.tail, elem_start);
             self.tail -= elem_end - elem_start;
         }
 
         self.num_entries -= 1;
+
         true
     }
 
-    /// Кодирует значение `usize` в формате переменной длины (varint).
+    /// Encodes `value` as a little-endian base-128 varint.
     #[must_use]
     pub fn encode_varint(mut value: usize) -> Vec<u8> {
         let mut buf = Vec::new();
@@ -394,8 +397,8 @@ impl ListPack {
         buf
     }
 
-    /// Декодирует целое число в формате переменной длины (varint) из начала
-    /// переданного среза байт.
+    /// Decodes a varint, returning the value and the number of bytes consumed,
+    /// or `None` if the input is truncated or too large.
     #[must_use]
     pub fn decode_varint(data: &[u8]) -> Option<(usize, usize)> {
         let mut result = 0usize;
@@ -413,7 +416,8 @@ impl ListPack {
         None
     }
 
-    /// Находит позицию элемента по индексу.
+    /// Finds the buffer position, length, and varint prefix size of the
+    /// element at `index`.
     fn find_element_pos(
         &self,
         index: usize,
@@ -443,9 +447,7 @@ impl ListPack {
         None
     }
 
-    /// Амортизированное расширение и центрирование внутреннего буфера при
-    /// необходимости. Обеспечивает наличие достаточного пространства
-    /// для вставки `extra` байт.
+    /// Grows and re-centers the buffer to make room for `extra` bytes.
     fn grow_and_center(
         &mut self,
         extra: usize,
@@ -477,8 +479,7 @@ impl ListPack {
         self.data = new_data;
     }
 
-    /// Пересцентрирование данных в буфере для оптимального использования памяти
-    /// при смещении head или tail.
+    /// Re-centers the used region within the existing buffer.
     fn recenter(&mut self) {
         let used = self.tail - self.head;
         if used == 0 {
@@ -508,12 +509,7 @@ impl ListPack {
         self.tail = new_head + used;
     }
 
-    /// Собирает позиции всех элементов списка.
-    ///
-    /// # Возвращает
-    /// - `Vec<(usize, usize)>` — вектор пар `(start, len)`, где:
-    ///   - `start` — индекс начала данных элемента в буфере `data`
-    ///   - `len` — длина элемента в байтах
+    /// Collects the `(start, len)` buffer position of each element.
     fn collect_element_positions(&self) -> Vec<(usize, usize)> {
         let mut positions = Vec::with_capacity(self.num_entries);
         let mut pos = self.head;
@@ -533,7 +529,7 @@ impl ListPack {
 }
 
 impl Default for ListPack {
-    /// Реализация `Default`, создающая новый пустой `ListPack`.
+    /// Creates an empty list by default.
     fn default() -> Self {
         Self::new()
     }
@@ -665,14 +661,12 @@ mod tests {
     fn test_pop_front_recentering() {
         let mut lp = ListPack::new();
 
-        // Заполняем список
+        // Populate the list.
         for i in 0..100 {
             lp.push_back(&[i]);
         }
 
-        let _initial_head = lp.head;
-
-        // Удаляем много элементов спереди
+        // Remove many elements from the front.
         for _ in 0..60 {
             lp.pop_front();
         }
@@ -737,7 +731,7 @@ mod tests {
         lp.pop_front();
         lp.pop_back();
 
-        let collected: Vec<Vec<u8>> = lp.iter().map(|x| x.to_vec()).collect();
+        let collected: Vec<Vec<u8>> = lp.iter().map(<[u8]>::to_vec).collect();
 
         assert_eq!(collected.len(), 7);
         assert_eq!(collected[0], vec![2]);
@@ -842,8 +836,8 @@ mod tests {
             lp.push_back(&[i]);
         }
 
-        let forward: Vec<Vec<u8>> = lp.iter().map(|x| x.to_vec()).collect();
-        let reverse: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
+        let forward: Vec<Vec<u8>> = lp.iter().map(<[u8]>::to_vec).collect();
+        let reverse: Vec<Vec<u8>> = lp.iter_rev().map(<[u8]>::to_vec).collect();
 
         assert_eq!(forward.len(), reverse.len());
 
@@ -865,7 +859,7 @@ mod tests {
         lp.pop_front();
         lp.pop_back();
 
-        let collected: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
+        let collected: Vec<Vec<u8>> = lp.iter_rev().map(<[u8]>::to_vec).collect();
 
         assert_eq!(collected.len(), 8);
         assert_eq!(collected[0], vec![8]);
@@ -937,7 +931,7 @@ mod tests {
 
         lp.truncate(5);
 
-        let collected: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
+        let collected: Vec<Vec<u8>> = lp.iter_rev().map(<[u8]>::to_vec).collect();
 
         assert_eq!(collected.len(), 5);
         assert_eq!(collected[0], vec![4]);
@@ -986,8 +980,8 @@ mod tests {
             lp.push_back(&[i]);
         }
 
-        let forward: Vec<Vec<u8>> = lp.iter().map(|x| x.to_vec()).collect();
-        let reverse: Vec<Vec<u8>> = lp.iter_rev().map(|x| x.to_vec()).collect();
+        let forward: Vec<Vec<u8>> = lp.iter().map(<[u8]>::to_vec).collect();
+        let reverse: Vec<Vec<u8>> = lp.iter_rev().map(<[u8]>::to_vec).collect();
 
         assert_eq!(forward[0], reverse[4]);
         assert_eq!(forward[1], reverse[3]);

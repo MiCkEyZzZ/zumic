@@ -1,8 +1,9 @@
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
-/// Команда INCR — увеличивает целочисленное значение по ключу на 1.
+/// Increments the integer value stored at a key by one.
 #[derive(Debug)]
 pub struct IncrCommand {
+    /// Key identifying the value to increment
     pub key: String,
 }
 
@@ -28,11 +29,13 @@ impl CommandExecute for IncrCommand {
     }
 }
 
-/// Команда INCRBY — увеличивает целочисленное значение по ключу на заданное
-/// число.
+/// Increments the integer value stored at a key by a specified amount.
 #[derive(Debug)]
 pub struct IncrByCommand {
+    /// Key identifying the value to increment
     pub key: String,
+
+    /// Amount to add to the current value
     pub increment: i64,
 }
 
@@ -60,9 +63,10 @@ impl CommandExecute for IncrByCommand {
     }
 }
 
-/// Команда DECR — уменьшает целочисленное значение по ключу на 1.
+/// Decrements the integer value stored at a key by one.
 #[derive(Debug)]
 pub struct DecrCommand {
+    /// Key identifying the value to decrement
     pub key: String,
 }
 
@@ -88,11 +92,13 @@ impl CommandExecute for DecrCommand {
     }
 }
 
-/// Команда DECRBY — уменьшает целочисленное значение по ключу на заданное
-/// число.
+/// Decrements the integer value stored at a key by a specified amount.
 #[derive(Debug)]
 pub struct DecrByCommand {
+    /// Key identifying the value to decrement
     pub key: String,
+
+    /// Amount to subtract from the current value
     pub decrement: i64,
 }
 
@@ -121,6 +127,7 @@ impl CommandExecute for DecrByCommand {
     }
 }
 
+/// Converts a stored value into a signed 64-bit integer.
 #[inline]
 fn value_to_i64(value: &Value) -> Result<i64, StoreError> {
     match value {
@@ -131,6 +138,8 @@ fn value_to_i64(value: &Value) -> Result<i64, StoreError> {
     }
 }
 
+/// Constructs the error returned when an integer arithmetic operation
+/// overflows.
 #[cold]
 #[inline(never)]
 const fn overflow_err() -> StoreError {
@@ -290,7 +299,7 @@ mod tests {
             .execute(&mut store)
             .unwrap(),
             Value::Int(15)
-        )
+        );
     }
 
     #[test]

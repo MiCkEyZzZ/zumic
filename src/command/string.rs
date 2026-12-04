@@ -1,9 +1,14 @@
 use crate::{CommandExecute, QuickList, Sds, StorageEngine, StoreError, Value};
 
-/// Команда SET — устанавливает значение по ключу.
+/// Sets the value associated with a key.
+///
+/// The existing value, if any, is replaced.
 #[derive(Debug)]
 pub struct SetCommand {
+    /// Key whose value will be set
     pub key: String,
+
+    /// Value to associate with the key
     pub value: Value,
 }
 
@@ -21,9 +26,10 @@ impl CommandExecute for SetCommand {
     }
 }
 
-/// Команда GET — получает значение по ключу.
+/// Retrieves the value associated with a key.
 #[derive(Debug)]
 pub struct GetCommand {
+    /// Key whose value will be retrieved.
     pub key: String,
 }
 
@@ -45,11 +51,13 @@ impl CommandExecute for GetCommand {
     }
 }
 
-/// Команда SETNX — устанавливает значение по ключу, только если ключ не
-/// существует.
+/// Sets a key only if it does not already exist.
 #[derive(Debug)]
 pub struct SetNxCommand {
+    /// Key to check and potentially update.
     pub key: String,
+
+    /// Value to store if the key does not exist.
     pub value: Value,
 }
 
@@ -75,9 +83,10 @@ impl CommandExecute for SetNxCommand {
     }
 }
 
-/// Команда MSET — устанавливает значения по нескольким ключам одновременно.
+/// Sets multiple key-value pairs in a single storage operation.
 #[derive(Debug)]
 pub struct MSetCommand {
+    /// Key-value pairs to store.
     pub entries: Vec<(String, Value)>,
 }
 
@@ -104,9 +113,10 @@ impl CommandExecute for MSetCommand {
     }
 }
 
-/// Команда MGET — получает значения по нескольким ключам одновременно.
+/// Retrieves values associated with multiple keys.
 #[derive(Debug)]
 pub struct MGetCommand {
+    /// Keys whose values will be retrieved.
     pub keys: Vec<String>,
 }
 
@@ -139,9 +149,10 @@ impl CommandExecute for MGetCommand {
     }
 }
 
-/// Команда STRLEN — возвращает длину строки по ключу.
+/// Returns the length of the string value associated with a key.
 #[derive(Debug)]
 pub struct StrLenCommand {
+    /// Key whose string length will be retrieved.
     pub key: String,
 }
 
@@ -170,10 +181,13 @@ impl CommandExecute for StrLenCommand {
     }
 }
 
-/// Команда APPEND — добавляет данные к строке по ключу.
+/// Appends data to the string value associated with a key.
 #[derive(Debug)]
 pub struct AppendCommand {
+    /// Key whose string value will be extended.
     pub key: String,
+
+    /// Data to append to the existing string.
     pub value: String,
 }
 
@@ -218,11 +232,20 @@ impl CommandExecute for AppendCommand {
     }
 }
 
-/// Команда GETRANGE — возвращает подстроку по диапазону индексов.
+/// Retrieves a substring using the specified start and end indices.
 #[derive(Debug)]
 pub struct GetRangeCommand {
+    /// Key whose string value will be sliced.
     pub key: String,
+
+    /// Starting byte index of the requested range.
+    ///
+    /// Negative values are interpreted relative to the end of the string.
     pub start: i64,
+
+    /// Ending byte index of the requested range.
+    ///
+    /// Negative values are interpreted relative to the end of the string.
     pub end: i64,
 }
 
@@ -236,7 +259,7 @@ impl CommandExecute for GetRangeCommand {
             if let Value::Str(ref s) = value {
                 // Получаем результат из s.as_str() и обрабатываем возможную ошибку
                 let s = s.as_str().map_err(|_| StoreError::InvalidType)?; // Преобразуем ошибку в StoreError
-                let len = s.len() as i64;
+                let len = i64::try_from(s.len()).map_err(|_| StoreError::InvalidType)?;
                 // Приведение отрицательных индексов
                 let start = if self.start < 0 {
                     len + self.start
@@ -248,9 +271,13 @@ impl CommandExecute for GetRangeCommand {
                 } else {
                     self.end
                 };
-                // Корректные границы диапазона
-                let start = start.max(0).min(len) as usize;
-                let end = end.max(start as i64).min(len) as usize;
+                let len = i64::try_from(s.len()).map_err(|_| StoreError::InvalidType)?;
+
+                let start =
+                    usize::try_from(start.clamp(0, len)).map_err(|_| StoreError::InvalidType)?;
+
+                let end = usize::try_from(end.clamp(i64::try_from(start).unwrap_or(len), len))
+                    .map_err(|_| StoreError::InvalidType)?;
                 let result = &s[start..end];
 
                 return Ok(Value::Str(Sds::from_str(result)));
@@ -401,27 +428,25 @@ mod tests {
     #[test]
     fn test_mget() {
         let mut store = create_store();
-
         let mset_cmd = MSetCommand {
             entries: vec![
                 ("key1".to_string(), Value::Str(Sds::from_str("value1"))),
                 ("key2".to_string(), Value::Str(Sds::from_str("value2"))),
             ],
         };
+
         mset_cmd.execute(&mut store).unwrap();
 
         let mget_cmd = MGetCommand {
             keys: vec!["key1".to_string(), "key2".to_string()],
         };
-
         let result = mget_cmd.execute(&mut store);
+
         assert!(result.is_ok(), "MGetCommand failed: {result:?}");
 
-        let result_list = match result.unwrap() {
-            Value::List(list) => list,
-            _ => panic!("Expected Value::List, got something else"),
+        let Value::List(result_list) = result.unwrap() else {
+            panic!("Expected Value::List, got something else");
         };
-
         let values: Vec<String> = result_list
             .into_iter()
             .map(|item| String::from_utf8_lossy(&item).to_string())
@@ -442,17 +467,18 @@ mod tests {
             key: "anton".to_string(),
         };
         let result = strlen_cmd.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(5));
     }
 
     #[test]
     fn test_str_len_command_non_existing_key() {
         let mut store = create_store();
-
         let strlen_cmd = StrLenCommand {
             key: "none_existing_key".to_string(),
         };
         let result = strlen_cmd.execute(&mut store).unwrap();
+
         assert_eq!(result, Value::Int(0));
     }
 
@@ -476,7 +502,6 @@ mod tests {
     #[test]
     fn test_append_command_non_existing_key() {
         let mut store = create_store();
-
         let command = AppendCommand {
             key: "non_existing_key".to_string(),
             value: "hello".to_string(),
@@ -489,6 +514,7 @@ mod tests {
     #[test]
     fn test_append_command_invalid_type() {
         let mut store = create_store();
+
         store.set(&Sds::from_str("test"), Value::Int(42)).unwrap();
 
         let cmd = AppendCommand {
@@ -496,6 +522,7 @@ mod tests {
             value: "oops".to_string(),
         };
         let result = cmd.execute(&mut store);
+
         assert!(matches!(result, Err(StoreError::InvalidType)));
     }
 
@@ -504,8 +531,9 @@ mod tests {
         let mut store = create_store();
         let cmd = AppendCommand {
             key: "empty".to_string(),
-            value: "".to_string(),
+            value: String::new(),
         };
+
         assert_eq!(cmd.execute(&mut store).unwrap(), Value::Int(0));
     }
 
@@ -533,7 +561,6 @@ mod tests {
     #[test]
     fn test_get_range_command_non_existing_key() {
         let mut store = create_store();
-
         let command = GetRangeCommand {
             key: "non_existing_key".to_string(),
             start: 0,

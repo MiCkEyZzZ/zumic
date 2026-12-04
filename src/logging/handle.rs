@@ -24,10 +24,10 @@ pub struct LoggingMetrics {
 /// Handle для управления lifecycle логирования.
 pub struct LoggingHandle {
     /// File guard (обязательный, если file logging включён)
-    _file_guard: Option<WorkerGuard>,
+    file_guard: Option<WorkerGuard>,
 
     /// Network guard (опциональный, для будущего)
-    _network_guard: Option<WorkerGuard>,
+    network_guard: Option<WorkerGuard>,
 
     /// Метрики логирования
     pub metrics: Arc<LoggingMetrics>,
@@ -86,8 +86,8 @@ impl LoggingHandle {
         network_guard: Option<WorkerGuard>,
     ) -> Self {
         Self {
-            _file_guard: file_guard,
-            _network_guard: network_guard,
+            file_guard,
+            network_guard,
             metrics: Arc::new(LoggingMetrics::new()),
             flush_timeout: Duration::from_secs(5),
         }
@@ -117,7 +117,7 @@ impl LoggingHandle {
         );
     }
 
-    /// Graceful shutdown с таймаутом.
+    /// Gracefully shuts down the logging system within the configured timeout.
     pub fn shutdown(mut self) {
         self.metrics.start_shutdown();
 
@@ -133,8 +133,8 @@ impl LoggingHandle {
 
         let start = std::time::Instant::now();
 
-        drop(self._file_guard.take());
-        drop(self._network_guard.take());
+        drop(self.file_guard.take());
+        drop(self.network_guard.take());
 
         let elapsed = start.elapsed();
 
@@ -168,8 +168,8 @@ impl LoggingHandle {
         );
 
         // Берем Option::take() для guard-ов, чтобы безопасно вызвать drop
-        let file_guard = self._file_guard.take();
-        let network_guard = self._network_guard.take();
+        let file_guard = self.file_guard.take();
+        let network_guard = self.network_guard.take();
 
         // Выполняем shutdown в блокирующем потоке с таймаутом
         match tokio::time::timeout(

@@ -1,8 +1,9 @@
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
-/// Команда DEL — удаляет значение по ключу.
+/// Deletes the value associated with a key.
 #[derive(Debug)]
 pub struct DelCommand {
+    /// Key identifying the value to delete
     pub key: String,
 }
 
@@ -20,9 +21,10 @@ impl CommandExecute for DelCommand {
     }
 }
 
-/// Команда EXISTS — проверяет существование одного или нескольких ключей.
+/// Checks how many of the specified keys exist.
 #[derive(Debug)]
 pub struct ExistsCommand {
+    /// Keys whose existence is checked
     pub keys: Vec<String>,
 }
 
@@ -48,10 +50,13 @@ impl CommandExecute for ExistsCommand {
     }
 }
 
-/// Команда RENAME — переименовывает существующий ключ.
+/// Renames an existing key.
 #[derive(Debug)]
 pub struct RenameCommand {
+    /// Name of the key to rename
     pub from: String,
+
+    /// New name to assign to the key
     pub to: String,
 }
 
@@ -69,11 +74,13 @@ impl CommandExecute for RenameCommand {
     }
 }
 
-/// Команда RENAMENX — переименовывает ключ, только если новый ключ не
-/// существует.
+/// Renames a key only if the destination key does not already exist.
 #[derive(Debug)]
 pub struct RenameNxCommand {
+    /// Name of the key to rename
     pub from: String,
+
+    /// Destination name, which must not already exist
     pub to: String,
 }
 
@@ -92,7 +99,7 @@ impl CommandExecute for RenameNxCommand {
     }
 }
 
-/// Команда FLUSHDB — удаляет все ключи из текущей базы данных.
+/// Removes all keys from the current database.
 #[derive(Debug)]
 pub struct FlushDbCommand;
 

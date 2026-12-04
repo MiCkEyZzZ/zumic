@@ -68,6 +68,7 @@ mod tests {
             locked.extend_from_slice(buf);
             Ok(buf.len())
         }
+
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
@@ -76,6 +77,7 @@ mod tests {
     #[test]
     fn test_build_filter_no_env() {
         env::remove_var("RUST_LOG");
+
         let _f = build_filter();
         // если функция завершилась успешно — тест пройден
     }
@@ -83,52 +85,54 @@ mod tests {
     #[test]
     fn test_build_filter_with_env() {
         env::set_var("RUST_LOG", "debug");
+
         let f = build_filter();
+
         drop(f);
+
         env::remove_var("RUST_LOG");
     }
 
     #[test]
     fn test_envfilter_integration_filters_levels() {
-        env::remove_var("RUST_LOG");
-
-        // Мок-конфиг, возвращающий директиву "warn"
+        // Define the mock configuration before executable statements.
         #[derive(Clone)]
         struct FakeCfg(String);
+
         impl FakeCfg {
             fn build_filter_directive(&self) -> String {
                 self.0.clone()
             }
         }
+
+        env::remove_var("RUST_LOG");
+
+        // Mock configuration returning the "warn" directive.
         let cfg = FakeCfg("warn".to_string());
         let directive = cfg.build_filter_directive();
 
-        // Собираем EnvFilter
+        // Build the environment filter.
         let filter =
             tracing_subscriber::EnvFilter::try_new(&directive).expect("failed to build env filter");
 
-        // Подготовим буфер и subscriber
+        // Prepare the buffer and subscriber.
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let writer = VecMakeWriter(buffer.clone());
-
         let layer = fmt::layer().with_writer(writer).with_filter(filter);
-
         let subscriber = Registry::default().with(layer);
 
-        // Устанавливаем временный default subscriber для теста
+        // Install a temporary default subscriber for the test.
         let _guard = tracing::subscriber::set_default(subscriber);
 
-        // Эмитим info и warn
+        // Emit info and warn events.
         tracing::info!("this is an info message that should be filtered out");
         tracing::warn!("this is a warn message that should pass through");
 
-        // Небольшая пауза для flush-а (обычно не требуется, но безопасно)
         std::thread::sleep(std::time::Duration::from_millis(50));
 
         let out = buffer.lock().unwrap();
         let s = String::from_utf8_lossy(&out);
 
-        // Проверки: warn должен присутствовать, info — отсутствовать
         assert!(s.contains("warn") || s.contains("WARN") || s.contains("this is a warn message"));
         assert!(!s.contains("this is an info message that should be filtered out"));
     }

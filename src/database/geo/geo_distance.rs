@@ -1,3 +1,9 @@
+//! Distance calculations for geographic coordinates.
+//!
+//! Provides distance units and ellipsoid models, several algorithms
+//! (Haversine, Vincenty, great-circle, Manhattan, and Euclidean), and helpers
+//! to annotate results with estimated error and to recommend a method.
+
 use std::f64::consts::PI;
 
 use crate::GeoPoint;
@@ -101,6 +107,7 @@ impl DistanceUnit {
         }
     }
 
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     /// Returns the conventional abbreviation for this unit.
     #[must_use]
     pub const fn name(&self) -> &'static str {
@@ -191,18 +198,20 @@ pub fn vincenty_distance(
 
 /// Calculates the geodesic distance using Vincenty's inverse method for the
 /// supplied ellipsoid.
+/// Calculates the geodesic distance using Vincenty's inverse method for the
+/// supplied ellipsoid.
 #[must_use]
 pub fn vincenty_distance_ellipsoid(
     p1: GeoPoint,
     p2: GeoPoint,
     ellipsoid: Ellipsoid,
 ) -> Option<f64> {
-    let a = ellipsoid.a;
-    let b = ellipsoid.b;
-    let f = ellipsoid.f();
+    let semi_major_axis = ellipsoid.a;
+    let semi_minor_axis = ellipsoid.b;
+    let flattening = ellipsoid.f();
 
-    if (a - b).abs() < 1e-9 {
-        // вычисляем центральный угол и возвращаем a * central_angle
+    if (semi_major_axis - semi_minor_axis).abs() < 1e-9 {
+        // Calculate the central angle and return the spherical distance.
         let to_rad = PI / 180.0;
         let lat1 = p1.lat * to_rad;
         let lat2 = p2.lat * to_rad;
@@ -210,7 +219,7 @@ pub fn vincenty_distance_ellipsoid(
         let cos_c = lat1.sin() * lat2.sin() + lat1.cos() * lat2.cos() * dlon.cos();
         let central_angle = cos_c.clamp(-1.0, 1.0).acos();
 
-        return Some(a * central_angle);
+        return Some(semi_major_axis * central_angle);
     }
 
     let to_rad = PI / 180.0;
@@ -218,14 +227,14 @@ pub fn vincenty_distance_ellipsoid(
     let lat2 = p2.lat * to_rad;
     let lon1 = p1.lon * to_rad;
     let lon2 = p2.lon * to_rad;
-    let l = lon2 - lon1;
-    let u1 = ((1.0 - f) * lat1.tan()).atan();
-    let u2 = ((1.0 - f) * lat2.tan()).atan();
+    let longitude_difference = lon2 - lon1;
+    let u1 = ((1.0 - flattening) * lat1.tan()).atan();
+    let u2 = ((1.0 - flattening) * lat2.tan()).atan();
     let sin_u1 = u1.sin();
     let cos_u1 = u1.cos();
     let sin_u2 = u2.sin();
     let cos_u2 = u2.cos();
-    let mut lambda = l;
+    let mut lambda = longitude_difference;
     let mut lambda_prev;
     let mut iter_limit = 100;
 
@@ -245,7 +254,7 @@ pub fn vincenty_distance_ellipsoid(
             + (cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_lambda).powi(2);
 
         if sin_sq_sigma.abs() < 1e-24 {
-            return Some(0.0); // Совпадающие точки
+            return Some(0.0); // Coincident points.
         }
 
         sin_sigma = sin_sq_sigma.sqrt();
@@ -253,22 +262,25 @@ pub fn vincenty_distance_ellipsoid(
         sigma = sin_sigma.atan2(cos_sigma);
         sin_alpha = cos_u1 * cos_u2 * sin_lambda / sin_sigma;
         cos_sq_alpha = 1.0 - sin_alpha * sin_alpha;
-        cos_2sigma_m = if cos_sq_alpha != 0.0 {
-            cos_sigma - 2.0 * sin_u1 * sin_u2 / cos_sq_alpha
-        } else {
+        cos_2sigma_m = if cos_sq_alpha == 0.0 {
             0.0
+        } else {
+            cos_sigma - 2.0 * sin_u1 * sin_u2 / cos_sq_alpha
         };
 
-        let c = f / 16.0 * cos_sq_alpha * (4.0 + f * (4.0 - 3.0 * cos_sq_alpha));
+        let coefficient_c =
+            flattening / 16.0 * cos_sq_alpha * (4.0 + flattening * (4.0 - 3.0 * cos_sq_alpha));
 
         lambda_prev = lambda;
-        lambda = l
-            + (1.0 - c)
-                * f
+        lambda = longitude_difference
+            + (1.0 - coefficient_c)
+                * flattening
                 * sin_alpha
                 * (sigma
-                    + c * sin_sigma
-                        * (cos_2sigma_m + c * cos_sigma * (-1.0 + 2.0 * cos_2sigma_m.powi(2))));
+                    + coefficient_c
+                        * sin_sigma
+                        * (cos_2sigma_m
+                            + coefficient_c * cos_sigma * (-1.0 + 2.0 * cos_2sigma_m.powi(2))));
 
         if (lambda - lambda_prev).abs() < 1e-12 {
             break;
@@ -277,11 +289,13 @@ pub fn vincenty_distance_ellipsoid(
         iter_limit -= 1;
 
         if iter_limit == 0 {
-            return None; // Не сошлось (обычно для антиподальных точек)
+            return None; // Convergence failed, typically for antipodal points.
         }
     }
 
-    let u_sq = cos_sq_alpha * (a * a - b * b) / (b * b);
+    let u_sq = cos_sq_alpha
+        * (semi_major_axis * semi_major_axis - semi_minor_axis * semi_minor_axis)
+        / (semi_minor_axis * semi_minor_axis);
     let big_a = 1.0 + u_sq / 16384.0 * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)));
     let big_b = u_sq / 1024.0 * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)));
 
@@ -295,9 +309,9 @@ pub fn vincenty_distance_ellipsoid(
                         * (-3.0 + 4.0 * sin_sigma.powi(2))
                         * (-3.0 + 4.0 * cos_2sigma_m.powi(2))));
 
-    let s = b * big_a * (sigma - delta_sigma);
+    let distance = semi_minor_axis * big_a * (sigma - delta_sigma);
 
-    Some(s)
+    Some(distance)
 }
 
 /// Calculates the great-circle distance on the default spherical Earth model.

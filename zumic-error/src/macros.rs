@@ -1,27 +1,4 @@
 /// Немедленно возвращает ошибку (аналогично `anyhow::bail!`).
-///
-/// Макрос возвращает `Err(StackError)` из текущей функции. Поддерживает три
-/// формы:
-/// - `bail!(err)` — принимает уже готовый тип ошибки или
-///   `StackError`-совместимый тип;
-/// - `bail!(code, "msg")` — создаёт `GenericError` с кодом и сообщением;
-/// - `bail!(code, "fmt {}", arg)` — форматирует сообщение.
-///
-/// Пример:
-///
-/// ```ignore
-/// use zumic_error::{bail, StatusCode};
-///
-/// fn validate_key(key: &str) -> Result<(), crate::StackError> {
-///     if key.is_empty() {
-///         bail!(StatusCode::InvalidKey, "Key cannot be empty");
-///     }
-///     if key.len() > 1024 {
-///         bail!(StatusCode::InvalidKey, "Key too long: {} bytes", key.len());
-///     }
-///     Ok(())
-/// }
-/// ```
 #[macro_export]
 macro_rules! bail {
     ($err:expr) => {
@@ -40,24 +17,6 @@ macro_rules! bail {
 }
 
 /// Проверяет условие и вызывает `bail!`, если условие ложно.
-///
-/// Формы аналогичны `bail!`:
-/// - `ensure!(cond, err)` — если `cond` ложно, выполняется `bail!(err)`.
-/// - `ensure!(cond, code, "msg")` — если `cond` ложно, выполняется `bail!(code,
-///   "msg")`.
-/// - `ensure!(cond, code, "fmt {}", arg)` — форматированная форма.
-///
-/// Пример:
-///
-/// ```ignore
-/// use zumic_error::{ensure, StatusCode};
-///
-/// fn process(value: i64) -> Result<(), crate::StackError> {
-///     ensure!(value >= 0, StatusCode::InvalidArgs, "Value must be non-negative");
-///     ensure!(value < 1000, StatusCode::InvalidArgs, "Value too large: {}", value);
-///     Ok(())
-/// }
-/// ```
 #[macro_export]
 macro_rules! ensure {
     ($cond:expr, $err:expr) => {
@@ -78,23 +37,6 @@ macro_rules! ensure {
 }
 
 /// Добавляет контекст к `Result`.
-///
-/// Если аргумент — `Ok(val)`, возвращает `Ok(val)`. Если `Err(e)`, преобразует
-/// `e` в `StackError` и добавляет указанный контекст (через
-/// `StackError::context`).
-///
-/// Пример:
-///
-/// ```ignore
-/// use zumic_error::context;
-///
-/// fn read_config() -> Result<Config, crate::StackError> {
-///     let data = std::fs::read_to_string("config.toml")
-///         .context("Failed to read config file")?;
-///     // ...
-///     # Ok(serde_json::from_str(&data).unwrap())
-/// }
-/// ```
 #[macro_export]
 macro_rules! context {
     ($result:expr, $msg:expr) => {
@@ -112,9 +54,6 @@ macro_rules! context {
 }
 
 /// Трейт-расширение для `Result`, добавляющее удобные методы контекстирования.
-///
-/// Позволяет вызывать `.context(...)` и `.with_context(...)` на результатах,
-/// превращая ошибку в [`StackError`] и приклеивая к ней контекст.
 pub trait ResultExt<T> {
     /// Добавляет контекст к ошибке: если `self` — `Err`, оборачивает ошибку в
     /// `StackError` и добавляет указанный контекст.
@@ -126,8 +65,6 @@ pub trait ResultExt<T> {
         C: Into<String>;
 
     /// Добавляет ленивый контекст (вызывается только в случае ошибки).
-    ///
-    /// Полезно, если формирование строки контекста дорогостоящее.
     fn with_context<C, F>(
         self,
         f: F,
@@ -181,6 +118,7 @@ mod tests {
         }
 
         let result = example();
+
         assert!(result.is_err());
     }
 
@@ -191,8 +129,11 @@ mod tests {
         }
 
         let result = example(42);
+
         assert!(result.is_err());
+
         let err = result.unwrap_err();
+
         assert!(err.to_string().contains("Invalid value: 42"));
     }
 
@@ -201,6 +142,7 @@ mod tests {
         fn validate(x: i32) -> ZumicResult<()> {
             ensure!(x > 0, StatusCode::InvalidArgs, "Value must be positive");
             ensure!(x < 100, StatusCode::InvalidArgs, "Value too large: {}", x);
+
             Ok(())
         }
 
@@ -221,8 +163,11 @@ mod tests {
         }
 
         let result = outer();
+
         assert!(result.is_err());
+
         let err = result.unwrap_err();
+
         assert_eq!(err.contexts().len(), 1);
         assert_eq!(err.contexts()[0].message, "outer context");
     }
@@ -240,7 +185,9 @@ mod tests {
                 Err(GenericError::new(StatusCode::Internal, "error"))
             };
 
+            #[allow(clippy::redundant_closure)]
             result.with_context(|| expensive_context())?;
+
             Ok(())
         }
 
@@ -249,6 +196,7 @@ mod tests {
 
         // При ошибке вызывается
         let result = example(false);
+
         assert!(result.is_err());
     }
 }

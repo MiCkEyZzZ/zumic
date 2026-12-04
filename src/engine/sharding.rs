@@ -512,7 +512,7 @@ impl<V> ShardedIndex<V> {
     }
 
     #[must_use]
-    pub fn num_shards(&self) -> usize {
+    pub const fn num_shards(&self) -> usize {
         self.shards.len()
     }
 }
