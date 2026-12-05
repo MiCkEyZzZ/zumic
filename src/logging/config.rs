@@ -279,9 +279,18 @@ impl LoggingConfig {
     }
 
     /// Returns the effective console format.
+    ///
+    /// When the console has no explicit override and the global format is
+    /// [`LogFormat::Pretty`], the console falls back to [`LogFormat::Compact`].
+    /// Pretty output includes source locations and span names (`at file:line on
+    /// span`), which is useful in files but noisy in an interactive terminal.
+    /// Set `logging.console.format` explicitly to keep pretty console output.
     #[must_use]
     pub fn console_format(&self) -> LogFormat {
-        self.console.format.unwrap_or(self.format)
+        self.console.format.unwrap_or(match self.format {
+            LogFormat::Pretty => LogFormat::Compact,
+            other => other,
+        })
     }
 
     /// Returns the effective file format.

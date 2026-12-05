@@ -7,7 +7,10 @@ use tokio::{net::TcpListener, signal, sync::oneshot, task::JoinHandle};
 use tracing::{error, info, warn};
 
 use crate::{
-    network::connection::{ConnectionConfig, ConnectionManager},
+    network::{
+        banner,
+        connection::{ConnectionConfig, ConnectionManager},
+    },
     StorageEngine,
 };
 
@@ -81,6 +84,9 @@ impl Server {
         let listener = TcpListener::bind(self.config.listen_address)
             .await
             .context("Failed to bind to address")?;
+
+        // The listener is bound: it is now safe to report readiness.
+        banner::print_startup_log();
 
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         self.shutdown_tx = Some(shutdown_tx);

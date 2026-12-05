@@ -81,8 +81,10 @@ ZUMIC_MODE=memory cargo run --bin zumic
     Git:              961da97
     Build:            961da97 (07.10.2025 08:25:17)
 
-[184167] 07 Oct 2025 08:25:34.626 # Server started, Zumic version 0.5.0
-[184167] 07 Oct 2025 08:25:34.626 * Ready to accept connections
+2026-12-05T09:31:05.131850Z  INFO zumic: Initializing in-memory storage
+[97268] 05 Dec 2026 10:31:05.132 # Server initialized
+[97268] 05 Dec 2026 10:31:05.132 # Server started, Zumic version 0.5.0
+[97268] 05 Dec 2026 10:31:05.132 * Ready to accept connections
 ```
 
 ### Raw wire interaction (via `nc`)

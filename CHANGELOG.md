@@ -506,7 +506,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `Clone` implementation for `ListPack` for correct benchmarks with pre-populated lists.
   - Expanded method documentation with usage examples and time complexity explanations.
 
+- **logging/network**
+  - Startup output now follows a clear order: `Configuration loaded` -> banner ->
+    `# Server initialized` -> `* Ready to accept connections`.
+  - Console logging defaults to the compact format when the global format is
+    `pretty`. Pretty output keeps `at file:line on span` metadata for files, but
+    the console no longer prints this noise.
+  - ANSI colors are emitted only when stdout is a terminal and `NO_COLOR` is
+    unset and `TERM` is not `dumb`.
+  - Added `ZUMIC_BANNER=off` (`none` / `0`) to suppress the banner and startup
+    log lines.
+  - The full `Settings` dump moved from `INFO` to `DEBUG`; startup now logs a
+    compact summary with storage type, listen address, and max connections.
+  - Readiness (`* Ready to accept connections`) is emitted from
+    `Server::start()` only after the listener is bound.
+
 ### Fixed
+
+- **logging/network**
+  - Fixed the banner memory display: `sysinfo` reports bytes since 0.30, but the
+    value was treated as kilobytes, inflating memory by ~1024x.
+  - Removed the duplicated `Server started successfully` log; startup is now
+    reported once by the banner.
+  - Piped or redirected output no longer contains ANSI escape sequences.
 
 - **database/dict**
   - Fixed `get` signature: now uses `&self` instead of `&mut self`, restoring the correct read-only API contract.
@@ -528,6 +550,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `zumic-error` serde-gated test dependency/configuration by enabling `serde_json` and correcting serde feature wiring.
 
 ### Removed
+
+- Removed the deprecated `atty` dependency in favor of `std::io::IsTerminal`.
 
 - Removed outdated temporary workarounds and duplicate length read/write implementations — now the single source of truth is `read_length` / `write_length`.
 
