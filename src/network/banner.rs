@@ -1,8 +1,7 @@
 //! Startup banner and startup log output.
 
-use std::env;
+use std::{env, io::IsTerminal};
 
-use atty::Stream;
 use chrono::{DateTime, Local};
 use num_cpus;
 use owo_colors::OwoColorize;
@@ -30,6 +29,26 @@ pub const ASCII_COMPACT: &str = r"
 Zumic {version} — {mode} — {listen}:{port} — PID {pid}
 ";
 
+/// Returns whether the banner and startup log are enabled.
+///
+/// They can be disabled with `ZUMIC_BANNER=off` (also accepts `none` or `0`).
+fn output_enabled() -> bool {
+    !matches!(
+        env::var("ZUMIC_BANNER").ok().as_deref(),
+        Some("off" | "none" | "0")
+    )
+}
+
+/// Returns whether ANSI colors should be emitted to stdout.
+///
+/// Colors are disabled when stdout is not a terminal, when `NO_COLOR` is set,
+/// or when `TERM=dumb`.
+fn color_enabled() -> bool {
+    std::io::stdout().is_terminal()
+        && env::var_os("NO_COLOR").is_none()
+        && env::var("TERM").map_or(true, |term| term != "dumb")
+}
+
 /// Prints the server banner with configuration details.
 ///
 /// # Parameters
@@ -42,9 +61,10 @@ pub fn print_banner(
     port: u16,
     storage: &str,
 ) {
-    // Select the banner mode: full or compact.
+    // Select the banner mode: full, compact, or off.
     let forced = env::var("ZUMIC_BANNER").ok();
     let full = match forced.as_deref() {
+        Some("off" | "none" | "0") => return,
         Some("full") => true,
         Some("compact") => false,
         _ => cfg!(debug_assertions), // debug => full, release => compact.
@@ -70,9 +90,10 @@ pub fn print_banner(
     let arch = std::env::consts::ARCH;
     let cpus = num_cpus::get();
 
-    // Compute memory usage.
-    let mem_total_kb = sys.total_memory(); // KB
-    let mem_total_mb = mem_total_kb as f64 / 1024.0;
+    // Compute memory usage. `sysinfo` reports bytes since 0.30.
+    let mem_total_bytes = sys.total_memory();
+    let mem_total_kb = mem_total_bytes as f64 / 1024.0;
+    let mem_total_mb = mem_total_kb / 1024.0;
     let mem_total_gb = mem_total_mb / 1024.0;
 
     let (mem_value, mem_unit) = if mem_total_gb >= 1.0 {
@@ -80,7 +101,7 @@ pub fn print_banner(
     } else if mem_total_mb >= 1.0 {
         (mem_total_mb, "MB")
     } else {
-        (mem_total_kb as f64, "KB")
+        (mem_total_kb, "KB")
     };
 
     // Git revision and build time.
@@ -94,7 +115,7 @@ pub fn print_banner(
         build_time_raw.to_string()
     };
 
-    let color = atty::is(Stream::Stdout);
+    let color = color_enabled();
 
     if full {
         // Substitute values into the template.
@@ -159,16 +180,41 @@ pub fn print_banner(
     println!();
 }
 
+/// Logs that the storage engine and core components are initialized.
+pub fn print_initialized_log() {
+    if !output_enabled() {
+        return;
+    }
+
+    let pid = std::process::id();
+    let ts = Local::now().format("%d %b %Y %H:%M:%S%.3f");
+
+    if color_enabled() {
+        println!(
+            "[{}] {} {}",
+            pid.to_string().red(),
+            ts.to_string().white(),
+            "# Server initialized".dimmed().bold()
+        );
+    } else {
+        println!("[{pid}] {ts} # Server initialized");
+    }
+}
+
 /// Logs server startup with millisecond precision.
 ///
 /// Shows the PID, timestamp, startup status, and readiness to accept
-/// connections.
+/// connections. Call this only after the listener has been bound.
 pub fn print_startup_log() {
+    if !output_enabled() {
+        return;
+    }
+
     let pid = std::process::id();
     let now = Local::now();
     let ts = now.format("%d %b %Y %H:%M:%S%.3f");
 
-    if atty::is(Stream::Stdout) {
+    if color_enabled() {
         println!(
             "[{}] {} {} {}",
             pid.to_string().red(),

@@ -3,9 +3,22 @@
 //! Provides a basic layer and a configuration-aware layer built through the
 //! shared formatter helper.
 
+use std::io::IsTerminal;
+
 use tracing_subscriber::{layer::Layer as LayerTrait, registry::LookupSpan};
 
 use crate::logging::{config::LoggingConfig, formatter};
+
+/// Returns whether ANSI colors should be emitted to the console.
+///
+/// Colors are disabled when stdout is not a terminal, when `NO_COLOR` is set,
+/// or when `TERM=dumb`.
+fn ansi_enabled(config: &LoggingConfig) -> bool {
+    config.console.with_ansi
+        && std::io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && std::env::var("TERM").map_or(true, |term| term != "dumb")
+}
 
 /// Returns a basic console layer writing to stdout.
 #[must_use]
@@ -23,7 +36,7 @@ where
     S: tracing::Subscriber + for<'a> LookupSpan<'a>,
 {
     let format = config.console_format();
-    let with_ansi = config.console.with_ansi;
+    let with_ansi = ansi_enabled(config);
 
     formatter::build_formatter_from_config(config, format, with_ansi)
 }

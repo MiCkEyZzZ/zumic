@@ -33,14 +33,6 @@ async fn run_server() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("Failed to initialize logging: {e}"))?
         .with_flush_timeout(Duration::from_secs(10));
 
-    info!("Loaded config: {:#?}", &settings);
-
-    let port = if settings.listen_address.port() == 0 {
-        6174
-    } else {
-        settings.listen_address.port()
-    };
-
     let storage_type_str = match settings.storage_type {
         StorageType::Memory => "in-memory",
         StorageType::Persistent => "persistent",
@@ -48,12 +40,25 @@ async fn run_server() -> anyhow::Result<()> {
     }
     .to_string();
 
+    info!(
+        storage = %storage_type_str,
+        listen = %settings.listen_address,
+        max_connections = settings.max_connections,
+        "Configuration loaded"
+    );
+    tracing::debug!(?settings, "Loaded settings");
+
+    let port = if settings.listen_address.port() == 0 {
+        6174
+    } else {
+        settings.listen_address.port()
+    };
+
     banner::print_banner(
         &settings.listen_address.to_string(),
         port,
         &storage_type_str,
     );
-    banner::print_startup_log();
 
     #[allow(clippy::arc_with_non_send_sync)]
     let engine = match settings.storage_type {
@@ -78,6 +83,8 @@ async fn run_server() -> anyhow::Result<()> {
         }
     };
 
+    banner::print_initialized_log();
+
     let server_config = ServerConfig {
         listen_address: settings.listen_address,
         connection_config: ConnectionConfig {
@@ -95,7 +102,6 @@ async fn run_server() -> anyhow::Result<()> {
 
     match server.start().await {
         Ok(_) => {
-            info!("Server started successfully");
             setup_signal_handlers(&mut server, logging_handle).await?;
         }
         Err(e) => {
