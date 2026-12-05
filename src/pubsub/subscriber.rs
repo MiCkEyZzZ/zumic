@@ -1,3 +1,5 @@
+//! Subscribers with message filtering and lag handling.
+
 use std::{collections::VecDeque, fmt, str::from_utf8, sync::Arc};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -10,128 +12,135 @@ use tokio::{
 use super::Message;
 use crate::{MessagePayload, RecvError, TryRecvError};
 
+/// Custom message predicate.
 type CustomFilter = Arc<dyn Fn(&Message) -> bool + Send + Sync + 'static>;
 
-/// Типы payload для фильтрации.
+/// Payload types used for filtering.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PayloadType {
+    /// Raw bytes payload.
     Bytes,
+    /// String payload.
     String,
+    /// JSON payload.
     Json,
+    /// Serialized payload carrying its content type.
     Serialized(String),
 }
 
-/// Фильтр по типу сообщения.
+/// Message type filter.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MessageTypeFilter {
-    /// Только определённые типы payload
+    /// Only the listed payload types.
     PayloadType(Vec<PayloadType>),
 
-    /// Только сообщения с метаданными
+    /// Only messages with metadata.
     WithMetadata,
 
-    /// Только сообщения без метаданных
+    /// Only messages without metadata.
     WithoutMetadata,
 
-    /// Комбинированный фильтр
+    /// Combination of two filters.
     Combined(Box<MessageTypeFilter>, Box<MessageTypeFilter>),
 }
 
-/// Обработка отставания.
+/// Lag handling policy.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LagHandling {
-    /// Игнорировать отставание (по умолчанию)
+    /// Ignore lag (default).
     Ignore,
 
-    /// Возвращать ошибку при отставании
+    /// Return an error when lagging.
     Error,
 
-    /// Логировать отставание, но продолжать работу
+    /// Log lag but keep running.
     Log,
 
-    /// Пропускать отстающие сообщения
+    /// Skip lagged messages.
     Skip,
 }
 
-/// Подписчик с расширенными возможностями фильтрации и обработки.
+/// Subscriber with extended filtering and processing support.
 #[derive(Debug)]
 pub struct Subscriber {
-    /// Основной приёмник сообщений
+    /// Underlying broadcast receiver.
     receiver: broadcast::Receiver<Message>,
 
-    /// Канал, на который подписан подписчик
+    /// Channel the subscriber is bound to.
     channel: Arc<str>,
 
-    /// Опции подписки.
+    /// Subscription options.
     options: SubscriptionOptions,
 
-    /// Буфер для хранения сообщений (если включён)
+    /// Optional local message buffer.
     message_buffer: Option<VecDeque<Message>>,
 
-    /// Статистика подписчика
+    /// Subscriber statistics.
     stats: SubscriberStats,
 
-    /// Фильтры сообщений
+    /// Message filters.
     filters: MessageFilters,
 }
 
-/// Массовый подписчик для работы с несколькими каналами.
+/// Subscriber that multiplexes several channels.
 #[derive(Debug)]
 pub struct MultiSubscriber {
+    /// Underlying per-channel subscribers.
     subscribers: Vec<Subscriber>,
+    /// Current position in the round-robin scan.
     round_robin_index: usize,
 }
 
-/// Опции подписки.
+/// Subscription options.
 #[derive(Debug, Clone)]
 pub struct SubscriptionOptions {
-    /// Размер буфера канала
+    /// Channel buffer size.
     pub buffer_size: Option<usize>,
 
-    /// Включить локальный буфер сообщений
+    /// Whether to enable the local message buffer.
     pub enable_message_buffer: bool,
 
-    /// Размер локального буфера
+    /// Local buffer size.
     pub message_buffer_size: usize,
 
-    /// Автоматически десериализовать JSON сообщения
+    /// Automatically deserialize JSON messages.
     pub auto_deserialize_json: bool,
 
-    /// Фильтр по типу сообщений
+    /// Message type filter.
     pub message_type_filter: Option<MessageTypeFilter>,
 
-    /// Максимальное время ожидания сообщения
+    /// Maximum time to wait for a message.
     pub recv_timeout: Option<Duration>,
 
-    /// Обработка отставания (lagging)
+    /// Lag handling policy.
     pub lag_handling: LagHandling,
 
-    /// Включить сжатие больших сообщений
+    /// Whether to decompress large messages.
     pub enable_compression: bool,
 }
 
-/// Статистика подписчика.
+/// Subscriber statistics.
 #[derive(Debug, Clone)]
 pub struct SubscriberStats {
-    /// Общее количество полученных сообщений
+    /// Total messages received.
     pub messages_received: u64,
 
-    /// Количество байт полученных данных
+    /// Total bytes received.
     pub bytes_received: u64,
 
-    /// Количество отфильтрованных сообщений
+    /// Number of filtered messages.
     pub messages_filtered: u64,
 
-    /// Количество сообщений, пропущенных из-за отставания
+    /// Number of messages skipped due to lag.
     pub lagged_messages: u64,
 
-    /// Время создания подписчика
+    /// Subscriber creation time.
     pub created_at: Instant,
 
-    /// Время последнего полученного сообщения
+    /// Time the last message was received.
     pub last_message_at: Option<Instant>,
 
-    /// Количество ошибок десериализации
+    /// Number of deserialization errors.
     pub deserialization_errors: u64,
 }
 
@@ -151,58 +160,60 @@ pub struct MessageFilters {
     pub custom: Option<CustomFilter>,
 }
 
-/// Фильтр по размеру сообщения.
+/// Message size filter.
 #[derive(Debug, Clone)]
 pub struct SizeFilter {
+    /// Minimum message size in bytes.
     pub min_size: Option<usize>,
 
+    /// Maximum message size in bytes.
     pub max_size: Option<usize>,
 }
 
-/// Фильтр по метаданным.
+/// Metadata filter.
 #[derive(Debug, Clone)]
 pub struct MetadataFilter {
-    /// Обязательные заголовки
+    /// Required headers.
     pub required_headers: Vec<String>,
 
-    /// Фильтр по ID сообщения (glob pattern)
+    /// Message ID filter (glob patterns).
     pub message_id_pattern: Option<GlobSet>,
 
-    /// Фильтр по временному диапазону
-    pub time_range: Option<(u64, u64)>, // (from_timestamp, to_timestamp)
+    /// Time range filter as `(from_timestamp, to_timestamp)`.
+    pub time_range: Option<(u64, u64)>,
 }
 
-/// Фильтр по
+/// Content filter.
 #[derive(Debug, Clone)]
 pub struct ContentFilter {
-    /// Разрешённые типы payload
+    /// Allowed payload types.
     pub allowed_payload_types: Vec<PayloadType>,
 
-    /// Паттерны для строкового содержимого
+    /// Patterns for string content.
     pub string_patterns: Option<GlobSet>,
 
-    /// Фильтр JSON по ключам
+    /// Required JSON keys.
     pub json_key_filter: Option<Vec<String>>,
 }
 
-/// Результат получения сообщения с дополнительной информацией.
+/// Received message with additional information.
 #[derive(Debug, Clone)]
 pub struct MessageResult {
-    /// Полученное сообщение
+    /// The received message.
     pub message: Message,
 
-    /// Было ли сообщение отфильтровано до получения
+    /// Whether the message was filtered before delivery.
     pub filtered: bool,
 
-    /// Время получения
+    /// Time the message was received.
     pub received_at: Instant,
 
-    /// Размер сообщения в байтах
+    /// Message size in bytes.
     pub size: usize,
 }
 
 impl Subscriber {
-    /// Создаёт нового подписчика.
+    /// Creates a new subscriber.
     pub(crate) fn new(
         receiver: broadcast::Receiver<Message>,
         channel: Arc<str>,
@@ -227,11 +238,14 @@ impl Subscriber {
         }
     }
 
-    /// Получает следующее сообщение (блокирующий вызов).
+    /// Receives the next message, blocking until one is available.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when the channel closes, lags with
+    ///   [`LagHandling::Error`], or the receive timeout elapses.
     pub async fn recv(&mut self) -> Result<Message, RecvError> {
-        // Сначала проверяем локальный буфер.
+        // Check the local buffer first.
         if let Some(ref mut buffer) = self.message_buffer {
             if let Some(message) = buffer.pop_front() {
                 self.update_stats(&message, false);
@@ -239,7 +253,7 @@ impl Subscriber {
             }
         }
 
-        // Если есть таймаут, используем его.
+        // Use the timeout when one is configured.
         if let Some(timeout_duration) = self.options.recv_timeout {
             timeout(timeout_duration, self.recv_internal())
                 .await
@@ -249,11 +263,13 @@ impl Subscriber {
         }
     }
 
-    /// Неблокирующее получение сообщения.
+    /// Receives a message without blocking.
     ///
     /// # Errors
+    ///
+    /// - [`TryRecvError`] when no message is available or the channel closes.
     pub fn try_recv(&mut self) -> Result<Message, TryRecvError> {
-        // Сначала проверяем локальный буфер
+        // Check the local buffer first.
         if let Some(ref mut buffer) = self.message_buffer {
             if let Some(message) = buffer.pop_front() {
                 self.update_stats(&message, false);
@@ -280,20 +296,22 @@ impl Subscriber {
         }
     }
 
-    /// Получает несколько сообщений за раз.
+    /// Receives several messages at once.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when receiving the first message fails.
     pub async fn recv_batch(
         &mut self,
         max_messages: usize,
     ) -> Result<Vec<Message>, RecvError> {
         let mut messages = Vec::with_capacity(max_messages);
-        // Получаем первое сообщение (блокирующий вызов)
+        // Receive the first message (blocking).
         let first_message = self.recv().await?;
 
         messages.push(first_message);
 
-        // Пытаемся получить остальные сообщения неблокирующим способом
+        // Try to receive the rest without blocking.
         while messages.len() < max_messages {
             match self.try_recv() {
                 Ok(message) => messages.push(message),
@@ -305,25 +323,29 @@ impl Subscriber {
         Ok(messages)
     }
 
-    /// Получает и десериализует сообщение
+    /// Receives and deserializes a message.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when receiving or deserializing fails.
     pub async fn recv_and_deserialize<T>(&mut self) -> Result<T, RecvError>
     where
         T: for<'de> Deserialize<'de>,
     {
         let message = self.recv().await?;
 
-        // inspect_err позволяет инкриминировать счётчик при ошибке, не меняя типа
-        // ошибки
+        // `inspect_err` increments the counter on failure without changing the
+        // error type.
         message.deserialize().inspect_err(|_| {
             self.stats.deserialization_errors += 1;
         })
     }
 
-    /// Ожидает сообщение с определённым условием.
+    /// Waits for a message matching the given condition.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when receiving fails.
     pub async fn recv_with_condition<F>(
         &mut self,
         condition: F,
@@ -338,7 +360,7 @@ impl Subscriber {
                 return Ok(message);
             }
 
-            // Если условие не выполнено, сохраняем сообщение в буфер (если включён)
+            // If the condition does not match, keep the message when buffering is on.
             if let Some(ref mut buffer) = self.message_buffer {
                 if buffer.len() < self.options.message_buffer_size {
                     buffer.push_back(message);
@@ -347,7 +369,7 @@ impl Subscriber {
         }
     }
 
-    /// Устанавливает фильтр по размеру сообщения.
+    /// Sets the message size filter.
     #[must_use]
     pub const fn with_size_filter(
         mut self,
@@ -359,7 +381,7 @@ impl Subscriber {
         self
     }
 
-    /// Устанавливает фильтр по типу payload.
+    /// Sets the payload type filter.
     #[must_use]
     pub fn with_payload_type_filter(
         mut self,
@@ -381,9 +403,11 @@ impl Subscriber {
         self
     }
 
-    /// Устанавливает фильтр по строковым паттернам.
+    /// Sets the string pattern filter.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when a glob pattern is invalid.
     pub fn with_string_pattern_filter(
         mut self,
         patterns: Vec<&str>,
@@ -413,7 +437,7 @@ impl Subscriber {
         Ok(self)
     }
 
-    /// Устанавливает пользовательский фильтр.
+    /// Sets a custom message filter.
     #[must_use]
     pub fn with_custom_filter<F>(
         mut self,
@@ -427,19 +451,19 @@ impl Subscriber {
         self
     }
 
-    /// Возвращает статистику подписчика
+    /// Returns the subscriber statistics.
     #[must_use]
     pub const fn stats(&self) -> &SubscriberStats {
         &self.stats
     }
 
-    /// Возвращает канал подписки
+    /// Returns the subscribed channel.
     #[must_use]
     pub fn channel(&self) -> &str {
         &self.channel
     }
 
-    /// Возвращает кол-во сообщений в локальном буфере
+    /// Returns the number of buffered messages.
     #[must_use]
     pub fn buffered_message_count(&self) -> usize {
         self.message_buffer
@@ -447,14 +471,14 @@ impl Subscriber {
             .map_or(0, std::collections::VecDeque::len)
     }
 
-    /// Очищает локальный буфер сообщений.
+    /// Clears the local message buffer.
     pub fn clear_buffer(&mut self) {
         if let Some(ref mut buffer) = self.message_buffer {
             buffer.clear();
         }
     }
 
-    /// Изменяет размер локального буфера.
+    /// Resizes the local message buffer.
     pub fn resize_buffer(
         &mut self,
         new_size: usize,
@@ -465,7 +489,7 @@ impl Subscriber {
         self.options.message_buffer_size = new_size;
     }
 
-    /// Внутренний метод получения сообщения.
+    /// Receives a message from the underlying channel.
     async fn recv_internal(&mut self) -> Result<Message, RecvError> {
         loop {
             match self.receiver.recv().await {
@@ -486,12 +510,12 @@ impl Subscriber {
         }
     }
 
-    /// Проверяет, должно ли сообщение быть обработано.
+    /// Returns `true` when the message should be processed.
     fn should_process_message(
         &self,
         message: &Message,
     ) -> bool {
-        // Проверяем фильтр по размеру
+        // Check the size filter.
         if let Some(ref size_filter) = self.filters.size {
             let message_size = message.size();
             if let Some(min_zise) = size_filter.min_size {
@@ -506,28 +530,28 @@ impl Subscriber {
             }
         }
 
-        // Проверяем фильтр по метаданным
+        // Check the metadata filter.
         if let Some(ref metadata_filter) = self.filters.metadata {
             if !self.check_metadata_filter(message, metadata_filter) {
                 return false;
             }
         }
 
-        // Проверяем фильтр по содержимому
+        // Check the content filter.
         if let Some(ref content_filter) = self.filters.content {
             if !self.check_content_filter(message, content_filter) {
                 return false;
             }
         }
 
-        // Проверяем пользовательский фильтр
+        // Check the custom filter.
         if let Some(ref custom_filter) = self.filters.custom {
             if !custom_filter(message) {
                 return false;
             }
         }
 
-        // Проверяем фильтр по типу сообщения
+        // Check the message type filter.
         if let Some(ref type_filter) = self.options.message_type_filter {
             if !self.check_message_type_filter(message, type_filter) {
                 return false;
@@ -538,7 +562,7 @@ impl Subscriber {
     }
 
     #[allow(clippy::unused_self)]
-    /// Проверяет фильтр по метаданным.
+    /// Checks the metadata filter.
     fn check_metadata_filter(
         &self,
         message: &Message,
@@ -548,14 +572,14 @@ impl Subscriber {
             return false;
         };
 
-        // Проверяем обязательные заголовки
+        // Check required headers.
         for required_header in &filter.required_headers {
             if !metadata.headers.contains_key(required_header) {
                 return false;
             }
         }
 
-        // Проверяем паттерны ID сообщения
+        // Check message ID patterns.
         if let Some(ref pattern_set) = filter.message_id_pattern {
             if let Some(ref message_id) = metadata.message_id {
                 if !pattern_set.is_match(message_id) {
@@ -566,7 +590,7 @@ impl Subscriber {
             }
         }
 
-        // Проверяем временной диапазон
+        // Check the time range.
         if let Some((from_ts, to_ts)) = filter.time_range {
             if let Some(timestamp) = metadata.timestamp {
                 if timestamp < from_ts || timestamp > to_ts {
@@ -581,13 +605,13 @@ impl Subscriber {
     }
 
     #[allow(clippy::unused_self)]
-    /// Проверяет фильтр по содержимому.
+    /// Checks the content filter.
     fn check_content_filter(
         &self,
         message: &Message,
         filter: &ContentFilter,
     ) -> bool {
-        // Проверяем разрешённые типы payload
+        // Check allowed payload types.
         if !filter.allowed_payload_types.is_empty() {
             let payload_type = match &message.payload {
                 MessagePayload::Bytes(_) => PayloadType::Bytes,
@@ -603,7 +627,7 @@ impl Subscriber {
             }
         }
 
-        // Проверяем строковые паттерны
+        // Check string patterns.
         if let Some(ref patterns) = filter.string_patterns {
             match &message.payload {
                 MessagePayload::String(content) => {
@@ -624,7 +648,7 @@ impl Subscriber {
             }
         }
 
-        // Проверяем фильтр JSON по ключам
+        // Check the JSON key filter.
         if let Some(ref required_keys) = filter.json_key_filter {
             if let MessagePayload::Json(serde_json::Value::Object(obj)) = &message.payload {
                 for key in required_keys {
@@ -640,7 +664,7 @@ impl Subscriber {
         true
     }
 
-    /// Проверяет фильтр по типу сообщения.
+    /// Checks the message type filter.
     #[allow(clippy::unused_self)]
     #[allow(clippy::pedantic)]
     fn check_message_type_filter(
@@ -670,17 +694,17 @@ impl Subscriber {
         }
     }
 
-    /// Обрабатывает сообщение (декомпрессия, автодесериализация и т.д.)
+    /// Processes a message (decompression, automatic deserialization, etc.).
     fn process_message(
         &self,
         mut message: Message,
     ) -> Result<Message, TryRecvError> {
-        // Декомпрессия если нужно
+        // Decompress when needed.
         if self.options.enable_compression {
             message.payload = self.decompress_if_needed(message.payload)?;
         }
 
-        // Автодесериализация JSON
+        // Automatic JSON deserialization.
         if self.options.auto_deserialize_json {
             if let MessagePayload::String(ref content) = message.payload {
                 if let Ok(json_value) = serde_json::from_str::<serde_json::Value>(content) {
@@ -693,7 +717,7 @@ impl Subscriber {
     }
 
     #[allow(clippy::unused_self)]
-    /// Декомпрессирует payload если это необходимо
+    /// Decompresses the payload when necessary.
     fn decompress_if_needed(
         &self,
         payload: MessagePayload,
@@ -715,7 +739,7 @@ impl Subscriber {
         }
     }
 
-    /// Обрабатывает отставание подписчика.
+    /// Handles subscriber lag.
     fn handle_lagging(
         &mut self,
         count: u64,
@@ -733,13 +757,13 @@ impl Subscriber {
                 Ok(())
             }
             LagHandling::Skip => {
-                // Просто пропускаем отстающие сообщения.
+                // Simply skip lagged messages.
                 Ok(())
             }
         }
     }
 
-    /// Обновляет статистику подписчика.
+    /// Updates the subscriber statistics.
     fn update_stats(
         &mut self,
         message: &Message,
@@ -754,7 +778,7 @@ impl Subscriber {
 }
 
 impl MultiSubscriber {
-    /// Создаёт подписчика на несколько каналов.
+    /// Creates a subscriber over several channels.
     #[must_use]
     pub const fn new(subscribers: Vec<Subscriber>) -> Self {
         Self {
@@ -763,9 +787,11 @@ impl MultiSubscriber {
         }
     }
 
-    /// Получает сообщение от любого из каналов (round-robin)
+    /// Receives a message from any channel using round-robin.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when there are no subscribers or receiving fails.
     pub async fn recv_any(&mut self) -> Result<(usize, Message), RecvError> {
         if self.subscribers.is_empty() {
             return Err(RecvError::ChannelNotFound("No subscribers".to_string()));
@@ -785,7 +811,7 @@ impl MultiSubscriber {
                     self.round_robin_index = (self.round_robin_index + 1) % self.subscribers.len();
 
                     if self.round_robin_index == start_index {
-                        // Обошли все каналы, ждём блокирующим способом.
+                        // All channels were scanned; wait blocking.
                         let message = self.subscribers[0].recv().await?;
                         return Ok((0, message));
                     }
@@ -795,9 +821,11 @@ impl MultiSubscriber {
         }
     }
 
-    /// Получает сообщения от всех каналов
+    /// Receives messages from all channels.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when receiving fails.
     pub async fn recv_all(&mut self) -> Result<Vec<(usize, Message)>, RecvError> {
         let mut messages = Vec::new();
 
@@ -810,7 +838,7 @@ impl MultiSubscriber {
         }
 
         if messages.is_empty() {
-            // Если нет сообщений, ждём от первого канала
+            // If there are no messages, wait on the first channel.
             let message = self.subscribers[0].recv().await?;
             messages.push((0, message));
         }
@@ -818,19 +846,19 @@ impl MultiSubscriber {
         Ok(messages)
     }
 
-    /// Возвращаем кол-во подписчиков.
+    /// Returns the number of subscribers.
     #[must_use]
     pub const fn subscriber_count(&self) -> usize {
         self.subscribers.len()
     }
 
-    /// Возвращаем каналы всех подписчиков.
+    /// Returns the channels of all subscribers.
     #[must_use]
     pub fn channels(&self) -> Vec<&str> {
         self.subscribers.iter().map(Subscriber::channel).collect()
     }
 
-    /// Возвращаем общую статистику по всем подписчикам.
+    /// Returns aggregate statistics for all subscribers.
     #[must_use]
     pub fn total_stats(&self) -> SubscriberStats {
         let mut total_stats = SubscriberStats::default();
@@ -891,7 +919,7 @@ impl Default for SubscriberStats {
     }
 }
 
-// Ручной Debug, так как dyn Fn не Debug
+// Manual `Debug` implementation because `dyn Fn` is not `Debug`.
 impl fmt::Debug for MessageFilters {
     fn fmt(
         &self,
@@ -922,7 +950,7 @@ mod tests {
         Subscriber, SubscriptionOptions, TryRecvError,
     };
 
-    /// Helper: создаёт брокера и подписчика на канал "chan".
+    /// Helper: creates a broker and a subscriber to channel "chan".
     fn setup_one() -> (Broker, Subscriber) {
         let broker = Broker::new();
         let sub = broker.subscribe("chan").expect("subscribe failed");
@@ -935,7 +963,7 @@ mod tests {
 
         assert_eq!(sub.channel(), "chan");
 
-        // channel name is stable after broker goes out of scope
+        // The channel name stays valid after the broker goes out of scope.
         drop(broker);
 
         assert_eq!(sub.channel(), "chan");
@@ -983,10 +1011,10 @@ mod tests {
         let broker = Broker::new();
         let mut sub = broker.subscribe("test_channel").unwrap();
 
-        // no message yet -> Empty
+        // No message yet: `Empty`.
         assert!(matches!(sub.try_recv(), Err(TryRecvError::Empty)));
 
-        // publish then immediate try_recv -> Ok
+        // Publish, then an immediate `try_recv` returns `Ok`.
         broker
             .publish(
                 "test_channel",
@@ -1006,14 +1034,14 @@ mod tests {
     #[tokio::test]
     async fn test_lag_handling_error_mode() {
         let opts = SubscriptionOptions {
-            buffer_size: Some(1), // small broadcast buffer to provoke lag
+            buffer_size: Some(1), // Small broadcast buffer to provoke lag.
             lag_handling: LagHandling::Error,
             ..Default::default()
         };
         let broker = Broker::new();
         let mut sub = broker.subscribe_with_options("overflow", opts).unwrap();
 
-        // publish multiple messages quickly to overflow the broadcast buffer
+        // Publish several messages quickly to overflow the broadcast buffer.
         broker
             .publish("overflow", MessagePayload::Bytes(Bytes::from_static(b"1")))
             .unwrap();
@@ -1036,10 +1064,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_compression_roundtrip() {
-        // Broker с включённой компрессией (чтобы compress_payload сработал)
+        // Broker with compression enabled so `compress_payload` runs.
         let cfg = BrokerConfig {
             enable_compression: true,
-            compression_threshold: 1, // compress everything
+            compression_threshold: 1, // Compress everything.
             ..Default::default()
         };
         let broker = Broker::with_config(cfg);
@@ -1055,7 +1083,7 @@ mod tests {
 
         let msg = sub.recv().await.unwrap();
 
-        // ожидаем, что payload декомпрессирован (не Serialized с gzip)
+        // Expect the payload to be decompressed, not left as gzip `Serialized`.
         if let MessagePayload::Serialized { content_type, .. } = msg.payload {
             panic!("unexpected serialized: {content_type}");
         }
@@ -1063,27 +1091,26 @@ mod tests {
 
     #[tokio::test]
     async fn test_with_payload_type_filter_blocks_unwanted_types() {
-        // filter allows only String payloads; Bytes should be filtered
+        // The filter allows only string payloads; bytes must be filtered.
         let broker = Broker::new();
         let mut sub = broker
             .subscribe("ch")
             .unwrap()
             .with_payload_type_filter(vec![PayloadType::String]);
 
-        // publish bytes -> subscriber should skip it
+        // Publish bytes; the subscriber must skip them.
         broker
             .publish("ch", MessagePayload::Bytes(Bytes::from_static(b"bin")))
             .unwrap();
 
-        // try_recv should not return bytes (it will either return Empty or block) — use
-        // try_recv
+        // `try_recv` must not return bytes; it returns `Empty` instead.
         match sub.try_recv() {
             Err(TryRecvError::Empty) => {
-                // good — message filtered out
+                // Good: the message was filtered out.
                 assert!(sub.stats().messages_filtered > 0);
             }
             Ok(m) => {
-                // If system delivered it, ensure it's not a Bytes (unlikely)
+                // If delivered anyway, ensure it is not a bytes payload (unlikely).
                 assert!(matches!(
                     m.payload,
                     MessagePayload::String(_) | MessagePayload::Json(_)
@@ -1100,7 +1127,7 @@ mod tests {
         let sub_b = broker.subscribe("b").unwrap();
         let mut ms = MultiSubscriber::new(vec![sub_a, sub_b]);
 
-        // publish to both channels
+        // Publish to both channels.
         broker
             .publish("a", MessagePayload::String("A".into()))
             .unwrap();
@@ -1108,12 +1135,12 @@ mod tests {
             .publish("b", MessagePayload::String("B".into()))
             .unwrap();
 
-        // recv_all should get at least one (maybe two depending timing)
+        // `recv_all` must return at least one message (timing may yield two).
         let all = ms.recv_all().await.unwrap();
 
         assert_ne!(all, [] as [(usize, super::super::Message); 0]);
 
-        // channels vector should reflect subscribers
+        // The channels vector must reflect the subscribers.
         let channels = ms.channels();
 
         assert_eq!(channels.len(), 2);

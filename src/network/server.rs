@@ -1,3 +1,5 @@
+//! TCP server that accepts connections and drives the connection manager.
+
 use std::{io::ErrorKind, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -9,43 +11,49 @@ use crate::{
     StorageEngine,
 };
 
-/// Конфигурация сервера.
-/// Определяет адрес для прослушивания, настройки соединений и таймаут graceful
-/// shutdown.
+/// Server configuration.
+///
+/// Defines the listen address, connection settings, and graceful shutdown
+/// timeout.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// Адрес и порт для прослушивания входящих соединений.
+    /// Address and port to listen on.
     pub listen_address: std::net::SocketAddr,
 
-    /// Конфигурация соединений (таймауты, лимиты, буферы).
+    /// Connection settings (timeouts, limits, buffers).
     pub connection_config: ConnectionConfig,
 
-    /// Таймаут для graceful shutdown, сек.
+    /// Graceful shutdown timeout in seconds.
     pub shutdown_timeout: Duration,
 }
 
-/// Основной сервер для обработки TCP соединений.
+/// Main TCP server.
 pub struct Server {
+    /// Server configuration.
     config: ServerConfig,
 
+    /// Shared connection manager.
     connection_manager: Arc<ConnectionManager>,
 
+    /// Storage engine shared with connections.
     engine: Arc<StorageEngine>,
 
+    /// Shutdown signal sender, present while the server is running.
     shutdown_tx: Option<oneshot::Sender<()>>,
 
+    /// Server task handle, present while the server is running.
     handle: Option<JoinHandle<Result<()>>>,
 }
 
-/// Статистика по соединениям.
+/// Connection statistics.
 #[derive(Debug, Clone)]
 pub struct ConnectionStats {
-    /// Количество активных соединений.
+    /// Number of active connections.
     pub active_connections: usize,
 }
 
 impl Server {
-    /// Создаёт новый сервер с заданной конфигурацией и движком хранения.
+    /// Creates a server with the given configuration and storage engine.
     pub fn new(
         config: ServerConfig,
         engine: Arc<StorageEngine>,
@@ -61,10 +69,14 @@ impl Server {
         }
     }
 
-    /// Запускает сервер и начинает принимать входящие соединения.
-    /// Ожидает [`LocalSet`] / current-thread runtime.
+    /// Starts the server and begins accepting incoming connections.
+    ///
+    /// Expects a [`LocalSet`] or a current-thread runtime.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if binding the listen address fails or the server
+    ///   loop exits with an error.
     pub async fn start(&mut self) -> Result<()> {
         let listener = TcpListener::bind(self.config.listen_address)
             .await
@@ -83,10 +95,12 @@ impl Server {
         .await
     }
 
-    /// Graceful остановка сервера.
-    /// Ждет завершения активных соединений до указанного таймаута.
+    /// Stops the server gracefully, waiting for active connections up to the
+    /// configured timeout.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if the server task panicked or reported a failure.
     pub async fn shutdown(&mut self) -> Result<()> {
         info!("Initiating server shutdown...");
 
@@ -108,7 +122,7 @@ impl Server {
         }
     }
 
-    /// Получение текущей статистики по соединениям.
+    /// Returns the current connection statistics.
     #[must_use]
     pub fn connection_stats(&self) -> ConnectionStats {
         ConnectionStats {
@@ -117,8 +131,7 @@ impl Server {
     }
 
     #[allow(clippy::too_many_lines)]
-    /// Основной цикл сервера.
-    /// Обрабатывает новые соединения и сигналы shutdown.
+    /// Main server loop: accepts connections and handles shutdown signals.
     async fn run_server(
         listener: TcpListener,
         connection_manager: Arc<ConnectionManager>,
@@ -127,7 +140,7 @@ impl Server {
         shutdown_timeout: Duration,
     ) -> Result<()> {
         let mut connection_tasks: Vec<JoinHandle<()>> = Vec::new();
-        // На Unix: подготовим обработчики сигналов заранее
+        // Prepare signal handlers up front on Unix.
         #[cfg(unix)]
         let mut term_signal = signal::unix::signal(signal::unix::SignalKind::terminate())
             .context("failed to create SIGTERM handler")?;
@@ -135,7 +148,7 @@ impl Server {
         let mut int_signal = signal::unix::signal(signal::unix::SignalKind::interrupt())
             .context("failed to create SIGINT handler")?;
 
-        // Основной цикл приема соединений
+        // Main accept loop.
         #[cfg(unix)]
         loop {
             tokio::select! {
@@ -177,7 +190,7 @@ impl Server {
                     break;
                 }
 
-                // Сигналы Unix (prepared above)
+                // Unix signals (prepared above).
                 _ = term_signal.recv() => {
                     info!("Received SIGTERM, initiating graceful shutdown...");
                     break;
@@ -253,7 +266,7 @@ impl Server {
         Ok(())
     }
 
-    /// Проверяет, является ли ошибка закрытия соединения ожидаемой.
+    /// Returns `true` for expected connection-close errors.
     fn is_expected_error(error: &std::io::Error) -> bool {
         matches!(
             error.kind(),
@@ -265,7 +278,7 @@ impl Server {
         )
     }
 
-    /// Проверяет, является ли ошибка accept критической.
+    /// Returns `true` for critical `accept` errors.
     fn is_critical_accept_error(error: &std::io::Error) -> bool {
         matches!(
             error.kind(),
@@ -275,7 +288,7 @@ impl Server {
 }
 
 impl Default for ServerConfig {
-    /// Создаёт конфигурацию сервера с дефолтными значениями.
+    /// Returns the default server configuration.
     fn default() -> Self {
         Self {
             listen_address: "127.0.0.1:6174".parse().unwrap(),
@@ -285,8 +298,9 @@ impl Default for ServerConfig {
     }
 }
 
-/// Устаревшая функция для совместимости, обрабатывает соединение вручную.
-/// TODO: удалить после внедрения полноценного Server.
+/// Legacy helper kept for compatibility; handles a connection manually.
+///
+/// TODO: remove once `Server` is fully adopted.
 ///
 /// # Errors
 ///
@@ -387,7 +401,7 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn test_server_accepts_connection_and_handles_ping_quit() -> Result<()> {
-        // Конфиг — будем вручную создавать listener и передавать в run_server
+        // Build the listener manually and pass it to `run_server`.
         let conn_cfg = ConnectionConfig {
             read_timeout: Duration::from_secs(5),
             write_timeout: Duration::from_secs(5),
@@ -395,22 +409,22 @@ mod tests {
             ..ConnectionConfig::default()
         };
 
-        // Движок и менеджер
+        // Engine and manager.
         let engine = Arc::new(StorageEngine::Memory(InMemoryStore::new()));
         let manager = Arc::new(ConnectionManager::new(conn_cfg.clone()));
-        // listener на свободном порту
+        // Listener on a free port.
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let local_addr: SocketAddr = listener.local_addr()?;
-        // oneshot для остановки сервера
+        // Oneshot channel used to stop the server.
         let (tx, rx) = oneshot::channel::<()>();
-        // LocalSet для spawn_local (нужно для spawn_local внутри run_server на unix)
+        // LocalSet for `spawn_local`, required by `run_server` on Unix.
         let local = LocalSet::new();
 
         local
             .run_until(async move {
-                // Запускаем сервер как локальную задачу
+                // Run the server as a local task.
                 let server_task = tokio::task::spawn_local(async move {
-                    // Внутренний вызов run_server; вернёт Ok(()) после получения shutdown
+                    // Calls `run_server`; returns `Ok(())` after shutdown.
                     Server::run_server(
                         listener,
                         manager.clone(),
@@ -422,16 +436,16 @@ mod tests {
                     .expect("run_server failed");
                 });
 
-                // Небольшая пауза, чтобы сервер успел начать слушать (обычно не обязательна)
+                // Short pause so the server can start listening.
                 sleep(Duration::from_millis(20)).await;
 
-                // Клиент: подключаемся и проверяем PING/QUIT
+                // Client: connect and check PING/QUIT.
                 let client_task = async move {
                     let mut stream = TcpStream::connect(local_addr).await?;
                     // PING
                     stream.write_all(b"PING\r\n").await?;
                     let mut buf = vec![0u8; 128];
-                    // ждём ответ с таймаутом чтобы не зависнуть в тесте
+                    // Wait for a reply with a timeout so the test cannot hang.
                     let n = timeout(Duration::from_secs(2), stream.read(&mut buf)).await??;
                     let got = String::from_utf8_lossy(&buf[..n]).to_string();
 
@@ -448,13 +462,13 @@ mod tests {
                     Ok::<(), anyhow::Error>(())
                 };
 
-                // Выполним клиентскую задачу (в том же потоке)
+                // Run the client task in the same thread.
                 client_task.await.expect("client task failed");
 
-                // После выполнения клиента — посылаем shutdown серверу
+                // After the client finishes, send shutdown to the server.
                 let _ = tx.send(());
 
-                // Ждём завершения серверной задачи
+                // Wait for the server task to finish.
                 server_task.await.expect("server task panicked");
 
                 Ok::<(), anyhow::Error>(())
@@ -475,19 +489,19 @@ mod tests {
 
         local
             .run_until(async move {
-                // Запускаем сервер локально
+                // Run the server locally.
                 let server_task = tokio::task::spawn_local(async move {
                     Server::run_server(listener, manager, engine, rx, Duration::from_secs(2))
                         .await
                         .expect("run_server failed");
                 });
 
-                // Подождём немного, затем пошлем shutdown
+                // Wait briefly, then send shutdown.
                 sleep(Duration::from_millis(50)).await;
 
                 let _ = tx.send(());
 
-                // Ждём, что сервер корректно завершится
+                // Wait for the server to terminate cleanly.
                 server_task.await.expect("server task panicked");
 
                 Ok::<(), anyhow::Error>(())

@@ -1,3 +1,12 @@
+//! Password hashing and verification using Argon2id.
+//!
+//! Provides password hashing with randomly generated salts and optional
+//! peppering. A shared Argon2id instance is configured with application-wide
+//! parameters and reused for all hashing and verification operations.
+//!
+//! Password hashes are encoded using the PHC string format, which stores
+//! the algorithm parameters and salt alongside the derived hash.
+
 use std::sync::LazyLock;
 
 use argon2::{
@@ -9,12 +18,13 @@ use rand::rngs::OsRng;
 
 use crate::PasswordError;
 
-/// Параметры Argon2 (KiB, итерации)
+/// Argon2 memory cost in kibibytes (64 MiB).
 const MEMORY_COST_KIB: u32 = 64 * 1024; // 64 MiB
 
+/// Number of Argon2 iterations.
 const TIME_COST: u32 = 3;
 
-/// Один экземпляр Argon2 для всего приложения
+/// Shared Argon2id instance used throughout the application.
 static ARGON2: LazyLock<Argon2> = LazyLock::new(|| {
     // Получаем число потоков динамически
     let parallelism = num_cpus::get() as u32;
@@ -24,10 +34,11 @@ static ARGON2: LazyLock<Argon2> = LazyLock::new(|| {
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
 });
 
-/// Хэширует `password`, опционально добавляя `pepper` (секрет
-/// из конфига).
+/// Derives a password hash using Argon2id.
 ///
 /// # Errors
+///
+/// - [`PasswordError::Hash`] if Argon2 fails to derive the password hash.
 pub fn hash_password(
     password: &str,
     pepper: Option<&str>,
@@ -48,10 +59,11 @@ pub fn hash_password(
         .map_err(|_| PasswordError::Hash)
 }
 
-/// Проверяет, что `password` (+ тот же `pepper`) соответствует
-/// ранее сгенерированному `hash`.
+/// Verifies a password against an existing Argon2id hash.
 ///
 /// # Errors
+///
+/// - [`PasswordError::Verify`] if the supplied hash cannot be parsed.
 pub fn verify_password(
     hash: &str,
     password: &str,

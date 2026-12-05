@@ -1,3 +1,15 @@
+//! High-level asynchronous client API for the Zumic server.
+//!
+//! This module provides [`ZumicClient`], which exposes a convenient
+//! interface for interacting with a Zumic server through the ZSP protocol.
+//!
+//! The client manages a [`ClientConnection`], applies connection and I/O
+//! timeouts, and provides methods for authentication, key-value operations,
+//! arithmetic commands, and generic command execution.
+//!
+//! Connection behavior and authentication credentials are configured through
+//! [`ClientConfig`].
+
 use std::{net::SocketAddr, time::Duration};
 
 use tracing::{debug, info};
@@ -9,29 +21,26 @@ use crate::{
     Value,
 };
 
-/// Конфигурация клиента.
+/// Configuration options for a [`ZumicClient`] instance.
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
-    /// Таймаут подключения
+    /// Maximum time allowed for establishing a TCP connection.
     pub connect_timeout: Duration,
 
-    /// Таймаут чтения
+    /// Maximum time allowed for an individual read operation.
     pub read_timeout: Duration,
 
-    /// Таймаут записи
+    /// Maximum time allowed for an individual write or flush operation.
     pub write_timeout: Duration,
 
-    /// Пароль для аутентификации (опционально)
+    /// Optional password used for server authentication.
     pub password: Option<String>,
 
-    /// Имя пользователя для аутентификации (опционально)
+    /// Optional username used for server authentication.
     pub username: Option<String>,
 }
 
-/// Клиент Zumic
-///
-/// Высокоуровневый интерфейс для взаимодействия с сервером Zumic.
-/// Предоставляет удобные методы для выполнения команд.
+/// High-level asynchronous client for interacting with a Zumic server.
 pub struct ZumicClient {
     connection: ClientConnection,
     config: ClientConfig,
@@ -39,9 +48,13 @@ pub struct ZumicClient {
 }
 
 impl ZumicClient {
-    /// Подключается к серверу Zumic
+    /// Establishes a connection to a Zumic server.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if the underlying TCP connection cannot be
+    ///   established or the connection attempt exceeds the configured
+    ///   connection timeout.
     pub async fn connect(
         addr: SocketAddr,
         config: ClientConfig,
@@ -70,9 +83,14 @@ impl ZumicClient {
         Ok(client)
     }
 
-    /// Аутентификация на сервере
+    /// Authenticates the client with the connected server.
     ///
     /// # Errors
+    ///
+    /// - No password is configured.
+    /// - The server rejects the supplied credentials.
+    /// - The server returns an unexpected response.
+    /// - Sending the authentication command or receiving its response fails.
     pub async fn authenticate(&mut self) -> ClientResult<()> {
         let password =
             self.config
@@ -100,9 +118,13 @@ impl ZumicClient {
         }
     }
 
-    /// Проверка соединения (PING).
+    /// Checks whether the server is reachable by sending a `PING` command.
     ///
     /// # Errors
+    ///
+    /// - The server returns an error response.
+    /// - The response has an unexpected format.
+    /// - Sending the command or receiving the response fails.
     pub async fn ping(&mut self) -> ClientResult<bool> {
         debug!("Sending PING");
 
@@ -116,7 +138,12 @@ impl ZumicClient {
         }
     }
 
+    /// Retrieves the value associated with a key.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn get(
         &mut self,
         key: &str,
@@ -136,7 +163,12 @@ impl ZumicClient {
         }
     }
 
+    /// Stores a value under the specified key.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn set(
         &mut self,
         key: &str,
@@ -157,7 +189,12 @@ impl ZumicClient {
         }
     }
 
+    /// Deletes the specified key from the server.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn del(
         &mut self,
         key: &str,
@@ -177,7 +214,12 @@ impl ZumicClient {
         }
     }
 
+    /// Increments the integer value stored at the specified key by one.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn incr(
         &mut self,
         key: &str,
@@ -198,7 +240,12 @@ impl ZumicClient {
         }
     }
 
+    /// Increments the integer value stored at the specified key by an amount.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn incrby(
         &mut self,
         key: &str,
@@ -221,7 +268,12 @@ impl ZumicClient {
         }
     }
 
+    /// Decrements the integer value stored at the specified key by one.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn decr(
         &mut self,
         key: &str,
@@ -242,7 +294,12 @@ impl ZumicClient {
         }
     }
 
+    /// Decrements the integer value stored at the specified key by an amount.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the server reports an operation failure, returns
+    ///   an unexpected response, or the request-response exchange fails.
     pub async fn decrby(
         &mut self,
         key: &str,
@@ -265,7 +322,12 @@ impl ZumicClient {
         }
     }
 
+    /// Executes a protocol command and returns the server response.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if sending the command or receiving the response
+    ///   fails.
     pub async fn execute(
         &mut self,
         command: Command,
@@ -275,17 +337,23 @@ impl ZumicClient {
         self.connection.execute_command(&command).await
     }
 
+    /// Returns the socket address of the connected server.
     #[must_use]
     pub const fn server_addr(&self) -> SocketAddr {
         self.connection.server_addr()
     }
 
+    /// Returns whether the client is marked as authenticated.
     #[must_use]
     pub const fn is_authenticated(&self) -> bool {
         self.authenticated
     }
 
+    /// Closes the underlying connection to the server.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if shutting down the connection fails.
     pub async fn close(self) -> ClientResult<()> {
         info!("Closing connection to the server");
 

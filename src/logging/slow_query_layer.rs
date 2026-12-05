@@ -1,3 +1,8 @@
+//! `tracing` layer for slow query detection.
+//!
+//! [`SlowQueryLayer`] times command spans and records those exceeding the
+//! configured threshold.
+
 use std::time::Instant;
 
 use tracing::{span, Subscriber};
@@ -8,9 +13,11 @@ use tracing_subscriber::{
 
 use crate::logging::slow_log::{SlowQueryEntry, SLOW_LOG_CONFIG, SLOW_LOG_METRICS};
 
+/// Layer that records slow command spans.
 pub struct SlowQueryLayer;
 
 impl SlowQueryLayer {
+    /// Creates the layer.
     #[must_use]
     pub const fn new() -> Self {
         Self
@@ -21,6 +28,7 @@ impl<S> Layer<S> for SlowQueryLayer
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
+    /// Stores the span creation time in its extensions.
     fn on_new_span(
         &self,
         _attrs: &span::Attributes<'_>,
@@ -33,6 +41,7 @@ where
         }
     }
 
+    /// Records the span as slow when it exceeds the threshold.
     fn on_close(
         &self,
         id: span::Id,
@@ -100,6 +109,7 @@ where
 }
 
 impl Default for SlowQueryLayer {
+    /// Creates the default layer.
     fn default() -> Self {
         Self::new()
     }
@@ -356,7 +366,7 @@ mod tests {
         let _guard = setup_test(0, 1.0);
         let subscriber = setup_test_subscriber();
 
-        // Используем from_nanos для очень маленького threshold
+        // Use `from_nanos` for a very small threshold.
         {
             let mut config = SLOW_LOG_CONFIG.write();
 
@@ -383,12 +393,12 @@ mod tests {
 
     #[tokio::test]
     async fn test_async_spans() {
-        // Запускаем async работу в блокирующем контексте с удержанием guard
+        // Run async work in a blocking context while holding the guard.
         let result = tokio::task::spawn_blocking(|| {
             let _guard = setup_test(10, 1.0);
             let subscriber = setup_test_subscriber();
             let initial_count = SLOW_LOG_METRICS.get_stats().total_slow_queries;
-            // Создаём tokio runtime внутри блокирующей задачи
+            // Create a tokio runtime inside the blocking task.
             let rt = tokio::runtime::Runtime::new().unwrap();
 
             rt.block_on(async {

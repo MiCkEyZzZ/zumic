@@ -1,18 +1,18 @@
+//! Channel-name interning shared across pub/sub components.
+
 use std::sync::{Arc, LazyLock};
 
 use dashmap::DashMap;
 
-/// Пул для повторного использования `Arc<str>` для одинаковых
-/// имён каналов.
+/// Pool that reuses `Arc<str>` values for identical channel names.
 ///
-/// Видимость: внутри текущего крейта (crate-private), недоступен
-/// снаружи.
+/// Crate-private and not exposed outside the crate.
 static CHANNEL_INTERN: LazyLock<DashMap<String, Arc<str>>> = LazyLock::new(DashMap::new);
 
-/// Возвращает интернированный `Arc<str>` для заданного имени
-/// канала.
-/// При первом вызове с новым именем создаёт `Arc<str>` и сохраняет
-/// его в пуле.
+/// Returns an interned `Arc<str>` for the given channel name.
+///
+/// The first call with a new name creates the `Arc<str>` and stores it in the
+/// pool.
 #[inline]
 pub(crate) fn intern_channel<S: AsRef<str>>(chan: S) -> Arc<str> {
     let key = chan.as_ref();
@@ -32,12 +32,12 @@ mod tests {
 
     #[test]
     fn test_intern_new_and_repeats() {
-        // Первый вызов создаёт Arc<str> с ожидаемым текстом.
+        // The first call creates an `Arc<str>` with the expected text.
         let a1 = intern_channel("kin");
 
         assert_eq!(&*a1, "kin");
 
-        // Второй вызов должен вернуть идентичный Arc (по указателю).
+        // The second call must return the same `Arc` (by pointer).
         let a2 = intern_channel("kin");
 
         assert!(Arc::ptr_eq(&a1, &a2), "Should return the same Arc instance");
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn test_intern_different_keys() {
-        // Два разных имени → два разных Arc
+        // Two different names yield two different `Arc`s.
         let a1 = intern_channel("dzadza");
         let a2 = intern_channel("maz");
 
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn test_intern_mixed_static_and_string() {
-        // Строка и литерал с одинаковым текстом
+        // A `String` and a literal with the same text.
         let s = String::from("hello");
         let a1 = intern_channel(&s as &str);
         let a2 = intern_channel("hello");
@@ -75,7 +75,7 @@ mod tests {
             .map(|&k| std::thread::spawn(move || intern_channel(k)))
             .collect();
         let arcs: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
-        // Все `"a"` должны ссылаться на один и тот же Arc.
+        // All `"a"` values must refer to the same `Arc`.
         let a1 = arcs[0].clone();
 
         for arc in arcs.iter().filter(|arc| (*arc).as_ref() == "a") {

@@ -1,3 +1,27 @@
+//! Hash commands for storing, retrieving, updating, and deleting hash fields.
+//!
+//! This module provides commands for working with hash values in the storage
+//! engine. It supports field insertion and retrieval, bulk field operations,
+//! field deletion, existence checks, and hash length queries.
+//!
+//! Additional commands provide random field selection and numeric operations
+//! on hash fields, including integer and floating-point increments.
+//!
+//! The available commands follow the corresponding hash command conventions:
+//!
+//! - [`HSetCommand`], [`HGetCommand`], and [`HmGetCommand`] manage field
+//!   values.
+//! - [`HDelCommand`], [`HExistsCommand`], and [`HLenCommand`] manage field
+//!   deletion and inspection.
+//! - [`HKeysCommand`], [`HValsCommand`], and [`HGetAllCommand`] retrieve hash
+//!   contents.
+//! - [`HRandFieldCommand`] selects random fields, optionally including values.
+//! - [`HIncrByCommand`] and [`HIncrByFloatCommand`] increment numeric fields.
+//!
+//! All commands implement [`CommandExecute`] and return results as [`Value`]
+//! instances. Operations requiring a hash reject values of other types with
+//! [`StoreError::InvalidType`].
+
 use std::iter::empty;
 
 use rand::seq::IteratorRandom;

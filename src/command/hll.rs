@@ -1,3 +1,19 @@
+//! [`HyperLogLog`] commands for approximate cardinality estimation.
+//!
+//! This module defines commands for working with [`HyperLogLog`] data
+//! structures, which provide memory-efficient estimates of the number of
+//! distinct elements in a set.
+//!
+//! The available commands follow the Redis [`HyperLogLog`] command conventions:
+//!
+//! - [`PfAddCommand`] adds elements to a [`HyperLogLog`] structure.
+//! - [`PfCountCommand`] retrieves the approximate number of distinct elements.
+//! - [`PfMergeCommand`] merges multiple [`HyperLogLog`] structures into a
+//!   destination structure.
+//!
+//! These commands are declared but their execution logic has not been
+//! implemented yet. Each command implements [`CommandExecute`].
+
 use super::CommandExecute;
 
 /// Adds elements to a [`HyperLogLog`] data structure.

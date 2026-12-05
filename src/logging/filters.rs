@@ -1,7 +1,12 @@
+//! Log filter construction.
+//!
+//! Builds [`EnvFilter`] instances from `RUST_LOG` or [`LoggingConfig`].
+
 use tracing_subscriber::EnvFilter;
 
 use crate::logging::config::LoggingConfig;
 
+/// Builds an [`EnvFilter`] from `RUST_LOG`, falling back to `info`.
 #[allow(dead_code)]
 pub fn build_filter() -> EnvFilter {
     EnvFilter::try_from_default_env()
@@ -9,17 +14,18 @@ pub fn build_filter() -> EnvFilter {
         .unwrap()
 }
 
+/// Builds an [`EnvFilter`] from env or the supplied configuration.
 #[allow(dead_code)]
 pub fn build_filter_from_config(config: &LoggingConfig) -> EnvFilter {
-    // Директива, полученная из конфига (например "zumic=info,...")
+    // Directive derived from the configuration, e.g. "zumic=info,...".
     let directive = config.build_filter_directive();
 
-    // Если RUST_LOG (или другой env filter) задан — используем его.
-    // Если переменная окружения отсутствует — try_from_default_env() вернёт Err.
+    // Prefer `RUST_LOG` (or another env filter) when present.
+    // `try_from_default_env()` returns `Err` when the variable is unset.
     match EnvFilter::try_from_default_env() {
         Ok(env_filter) => env_filter,
         Err(_) => {
-            // Попытаемся собрать EnvFilter из нашей конфигурации
+            // Otherwise build the filter from the configuration.
             match EnvFilter::try_new(&directive) {
                 Ok(filter) => filter,
                 Err(e) => {
@@ -46,7 +52,7 @@ mod tests {
 
     use super::*;
 
-    // Мини-буферный writer для тестов
+    // Minimal buffered writer for tests.
     struct VecMakeWriter(Arc<Mutex<Vec<u8>>>);
 
     impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for VecMakeWriter {
@@ -79,7 +85,7 @@ mod tests {
         env::remove_var("RUST_LOG");
 
         let _f = build_filter();
-        // если функция завершилась успешно — тест пройден
+        // Success is enough for this smoke test.
     }
 
     #[test]

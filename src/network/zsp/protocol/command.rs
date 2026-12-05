@@ -1,3 +1,5 @@
+//! Parsed commands and command responses.
+
 use crate::Value;
 
 /// Represents a command accepted by the key-value server.
@@ -172,7 +174,7 @@ impl Command {
             Command::Rename { .. } => "rename",
             Command::RenameNx { .. } => "renamenx",
             Command::Auth { .. } => "auth",
-            // PubSub команды
+            // Pub/Sub commands.
             Command::Subscribe { .. } => "subscribe",
             Command::Unsubscribe { .. } => "unsubscribe",
             Command::Publish { .. } => "publish",

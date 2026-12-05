@@ -1,3 +1,8 @@
+//! Connection management and per-connection request handling.
+//!
+//! [`ConnectionManager`] enforces connection limits and tracks IP usage, while
+//! [`ConnectionHandler`] drives a single client through text and ZSP protocols.
+
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -29,64 +34,106 @@ use crate::{
     Sds, StorageEngine, Value,
 };
 
-/// Конфигурация для обработки соединений.
+/// Connection processing configuration.
 #[derive(Debug, Clone)]
 pub struct ConnectionConfig {
-    /// Максимальное кол-во одновременных соединений
+    /// Maximum number of concurrent connections.
     pub max_connections: usize,
 
-    /// Максимальное кол-во соединений с одного IP
+    /// Maximum number of connections from a single IP.
     pub max_connections_per_ip: usize,
 
-    /// Таймаут простоя соединения (idle timeout)
+    /// Idle timeout.
     pub idle_timeout: Duration,
 
-    /// Таймаут чтения команды
+    /// Command read timeout.
     pub read_timeout: Duration,
 
-    /// Таймаут записи ответа
+    /// Response write timeout.
     pub write_timeout: Duration,
 
-    /// Размер буфера для чтения
+    /// Read buffer size.
     pub read_buffer_size: usize,
 }
 
-/// Менеджер соединений.
+/// Connection manager.
 #[derive(Debug)]
 pub struct ConnectionManager {
+    /// Connection processing configuration.
     config: ConnectionConfig,
+
+    /// Semaphore bounding the number of concurrent connections.
     connection_semaphore: Arc<Semaphore>,
+
+    /// Per-IP connection counters.
     ip_connections: Arc<RwLock<HashMap<std::net::IpAddr, AtomicU32>>>,
+
+    /// Number of active connections.
     active_connections: Arc<AtomicUsize>,
+
+    /// Broadcast signal used to trigger graceful shutdown.
     shutdown_signal: Arc<tokio::sync::Notify>,
+
+    /// Registry of active connections.
     registry: Arc<ConnectionRegistry>,
 }
 
-/// Обработчик отдельного соединения.
+/// Handler for a single connection.
 pub struct ConnectionHandler {
+    /// Unique connection ID.
     connection_id: u32,
+
+    /// Buffered read half of the socket.
     reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
+
+    /// Write half of the socket.
     writer: OwnedWriteHalf,
+
+    /// Client address.
     addr: SocketAddr,
+
+    /// Storage engine used to execute commands.
     engine: Arc<StorageEngine>,
+
+    /// Connection processing configuration.
     config: ConnectionConfig,
+
+    /// Broadcast signal used to trigger graceful shutdown.
     shutdown_signal: Arc<tokio::sync::Notify>,
+
+    /// Time of the last activity.
     last_activity: Instant,
+
+    /// Incremental ZSP frame decoder.
     decoder: ZspDecoder<'static>,
+
+    /// Buffered bytes waiting to be decoded.
     recv_buf: Vec<u8>,
+
+    /// Shared connection information.
     connection_info: Arc<ConnectionInfo>,
 }
 
-/// Контекст обработки соединения.
+/// Per-connection processing context.
 struct ProcessContext<'a> {
+    /// Storage engine used to execute commands.
     engine: &'a Arc<StorageEngine>,
+
+    /// Connection processing configuration.
     config: &'a ConnectionConfig,
+
+    /// Shared connection information.
     connection_info: &'a Arc<ConnectionInfo>,
+
+    /// Unique connection ID.
     connection_id: u32,
+
+    /// Client address.
     addr: SocketAddr,
 }
 
 impl ConnectionManager {
+    /// Creates a connection manager from the supplied configuration.
     #[must_use]
     pub fn new(config: ConnectionConfig) -> Self {
         Self {
@@ -99,23 +146,31 @@ impl ConnectionManager {
         }
     }
 
+    /// Returns the number of active connections.
     #[must_use]
     pub fn active_connections(&self) -> usize {
         self.active_connections.load(Ordering::Relaxed)
     }
 
+    /// Returns the shared connection registry.
     #[must_use]
     pub const fn registry(&self) -> &Arc<ConnectionRegistry> {
         &self.registry
     }
 
+    /// Requests a graceful shutdown of all connections.
     pub fn shutdown(&self) {
         info!("Initiating graceful shutdown for connection manager");
 
         self.shutdown_signal.notify_waiters();
     }
 
+    /// Waits until all active connections close or the timeout elapses.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error when the timeout is exceeded before all connections
+    ///   have closed.
     pub async fn wait_for_shutdown(
         &self,
         timeout_duration: Duration,
@@ -140,7 +195,12 @@ impl ConnectionManager {
         Ok(())
     }
 
+    /// Registers and runs a single accepted connection.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the connection limit is reached, the semaphore
+    ///   cannot be acquired, or connection handling fails.
     pub async fn handle_connection(
         &self,
         socket: TcpStream,
@@ -196,6 +256,12 @@ impl ConnectionManager {
         result
     }
 
+    /// Checks connection limits for the given peer address.
+    ///
+    /// # Errors
+    ///
+    /// - Returns an error when the global or per-IP connection limit is
+    ///   exceeded.
     fn can_accept_connection(
         &self,
         addr: SocketAddr,
@@ -216,6 +282,7 @@ impl ConnectionManager {
         Ok(())
     }
 
+    /// Increments the connection counter for the peer IP.
     fn increment_ip_connections(
         &self,
         addr: SocketAddr,
@@ -228,6 +295,7 @@ impl ConnectionManager {
             .fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Decrements the connection counter for the peer IP.
     fn decrement_ip_connections(
         &self,
         addr: SocketAddr,
@@ -246,6 +314,7 @@ impl ConnectionManager {
 }
 
 impl ConnectionHandler {
+    /// Creates a handler by splitting the socket into read and write halves.
     fn new(
         connection_id: u32,
         socket: TcpStream,
@@ -275,6 +344,7 @@ impl ConnectionHandler {
         }
     }
 
+    /// Runs the connection read loop until shutdown, timeout, or error.
     async fn run(mut self) -> Result<()> {
         let connection_id = self.connection_id;
         let addr = self.addr;
@@ -365,8 +435,8 @@ impl ConnectionHandler {
         Self::graceful_close(connection_id, self.writer).await
     }
 
-    /// Главный диспетчер буфера — определяет протокол и направляет
-    /// в единый ZSP-пайплайн.
+    /// Main buffer dispatcher: detects the protocol and routes it into the
+    /// unified ZSP pipeline.
     async fn process_buffer(
         recv_buf: &mut Vec<u8>,
         decoder: &mut ZspDecoder<'static>,
@@ -385,17 +455,17 @@ impl ConnectionHandler {
         );
 
         if is_zsp {
-            // ── ZSP-протокол (CLI) ──────────────────────────────────────────
+            // ZSP protocol (CLI).
             Self::process_zsp_frame(recv_buf, decoder, writer, ctx, bytes_received).await
         } else {
-            // ── Текстовый протокол (nc/telnet) ──────────────────────────────
-            // Конвертируем текст в ZspFrame и пускаем через тот же пайплайн.
+            // Text protocol (nc/telnet).
+            // Convert the text to a ZspFrame and reuse the same pipeline.
             Self::process_text_line(recv_buf, writer, ctx, bytes_received).await
         }
     }
 
-    /// Читает одну текстовую строку, конвертирует её в `ZspFrame`
-    /// и передаёт в `handle_zsp_frame` — тот же обработчик, что и для CLI.
+    /// Reads one text line, converts it to a `ZspFrame`, and passes it to
+    /// `handle_zsp_frame`, the same handler used by the CLI.
     async fn process_text_line(
         recv_buf: &mut Vec<u8>,
         writer: &mut OwnedWriteHalf,
@@ -403,7 +473,7 @@ impl ConnectionHandler {
         bytes_received: u64,
     ) -> Result<()> {
         let Some(pos) = recv_buf.iter().position(|&b| b == b'\n') else {
-            // Строка ещё не пришла полностью — ждём.
+            // The line is not complete yet; wait for more data.
             return Ok(());
         };
 
@@ -420,8 +490,8 @@ impl ConnectionHandler {
 
         ctx.connection_info.set_state(ConnectionState::Processing);
 
-        // Специальные случаи, которые не идут через parse_command:
-        // PING и QUIT обрабатываем прямо здесь.
+        // Special cases that bypass `parse_command`: handle PING and QUIT
+        // directly here.
         match trimmed.to_uppercase().as_str() {
             "PING" => {
                 Self::send_response(writer, "+PONG\r\n", ctx.config.write_timeout).await?;
@@ -450,8 +520,8 @@ impl ConnectionHandler {
             _ => {}
         }
 
-        // Все остальные команды — конвертируем в ZspFrame и пускаем
-        // через тот же единый пайплайн.
+        // Convert all other commands to a ZspFrame and run them through the
+        // same unified pipeline.
         if let Some(frame) = Self::text_to_zsp_frame(trimmed) {
             if let Err(e) =
                 Self::handle_zsp_frame(ctx.engine, frame, writer, ctx.config, ctx.connection_info)
@@ -476,10 +546,10 @@ impl ConnectionHandler {
         Ok(())
     }
 
-    /// Конвертирует текстовую строку вида `SET key value`
-    /// в `ZspFrame::Array([InlineString("SET"), InlineString("key"), ...])`.
+    /// Converts a text line such as `SET key value` into
+    /// `ZspFrame::Array([SimpleString("SET"), SimpleString("key"), ...])`.
     ///
-    /// Возвращает `None` только если строка пустая после trim.
+    /// Returns `None` only when the line is empty after trimming.
     fn text_to_zsp_frame(line: &str) -> Option<ZspFrame<'static>> {
         let parts: Vec<&str> = line.split_whitespace().collect();
         if parts.is_empty() {
@@ -494,6 +564,7 @@ impl ConnectionHandler {
         Some(ZspFrame::Array(frames))
     }
 
+    /// Decodes and executes one ZSP frame from the receive buffer.
     async fn process_zsp_frame(
         recv_buf: &mut Vec<u8>,
         decoder: &mut ZspDecoder<'static>,
@@ -533,7 +604,7 @@ impl ConnectionHandler {
                 ctx.connection_info.set_state(ConnectionState::Idle);
             }
             Ok(None) => {
-                // Неполный фрейм — ждём ещё данных.
+                // Incomplete frame; wait for more data.
             }
             Err(e) => {
                 error!(
@@ -553,8 +624,8 @@ impl ConnectionHandler {
         Ok(())
     }
 
-    /// Единая точка выполнения команды для обоих протоколов.
-    /// Вызывается как из текстового, так и из ZSP пути.
+    /// Single command execution point for both protocols. Called from both
+    /// the text and ZSP paths.
     async fn handle_zsp_frame(
         engine: &Arc<StorageEngine>,
         frame: ZspFrame<'static>,
@@ -604,6 +675,7 @@ impl ConnectionHandler {
         Ok(())
     }
 
+    /// Writes a raw response with the configured timeout.
     async fn send_response(
         writer: &mut OwnedWriteHalf,
         response: &str,
@@ -615,6 +687,7 @@ impl ConnectionHandler {
             .context("Failed to write response")
     }
 
+    /// Returns `true` for I/O errors that should end the connection quietly.
     fn is_recoverable_error(error: &std::io::Error) -> bool {
         matches!(
             error.kind(),
@@ -627,6 +700,7 @@ impl ConnectionHandler {
         )
     }
 
+    /// Shuts down the write half and logs a graceful close.
     async fn graceful_close(
         connection_id: u32,
         mut writer: OwnedWriteHalf,
@@ -642,6 +716,7 @@ impl ConnectionHandler {
 }
 
 impl Default for ConnectionConfig {
+    /// Returns the default connection configuration.
     fn default() -> Self {
         Self {
             max_connections: 10_000,
@@ -654,6 +729,7 @@ impl Default for ConnectionConfig {
     }
 }
 
+/// Executes a parsed store command against the engine.
 fn execute_store_command(
     engine: &Arc<StorageEngine>,
     cmd: crate::StoreCommand,
@@ -827,7 +903,7 @@ mod tests {
             let n = c.read(&mut buf).await?;
             assert!(String::from_utf8_lossy(&buf[..n]).contains("OK"));
 
-            // GET via text — ответ приходит как BinaryString: $5\r\nmyval\r\n
+            // GET via text; the response is a bulk string: $5\r\nmyval\r\n.
             c.write_all(b"GET mykey\r\n").await?;
             let n = c.read(&mut buf).await?;
             let got = String::from_utf8_lossy(&buf[..n]);
@@ -860,7 +936,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     #[allow(clippy::arc_with_non_send_sync)]
     async fn test_text_to_zsp_frame_conversion() {
-        // Проверяем что text_to_zsp_frame правильно разбирает строки.
+        // Verify that `text_to_zsp_frame` parses lines correctly.
         let frame = ConnectionHandler::text_to_zsp_frame("SET foo bar").unwrap();
         if let ZspFrame::Array(items) = frame {
             assert_eq!(items.len(), 3);

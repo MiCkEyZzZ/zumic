@@ -1,3 +1,8 @@
+//! Formatter selection.
+//!
+//! Dispatches to the compact, JSON, or pretty formatter based on
+//! [`LogFormat`].
+
 use std::io::{self, Stdout};
 
 use tracing_subscriber::{layer::Layer as LayerTrait, registry::LookupSpan};
@@ -7,7 +12,7 @@ use crate::logging::{
     formats,
 };
 
-/// Build formatter на основе конфигурации.
+/// Builds a formatter layer for console output.
 pub fn build_formatter_from_config<S>(
     config: &LoggingConfig,
     format: LogFormat,
@@ -25,7 +30,7 @@ where
     }
 }
 
-/// Build formatter для файлового вывода (с custom writer)
+/// Builds a formatter layer for file output using a custom writer.
 pub fn build_file_formatter_from_config<S, W>(
     config: &LoggingConfig,
     format: LogFormat,
@@ -53,24 +58,23 @@ mod tests {
     use super::*;
     use crate::logging::config::{LogFormat, LoggingConfig};
 
-    // Компиляторная проверка, что тип Send + Sync
+    // Compile-time check that the type is Send + Sync.
     fn assert_send_sync<T: Send + Sync>() {}
 
     #[test]
     fn test_build_formatter_from_config_smoke() {
-        // используем дефолтную конфигурацию (предварительно реализуйте Default для
-        // LoggingConfig если нужно)
+        // Use the default configuration.
         let cfg = LoggingConfig::default();
-        // Для конкретного Subscriber используем Registry
+        // Use `Registry` as the concrete subscriber.
         let _json = build_formatter_from_config::<Registry>(&cfg, LogFormat::Json, true);
         let _pretty = build_formatter_from_config::<Registry>(&cfg, LogFormat::Pretty, true);
         let _compact = build_formatter_from_config::<Registry>(&cfg, LogFormat::Compact, true);
-        // Если дошло до сюда — паники не произошло (smoke test)
+        // Reaching this point without a panic is enough for the smoke test.
     }
 
     #[test]
     fn test_layer_is_send_sync() {
-        // проверка на уровне типов — если код компилируется, тест пройден
+        // Type-level check: compilation is enough for this test.
         type LayerBox = Box<dyn tracing_subscriber::layer::Layer<Registry> + Send + Sync>;
 
         assert_send_sync::<LayerBox>();

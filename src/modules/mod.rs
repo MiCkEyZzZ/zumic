@@ -1,20 +1,15 @@
-//! Подсистема модулей и плагинов Zumic.
-//! Этот модуль предоставляет архитектуру для подключения
-//! внешних и внутренних расширений, которые реализуют
-//! дополнительные команды, хранилища, или другие функции.
-//! Поддерживаются:
+//! Module and plugin subsystem.
 //!
-//! - `api`: определения трейта `Module` — базового интерфейса плагина.
-//! - `loader`: загрузка динамических библиотек (`.so`, `.dll`) и связывание с
-//!   модулем.
-//! - `plugin_manager`: менеджер плагинов: загрузка, инициализация, и
-//!   маршрутизация команд.
-//! - `wasm`: поддержка загрузки и исполнения WASM-плагинов через `wasmtime`.
+//! Provides the architecture for external and internal extensions that add
+//! commands, storage backends, or other functionality:
 //!
-//! Все плагины могут быть одного из трёх типов:
-//! - встроенные (компилируются вместе с проектом),
-//! - динамические (загружаются из `.so`/`.dll`),
-//! - wasm-плагины (из `.wasm`).
+//! - `api`: the [`Module`](api::Module) trait, the base plugin interface.
+//! - `loader`: loading dynamic libraries (`.so`, `.dll`) and binding them.
+//! - `plugin_manager`: loading, initializing, and dispatching commands.
+//! - `wasm`: loading and running WASM plugins through `wasmtime`.
+//!
+//! Plugins may be built in (compiled with the project), dynamic (loaded from
+//! `.so`/`.dll`), or WASM (loaded from `.wasm`).
 
 pub mod api;
 pub mod loader;

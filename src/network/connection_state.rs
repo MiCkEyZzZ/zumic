@@ -1,3 +1,5 @@
+//! Connection lifecycle states, metadata, and statistics.
+
 use std::{
     net::SocketAddr,
     sync::{
@@ -9,105 +11,116 @@ use std::{
 
 use serde::Serialize;
 
-/// Состояние соединения в его жизненном цикле.
+/// Connection state within its lifecycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ConnectionState {
-    /// Новое соединение, только что установлено
+    /// A new connection was just established.
     New,
 
-    /// Аутентифицировано (если требуется AUTH)
+    /// Authenticated, when AUTH is required.
     Authenticated,
 
-    /// Обрабатывает команду
+    /// Processing a command.
     Processing,
 
-    /// Простаивает, ожидает команду
+    /// Idle, waiting for a command.
     Idle,
 
-    /// Закрывается
+    /// Closing.
     Closing,
 }
 
-/// Метаданные соединения.
+/// Connection metadata.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConnectionMetadata {
-    /// Уникальный ID соединения
+    /// Unique connection ID.
     pub connection_id: u32,
 
-    /// Адрес клиента
+    /// Client address.
     pub client_addr: SocketAddr,
 
-    /// Время подключения
+    /// Connection time.
     #[serde(skip)]
     pub connected_at: Instant,
 
-    /// Текущее состояние
+    /// Current state.
     pub state: ConnectionState,
 
-    /// Количество обработанных команд
+    /// Number of processed commands.
     pub commands_processed: u64,
 
-    /// Байт отправлено
+    /// Bytes sent.
     pub bytes_sent: u64,
 
-    /// Байт получено
+    /// Bytes received.
     pub bytes_received: u64,
 
-    /// Время последней активности
+    /// Last activity time.
     #[serde(skip)]
     pub last_activity: Instant,
 
-    /// Имя пользователя (если аутентифицирован)
+    /// Username, when authenticated.
     pub username: Option<String>,
 }
 
-/// Потокобезопасная статистика соединения.
+/// Thread-safe connection statistics.
 #[derive(Debug)]
 pub struct ConnectionStats {
-    /// Счётчик обработанных команд
+    /// Processed command counter.
     pub command_processed: AtomicU64,
 
-    /// Счётчик отправленных байт
+    /// Bytes-sent counter.
     pub bytes_sent: AtomicU64,
 
-    /// Счётчик полученных байт
+    /// Bytes-received counter.
     pub bytes_received: AtomicU64,
 
-    /// Счётчик ошибок
+    /// Error counter.
     pub errors: AtomicUsize,
 }
 
-/// Snapshot ьетаданных соединения для отправки клиенту.
+/// Connection metadata snapshot sent to clients.
 pub struct ConnectionSnapshot {
+    /// Unique connection ID.
     pub connection_id: u32,
+    /// Client address.
     pub client_addr: String,
+    /// Current state.
     pub state: String,
+    /// Connection uptime in seconds.
     pub uptime_secs: u64,
+    /// Idle time in seconds.
     pub idle_secs: u64,
+    /// Number of processed commands.
     pub commands_processed: u64,
+    /// Bytes sent.
     pub bytes_sent: u64,
+    /// Bytes received.
     pub bytes_received: u64,
+    /// Username, when authenticated.
     pub username: Option<String>,
 }
 
-/// Информация о соединении для внутреннего использования.
+/// Internal connection information.
 #[derive(Debug)]
 pub struct ConnectionInfo {
+    /// Shared connection metadata.
     pub metadata: Arc<parking_lot::RwLock<ConnectionMetadata>>,
+    /// Shared atomic connection statistics.
     pub stats: Arc<ConnectionStats>,
 }
 
 impl ConnectionMetadata {
-    /// Создаёт новую структуру соединения.
+    /// Creates new connection metadata.
     ///
-    /// Инициализирует состояние соединения при установлении TCP-сессии:
-    /// - фиксирует время подключения,
-    /// - устанавливает начальное состояние,
-    /// - обнуляет счётчики активности,
-    /// - не назначает пользователя.
+    /// Initializes state when a TCP session is established:
+    /// - records the connection time,
+    /// - sets the initial state,
+    /// - zeroes the activity counters,
+    /// - leaves the username unset.
     ///
-    /// # Возвращает
-    /// - `Self` - инициализированное соединение в состоянии `New`
+    /// # Returns
+    /// - `Self`, initialized in the `New` state.
     #[must_use]
     pub fn new(
         connection_id: u32,
@@ -127,68 +140,67 @@ impl ConnectionMetadata {
         }
     }
 
-    /// Возвращает время активности соединения.
+    /// Returns how long the connection has been active.
     ///
-    /// Показывает длительность, прошедшую с момента последней активности
-    /// соединения (чтение или запись данных).
+    /// Reports the time elapsed since the last activity
+    /// of the connection (reading or writing data).
     ///
-    /// # Возвращает
-    /// - `Duration` — время, прошедшее с последней активности соединения
+    /// # Returns
+    /// - `Duration`, time since the last activity.
     ///
-    /// # Примечания
-    /// - Использует значение `last_activity`, а не момент установления
-    ///   соединения
-    /// - Может использоваться для определения неактивных (idle) соединений
+    /// # Notes
+    /// - Uses `last_activity` rather than the connection time.
+    /// - Can be used to detect idle connections.
     #[must_use]
     pub fn uptime(&self) -> Duration {
         self.last_activity.elapsed()
     }
 
-    /// Возвращает время простоя соединения.
+    /// Returns the connection idle time.
     ///
-    /// Показывает длительность, прошедшую с момента последней активности
-    /// соединения (чтение или запись данных).
+    /// Reports the time elapsed since the last activity
+    /// of the connection (reading or writing data).
     ///
-    /// # Возвращает
-    /// - `Duration` — время, прошедшее с последней активности соединения
+    /// # Returns
+    /// - `Duration`, time since the last activity.
     ///
-    /// # Примечания
-    /// - Используется для определения неактивных (idle) соединений
+    /// # Notes
+    /// - Used to detect idle connections.
     #[must_use]
     pub fn idle_time(&self) -> Duration {
         self.last_activity.elapsed()
     }
 
-    /// Обновляет время последней активности соединения.
+    /// Updates the last activity time.
     ///
-    /// Вызывается при любой операции ввода-вывода или обработке команды.
+    /// Called on any I/O operation or command processing.
     ///
-    /// # Примечания
-    /// - Сбрасывает таймер простоя соединения
-    /// - Использует текущее системное время (`Instant::now()`)
+    /// # Notes
+    /// - Resets the idle timer.
+    /// - Uses the current time (`Instant::now()`).
     pub fn update_activity(&mut self) {
         self.last_activity = Instant::now();
     }
 
-    /// Увеличивает счётчик обработанных команд.
+    /// Increments the processed command counter.
     ///
-    /// Вызывается после успешной обработки клиентской команды.
+    /// Called after a client command is processed successfully.
     ///
-    /// # Примечания
-    /// - Используется для сбора статистики и мониторинга нагрузки
+    /// # Notes
+    /// - Used for statistics and load monitoring.
     pub const fn increment_commands(&mut self) {
         self.commands_processed += 1;
     }
 
-    /// Увеличивает счётчик отправленных байт.
+    /// Increments the bytes-sent counter.
     ///
-    /// Учитывает объём данных, переданных клиенту.
+    /// Accounts for data sent to the client.
     ///
-    /// # Параметры
-    /// - `bytes` — количество отправленных байт
+    /// # Parameters
+    /// - `bytes`: number of bytes sent.
     ///
-    /// # Примечания
-    /// - Используется для статистики и ограничения пропускной способности
+    /// # Notes
+    /// - Used for statistics and throughput accounting.
     pub const fn add_bytes_sent(
         &mut self,
         bytes: u64,
@@ -196,15 +208,15 @@ impl ConnectionMetadata {
         self.bytes_sent += bytes;
     }
 
-    /// Увеличивает счётчик полученных байт.
+    /// Increments the bytes-received counter.
     ///
-    /// Учитывает объём данных, полученных от клиента.
+    /// Accounts for data received from the client.
     ///
-    /// # Параметры
-    /// - `bytes` — количество полученных байт
+    /// # Parameters
+    /// - `bytes`: number of bytes received.
     ///
-    /// # Примечания
-    /// - Используется для статистики и анализа нагрузки
+    /// # Notes
+    /// - Used for statistics and load analysis.
     pub const fn add_bytes_received(
         &mut self,
         bytes: u64,
@@ -212,15 +224,15 @@ impl ConnectionMetadata {
         self.bytes_received += bytes;
     }
 
-    /// Устанавливает текущее состояние соединения.
+    /// Sets the current connection state.
     ///
-    /// Используется для отслеживания этапов жизненного цикла соединения.
+    /// Tracks stages of the connection lifecycle.
     ///
-    /// # Параметры
-    /// - `state` — новое состояние соединения
+    /// # Parameters
+    /// - `state`: new connection state.
     ///
-    /// # Примечания
-    /// - Не выполняет проверок допустимости перехода состояний
+    /// # Notes
+    /// - Does not validate state transitions.
     pub const fn set_state(
         &mut self,
         state: ConnectionState,
@@ -228,16 +240,16 @@ impl ConnectionMetadata {
         self.state = state;
     }
 
-    /// Устанавливает имя пользователя для соединения.
+    /// Sets the connection username.
     ///
-    /// Помечает соединение как успешно аутентифицированное.
+    /// Marks the connection as authenticated.
     ///
-    /// # Параметры
-    /// - `username` — имя пользователя
+    /// # Parameters
+    /// - `username`: username.
     ///
-    /// # Примечания
-    /// - Устанавливает состояние соединения в `Authenticated`
-    /// - Перезаписывает ранее установленное имя пользователя
+    /// # Notes
+    /// - Sets the connection state to `Authenticated`.
+    /// - Overwrites any previously set username.
     pub fn set_username(
         &mut self,
         username: String,
@@ -248,14 +260,14 @@ impl ConnectionMetadata {
 }
 
 impl ConnectionStats {
-    /// Создаёт новую структуру статистики соединения.
+    /// Creates new connection statistics.
     ///
-    /// Инициализирует все счётчики нулевыми значениями.
-    /// Структура предназначена для безопасного использования
-    /// в многопоточной среде.
+    /// Initializes all counters to zero.
+    /// The structure is safe to use
+    /// in a multithreaded environment.
     ///
-    /// # Возвращает
-    /// - `Self` — инициализированная структура статистики соединения
+    /// # Returns
+    /// - `Self`, initialized connection statistics.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -266,26 +278,26 @@ impl ConnectionStats {
         }
     }
 
-    /// Увеличивает счётчик обработанных команд.
+    /// Increments the processed command counter.
     ///
-    /// Вызывается после успешной обработки клиентской команды.
+    /// Called after a client command is processed successfully.
     ///
-    /// # Примечания
-    /// - Использует атомарную операцию с порядком `Relaxed`
-    /// - Предназначен для высокочастотных обновлений статистики
+    /// # Notes
+    /// - Uses an atomic operation with `Relaxed` ordering.
+    /// - Intended for high-frequency statistics updates.
     pub fn increment_commands(&self) {
         self.command_processed.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Увеличивает счётчик отправленных байт.
+    /// Increments the bytes-sent counter.
     ///
-    /// Учитывает объём данных, переданных клиенту.
+    /// Accounts for data sent to the client.
     ///
-    /// # Параметры
-    /// - `bytes` — количество отправленных байт
+    /// # Parameters
+    /// - `bytes`: number of bytes sent.
     ///
-    /// # Примечания
-    /// - Использует атомарную операцию с порядком `Relaxed`
+    /// # Notes
+    /// - Uses an atomic operation with `Relaxed` ordering.
     pub fn add_bytes_sent(
         &self,
         bytes: u64,
@@ -293,15 +305,15 @@ impl ConnectionStats {
         self.bytes_sent.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    /// Увеличивает счётчик полученных байт.
+    /// Increments the bytes-received counter.
     ///
-    /// Учитывает объём данных, полученных от клиента.
+    /// Accounts for data received from the client.
     ///
-    /// # Параметры
-    /// - `bytes` — количество полученных байт
+    /// # Parameters
+    /// - `bytes`: number of bytes received.
     ///
-    /// # Примечания
-    /// - Использует атомарную операцию с порядком `Relaxed`
+    /// # Notes
+    /// - Uses an atomic operation with `Relaxed` ordering.
     pub fn add_bytes_received(
         &self,
         bytes: u64,
@@ -309,61 +321,60 @@ impl ConnectionStats {
         self.bytes_received.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    /// Увеличивает счётчик ошибок соединения.
+    /// Increments the connection error counter.
     ///
-    /// Вызывается при возникновении ошибок обработки команд
-    /// или ввода-вывода.
+    /// Called when command processing or I/O fails.
     ///
-    /// # Примечания
-    /// - Используется для мониторинга стабильности соединения
-    /// - Применяет атомарное обновление с порядком `Relaxed`
+    /// # Notes
+    /// - Used to monitor connection stability.
+    /// - Uses an atomic update with `Relaxed` ordering.
     pub fn increment_errors(&self) {
         self.errors.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Возвращает количество обработанных команд.
+    /// Returns the number of processed commands.
     ///
-    /// # Возвращает
-    /// - `u64` — общее число успешно обработанных команд
+    /// # Returns
+    /// - `u64`: total processed commands.
     pub fn get_commands(&self) -> u64 {
         self.command_processed.load(Ordering::Relaxed)
     }
 
-    /// Возвращает общее количество отправленных байт.
+    /// Returns the total bytes sent.
     ///
-    /// # Возвращает
-    /// - `u64` — количество байт, отправленных клиенту
+    /// # Returns
+    /// - `u64`: bytes sent to the client.
     pub fn get_bytes_sent(&self) -> u64 {
         self.bytes_sent.load(Ordering::Relaxed)
     }
 
-    /// Возвращает общее количество полученных байт.
+    /// Returns the total bytes received.
     ///
-    /// # Возвращает
-    /// - `u64` — количество байт, полученных от клиента
+    /// # Returns
+    /// - `u64`: bytes received from the client.
     pub fn get_bytes_received(&self) -> u64 {
         self.bytes_received.load(Ordering::Relaxed)
     }
 
-    /// Возвращает количество ошибок соединения.
+    /// Returns the connection error count.
     ///
-    /// # Возвращает
-    /// - `usize` — общее количество зафиксированных ошибок
+    /// # Returns
+    /// - `usize`: total recorded errors.
     pub fn get_errors(&self) -> usize {
         self.errors.load(Ordering::Relaxed)
     }
 }
 
 impl ConnectionInfo {
-    /// Создаёт новую структуру информации о соединении.
+    /// Creates new connection information.
     ///
-    /// Инициализирует:
-    /// - метаданные соединения с начальным состоянием,
-    /// - потокобезопасную обёртку для доступа к метаданным,
-    /// - атомарную структуру статистики соединения.
+    /// Initializes:
+    /// - connection metadata with its initial state,
+    /// - a thread-safe wrapper for accessing the metadata,
+    /// - the atomic connection statistics.
     ///
-    /// # Возвращает
-    /// - `Self` — инициализированная структура информации о соединении
+    /// # Returns
+    /// - `Self`, initialized connection information.
     #[must_use]
     pub fn new(
         connection_id: u32,
@@ -378,41 +389,40 @@ impl ConnectionInfo {
         }
     }
 
-    /// Создаёт моментальный снимок состояния соединения.
+    /// Creates a snapshot of the connection state.
     ///
-    /// Используется для передачи клиенту или внешним системам
-    /// мониторинга агрегированной информации о соединении.
+    /// Used to pass aggregated connection details to clients or
+    /// external monitoring systems.
     ///
-    /// # Возвращает
-    /// - `ConnectionSnapshot` — консистентный снимок состояния соединения
+    /// # Returns
+    /// - `ConnectionSnapshot`, a consistent connection snapshot.
     ///
-    /// # Примечания
-    /// - Снимок формируется на основе текущих метаданных
-    /// - Атомарная статистика не блокируется при создании снимка
+    /// # Notes
+    /// - Built from the current metadata.
+    /// - Atomic statistics are not locked while taking the snapshot.
     #[must_use]
     pub fn snapshot(&self) -> ConnectionSnapshot {
         let meta = self.metadata.read();
         ConnectionSnapshot::from(&*meta)
     }
 
-    /// Обновляет время последней активности соединения.
+    /// Updates the last activity time.
     ///
-    /// Прокси-метод для потокобезопасного обновления метаданных
-    /// соединения.
+    /// Thread-safe proxy for updating the connection metadata.
     ///
-    /// # Примечания
-    /// - Использует write-lock для синхронизации доступа
+    /// # Notes
+    /// - Uses a write lock for synchronization.
     pub fn update_activity(&self) {
         self.metadata.write().update_activity();
     }
 
-    /// Устанавливает текущее состояние соединения.
+    /// Sets the current connection state.
     ///
-    /// Используется для отслеживания этапов жизненного цикла
-    /// соединения в многопоточной среде.
+    /// Tracks lifecycle stages of the connection in a multithreaded
+    /// environment.
     ///
-    /// # Примечания
-    /// - Операция потокобезопасна
+    /// # Notes
+    /// - The operation is thread-safe.
     pub fn set_state(
         &self,
         state: ConnectionState,
@@ -420,19 +430,18 @@ impl ConnectionInfo {
         self.metadata.write().set_state(state);
     }
 
-    /// Регистрирует обработку клиентской команды.
+    /// Records a connection error.s processing of a client command.
     ///
-    /// Обновляет:
-    /// - счётчики команд,
-    /// - объёмы переданных данных,
-    /// - время последней активности соединения.
+    /// Updates:
+    /// - command counters,
+    /// - transferred data volumes,
+    /// - the last activity time.
     ///
-    /// Обновление выполняется как в метаданных соединения,
-    /// так и в атомарной статистике.
+    /// Both the connection metadata and the atomic statistics are updated.
     ///
-    /// # Примечания
-    /// - Использует write-lock для метаданных
-    /// - Атомарные счётчики обновляются без блокировок
+    /// # Notes
+    /// - Uses a write lock for metadata.
+    /// - Atomic counters are updated without locks.
     pub fn record_command(
         &self,
         bytes_received: u64,
@@ -444,35 +453,35 @@ impl ConnectionInfo {
         meta.add_bytes_sent(bytes_sent);
         meta.update_activity();
 
-        // Также обновляем атомарные счетчики
+        // Also update the atomic counters.
         self.stats.increment_commands();
         self.stats.add_bytes_received(bytes_received);
         self.stats.add_bytes_sent(bytes_sent);
     }
 
-    /// Record
+    /// Records a connection error.
     pub fn record_error(&self) {
         self.stats.increment_errors();
     }
 }
 
 impl std::fmt::Display for ConnectionState {
-    /// Форматирует состояние соединения в человекочитаемую строку.
+    /// Formats the connection state as a human-readable string.
     ///
-    /// Используется при:
-    /// - логировании,
-    /// - формировании ответов клиенту,
-    /// - создании снимков состояния соединения.
+    /// Used for:
+    /// - logging,
+    /// - building client responses,
+    /// - creating connection snapshots.
     ///
-    /// Строковые представления:
+    /// String representations:
     /// - `new`
     /// - `authenticated`
     /// - `processing`
     /// - `idle`
     /// - `closing`
     ///
-    /// # Примечания
-    /// - Формат стабилен и предназначен для внешнего использования
+    /// # Notes
+    /// - The format is stable and intended for external use.
     fn fmt(
         &self,
         f: &mut std::fmt::Formatter<'_>,
@@ -488,21 +497,20 @@ impl std::fmt::Display for ConnectionState {
 }
 
 impl From<&ConnectionMetadata> for ConnectionSnapshot {
-    /// Создаёт снимок состояния соединения на основе метаданных.
+    /// Builds a connection snapshot from metadata.
     ///
-    /// Преобразует внутреннее представление соединения
-    /// в структуру, пригодную для передачи клиенту
-    /// или внешним системам мониторинга.
+    /// Converts the internal connection representation into a structure
+    /// suitable for sending to clients or external monitoring systems.
     ///
-    /// # Параметры
-    /// - `meta` — ссылка на метаданные соединения
+    /// # Parameters
+    /// - `meta`: reference to the connection metadata.
     ///
-    /// # Возвращает
-    /// - `ConnectionSnapshot` — сериализуемый снимок состояния соединения
+    /// # Returns
+    /// - `ConnectionSnapshot`, a serializable connection snapshot.
     ///
-    /// # Примечания
-    /// - Временные значения переводятся в секунды
-    /// - Сетевой адрес и состояние конвертируются в строки
+    /// # Notes
+    /// - Durations are converted to seconds.
+    /// - The address and state are converted to strings.
     fn from(meta: &ConnectionMetadata) -> Self {
         Self {
             connection_id: meta.connection_id,
@@ -519,13 +527,12 @@ impl From<&ConnectionMetadata> for ConnectionSnapshot {
 }
 
 impl Default for ConnectionStats {
-    /// Создаёт структуру статистики соединения
-    /// с начальными нулевыми значениями.
+    /// Creates connection statistics with all counters set to zero.
     ///
-    /// Эквивалентно вызову [`ConnectionStats::new`].
+    /// Equivalent to [`ConnectionStats::new`].
     ///
-    /// # Возвращает
-    /// - `Self` — инициализированная структура статистики
+    /// # Returns
+    /// - `Self`, initialized statistics.
     fn default() -> Self {
         Self::new()
     }

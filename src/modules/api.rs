@@ -1,22 +1,30 @@
+//! Plugin module interface.
+//!
+//! Defines the [`Module`] trait implemented by every plugin.
+
 use crate::{command_registry::CommandRegistry, db_context::DbContext};
 
-/// Определяем общий интерфейс для всех модулей
+/// Common interface implemented by all modules.
 pub trait Module {
-    /// Уникальное имя модуля
+    /// Returns the unique module name.
     fn name(&self) -> &str;
 
-    /// Инициализация (вызывается один раз при загрузке)
+    /// Initializes the module; called once when the module is loaded.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if initialization fails.
     fn init(
         &mut self,
         registry: &mut CommandRegistry,
         ctx: &mut DbContext,
     ) -> Result<(), String>;
 
-    /// Обработка входящего сообщения или команды
+    /// Handles an incoming command and returns the response bytes.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if handling fails.
     fn handle(
         &mut self,
         command: &str,
@@ -24,9 +32,11 @@ pub trait Module {
         ctx: &mut DbContext,
     ) -> Result<Vec<u8>, String>;
 
-    /// Жизненный цикл: вызывается при загрузке модуля
+    /// Lifecycle hook invoked when the module is loaded.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if the hook fails.
     fn on_load(
         &mut self,
         _registry: &mut CommandRegistry,
@@ -35,9 +45,11 @@ pub trait Module {
         Ok(())
     }
 
-    /// Жизненный цикл: вызывается при выгрузке модуля
+    /// Lifecycle hook invoked when the module is unloaded.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if the hook fails.
     fn on_unload(
         &mut self,
         _ctx: &mut DbContext,
@@ -45,9 +57,11 @@ pub trait Module {
         Ok(())
     }
 
-    /// Жизненный цикл: вызывается при перезагрузке модуля
+    /// Lifecycle hook invoked when the module is reloaded.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if the hook fails.
     fn on_reload(
         &mut self,
         _ctx: &mut DbContext,

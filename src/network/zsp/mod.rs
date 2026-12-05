@@ -1,16 +1,14 @@
-//! Модуль `zsp` реализует сетевой протокол ZSP (Zumic Serialization Protocol).
+//! The ZSP (Zumic Serialization Protocol) wire protocol.
 //!
-//! Он включает в себя:
-//! - Субмодуль `frame` – низкоуровневый разбор и формирование **фреймов**
-//!   протокола (кодирование/декодирование сообщений по сети).
-//! - Субмодуль `protocol` – разбор **команд** и формирование **ответов** (более
-//!   высокоуровневая логика протокола).
+//! Contains:
+//! - `frame`: low-level frame encoding and decoding.
+//! - `protocol`: command parsing and response serialization.
 //!
-//! Из этого модуля переэкспортируются ключевые типы протокола:
-//! - `ZspDecoder`, `ZspEncoder`, `ZspFrame` и константы `MAX_ARRAY_DEPTH`,
-//!   `MAX_BINARY_LENGTH`, `MAX_LINE_LENGTH` для работы с фреймами.
-//! - `Command` и `Response` – для представления команд клиента и ответов
-//!   сервера.
+//! Re-exports the core protocol types:
+//! - `ZspDecoder`, `ZspEncoder`, `ZspFrame`, and the `MAX_ARRAY_DEPTH`,
+//!   `MAX_BULK_LENGTH`, `MAX_LINE_LENGTH` limits.
+//! - `Command` and `Response` for representing client commands and server
+//!   responses.
 
 pub mod frame;
 pub mod protocol;

@@ -1,3 +1,27 @@
+//! List commands for inserting, removing, retrieving, and inspecting list
+//! elements.
+//!
+//! This module provides commands for manipulating list values stored in the
+//! storage engine using [`QuickList`].
+//!
+//! The available commands include:
+//!
+//! - [`LPushCommand`] and [`RPushCommand`] insert elements at the head or tail.
+//! - [`LPopCommand`] and [`RPopCommand`] remove and return elements from either
+//!   end.
+//! - [`LLenCommand`] returns the number of elements in a list.
+//! - [`LRangeCommand`] retrieves elements within an inclusive index range,
+//!   supporting negative indices relative to the end of the list.
+//! - [`LSetCommand`] represents the `LSET` command, which is not implemented
+//!   yet.
+//! - [`LRemCommand`] represents the `LREM` command, which is not implemented
+//!   yet.
+//!
+//! Push operations create a new list when the key does not exist and return
+//! the updated list length. Pop operations return [`Value::Null`] when the
+//! key is missing or the list is empty. Operations on existing values of
+//! other types return [`StoreError::InvalidType`].
+
 use crate::{CommandExecute, QuickList, Sds, StorageEngine, StoreError, Value};
 
 /// Inserts an element at the beginning of a list.

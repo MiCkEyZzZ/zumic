@@ -1,3 +1,18 @@
+//! In-memory storage backend for database values, geospatial data, and
+//! sessions.
+//!
+//! This module provides [`InMemoryStore`], an in-memory implementation of
+//! the [`Storage`] and [`SessionStorage`] traits.
+//!
+//! Database values and geospatial sets are maintained in separate concurrent
+//! maps, while session data is stored independently using session identifiers.
+//! The implementation supports key-value operations, numeric updates,
+//! multi-key access, key management, set operations, geospatial queries,
+//! and session lifecycle management.
+//!
+//! Data is held exclusively in memory and is not persisted across process
+//! restarts. Calling [`Storage::save`] returns an unsupported-operation error.
+
 use std::{collections::HashSet, sync::Arc};
 
 use dashmap::DashMap;
@@ -10,23 +25,26 @@ use crate::{
     GeoPoint, GeoSet, Sds, Storage, StoreError, StoreResult, Value,
 };
 
-/// Потокобезопасное in-memory хранилище ключ-значение.
+/// In-memory implementation of the database and session storage backends.
 #[derive(Debug)]
 pub struct InMemoryStore {
     #[allow(clippy::arc_with_non_send_sync)] // NOTE: временно
+    /// Map of database keys to their associated values.
+    ///
+    /// This field is public to support direct access where required.
     pub data: Arc<DashMap<Sds, Value>>,
+
     #[allow(clippy::arc_with_non_send_sync)] // NOTE: временно
+    /// Map of database keys to their associated geospatial sets.
     geo: Arc<DashMap<Sds, GeoSet>>,
+
     #[allow(clippy::arc_with_non_send_sync)] // NOTE: временно
+    /// Map of session identifiers to their associated session data.
     sessions: Arc<DashMap<SessionId, SessionData>>,
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Собственные методы
-////////////////////////////////////////////////////////////////////////////////
-
 impl InMemoryStore {
-    /// Создаёт новый, пустой `InMemoryStore`.
+    /// Creates a new, empty in-memory store.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -39,7 +57,7 @@ impl InMemoryStore {
         }
     }
 
-    /// Возвращает итератор по всем ключам и значениям в хранилище.
+    /// Returns an iterator over cloned database keys and values.
     pub fn iter(&self) -> impl Iterator<Item = (Sds, Value)> + '_ {
         self.data
             .iter()
@@ -84,10 +102,10 @@ impl Storage for InMemoryStore {
             None => 0,
             _ => return Err(StoreError::InvalidType),
         };
-
         let next = current.checked_add(1).ok_or(StoreError::InvalidType)?;
 
         self.set(key, Value::Int(next))?;
+
         Ok(next)
     }
 
@@ -105,10 +123,10 @@ impl Storage for InMemoryStore {
             None => 0,
             _ => return Err(StoreError::InvalidType),
         };
-
         let next = current.checked_add(delta).ok_or(StoreError::InvalidType)?;
 
         self.set(key, Value::Int(next))?;
+
         Ok(next)
     }
 
@@ -125,10 +143,10 @@ impl Storage for InMemoryStore {
             None => 0,
             _ => return Err(StoreError::InvalidType),
         };
-
         let next = current.checked_sub(1).ok_or(StoreError::InvalidType)?;
 
         self.set(key, Value::Int(next))?;
+
         Ok(next)
     }
 
@@ -146,10 +164,10 @@ impl Storage for InMemoryStore {
             None => 0,
             _ => return Err(StoreError::InvalidType),
         };
-
         let next = current.checked_sub(delta).ok_or(StoreError::InvalidType)?;
 
         self.set(key, Value::Int(next))?;
+
         Ok(next)
     }
 
@@ -160,6 +178,7 @@ impl Storage for InMemoryStore {
         for (key, value) in entries {
             self.data.insert(key.clone(), value);
         }
+
         Ok(())
     }
 
@@ -184,6 +203,7 @@ impl Storage for InMemoryStore {
     ) -> StoreResult<()> {
         if let Some((_, value)) = self.data.remove(from) {
             self.data.insert(to.clone(), value);
+
             Ok(())
         } else {
             Err(StoreError::KeyNotFound)
@@ -200,6 +220,7 @@ impl Storage for InMemoryStore {
         }
         if let Some((_, value)) = self.data.remove(from) {
             self.data.insert(to.clone(), value);
+
             Ok(true)
         } else {
             Err(StoreError::KeyNotFound)
@@ -208,6 +229,7 @@ impl Storage for InMemoryStore {
 
     fn flushdb(&self) -> StoreResult<()> {
         self.data.clear();
+
         Ok(())
     }
 
@@ -221,7 +243,9 @@ impl Storage for InMemoryStore {
         let mut entry = self.geo.entry(key.clone()).or_default();
         let member_str = member.as_str()?;
         let existed = entry.get(member_str).is_some();
+
         entry.add(member.to_string(), lon, lat);
+
         Ok(!existed)
     }
 
@@ -281,6 +305,7 @@ impl Storage for InMemoryStore {
         let mut raw = set.radius(lon, lat, radius_m);
         // 2. преобразуйте обратно для вывода
         let mut out = Vec::with_capacity(raw.len());
+
         for (member, dist_m) in raw.drain(..) {
             let dist_out = match unit {
                 "km" => dist_m / 1000.0,
@@ -289,8 +314,10 @@ impl Storage for InMemoryStore {
                 _ => dist_m,
             };
             let point = set.get(&member).unwrap();
+
             out.push((member, dist_out, point));
         }
+
         Ok(out)
     }
 
@@ -332,7 +359,6 @@ impl Storage for InMemoryStore {
                 _ => return Err(StoreError::WrongType("SADD: key is not a set".into())),
             }
         }
-
         // Если ключа нет — создаём новое множество
         let mut set = HashSet::with_capacity(members.len());
         let mut added = 0usize;
@@ -437,11 +463,13 @@ impl Storage for InMemoryStore {
                     match count.cmp(&1) {
                         std::cmp::Ordering::Equal => {
                             let opt = set.iter().cloned().choose(&mut rng);
+
                             Ok(opt.into_iter().collect())
                         }
                         std::cmp::Ordering::Greater => {
                             let cnt = usize::try_from(count).expect("count is positive");
                             let chosen = set.iter().cloned().choose_multiple(&mut rng, cnt);
+
                             Ok(chosen)
                         }
                         std::cmp::Ordering::Less => Ok(Vec::new()),
@@ -515,6 +543,7 @@ impl SessionStorage for InMemoryStore {
         data: SessionData,
     ) -> Result<(), SessionError> {
         self.sessions.insert(id, data);
+
         Ok(())
     }
 
@@ -538,6 +567,7 @@ impl SessionStorage for InMemoryStore {
         f: impl FnOnce(&mut SessionData) -> R,
     ) -> Result<R, SessionError> {
         let mut entry = self.sessions.get_mut(id).ok_or(SessionError::NotFound)?;
+
         Ok(f(&mut entry))
     }
 
@@ -564,9 +594,11 @@ impl SessionStorage for InMemoryStore {
             .collect();
 
         let count = to_remove.len();
+
         for id in to_remove {
             self.sessions.remove(&id);
         }
+
         count
     }
 
@@ -579,9 +611,11 @@ impl SessionStorage for InMemoryStore {
             .collect();
 
         let count = to_remove.len();
+
         for id in to_remove {
             self.sessions.remove(&id);
         }
+
         count
     }
 

@@ -1,45 +1,57 @@
+//! Pub/sub error types.
+
 use thiserror::Error;
 use tokio::sync::broadcast;
 
-/// Ошибка при получении сообщений (блокирующее `recv()` и т.п.).
+/// Error returned by blocking receives such as `recv()`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RecvError {
+    /// The channel is closed.
     #[error("channel is closed")]
     Closed,
 
+    /// The operation exceeded its timeout.
     #[error("operation exceeded the specified timeout")]
     Timeout,
 
+    /// Message serialization or deserialization failed.
     #[error("message serialization/deserialization error: {0}")]
     SerializationError(String),
 
+    /// The receiver lagged behind.
     #[error("receiver lagged behind by {0} messages")]
     Lagged(u64),
 
+    /// Invalid glob pattern for a subscription.
     #[error("invalid glob pattern for subscription: {0}")]
     InvalidPattern(String),
 
+    /// The channel does not exist.
     #[error("channel not found (attempt to operate on a non-existent channel): {0}")]
     ChannelNotFound(String),
 
+    /// The channel's subscriber limit was exceeded.
     #[error("channel subscriber limit exceeded")]
     SubscriberLimitExceeded,
 }
 
-/// Ошибка при неблокирующем получении сообщений (`try_recv()`).
+/// Error returned by non-blocking receives such as `try_recv()`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TryRecvError {
+    /// No messages are available.
     #[error("no messages available")]
     Empty,
 
+    /// The channel is closed.
     #[error("channel is closed")]
     Closed,
 
+    /// The receiver lagged behind.
     #[error("receiver lagged behind by {0} messages")]
     Lagged(u64),
 }
 
-// === Преобразования ===
+// === Conversions ===
 
 impl From<broadcast::error::RecvError> for RecvError {
     fn from(err: broadcast::error::RecvError) -> Self {
@@ -66,14 +78,11 @@ impl From<globset::Error> for RecvError {
     }
 }
 
-/// Удобное конвертирующее преобразование — используется в местах,
-/// где `TryRecvError` нужно "поднять" в `RecvError`.
+/// Conversion that lifts a [`TryRecvError`] into a [`RecvError`].
 ///
-/// ВАЖНО: `TryRecvError::Empty` здесь маппится в `RecvError::Timeout`.
-/// Это сделано для совместимости с местами где `Err(e).into()` приводило
-/// к `RecvError` и ожидалось, что пустая очередь будет считаться
-/// "не найдено / нет сообщения". При желании можно убрать это
-/// преобразование и делать явную обработку `Empty` там, где это важно.
+/// `TryRecvError::Empty` maps to `RecvError::Timeout` for compatibility with
+/// call sites that use `Err(e).into()` and treat an empty queue as "no
+/// message".
 impl From<TryRecvError> for RecvError {
     fn from(err: TryRecvError) -> Self {
         match err {
@@ -121,11 +130,11 @@ mod tests {
 
     #[test]
     fn test_globset_conversion() {
-        // invalid pattern -> globset error -> RecvError::InvalidPattern
+        // Invalid pattern: globset error becomes `RecvError::InvalidPattern`.
         let glob_err = Glob::new("[").unwrap_err();
         let recv_err: RecvError = glob_err.into();
         match recv_err {
-            RecvError::InvalidPattern(_) => {} // Ок
+            RecvError::InvalidPattern(_) => {} // Expected.
             _ => panic!("Expected InvalidPattern"),
         }
     }
@@ -134,7 +143,7 @@ mod tests {
     fn test_try_recv_to_recv_conversion() {
         let err = TryRecvError::Empty;
         let recv: RecvError = err.into();
-        // Следует понимать: Empty преобразуется в Timeout (см. комментарий выше)
+        // `Empty` is converted into `Timeout` (see the comment above).
         assert_eq!(recv, RecvError::Timeout);
     }
 }

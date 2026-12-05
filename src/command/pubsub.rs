@@ -1,3 +1,24 @@
+//! Publish/subscribe commands for channel messaging and subscription
+//! management.
+//!
+//! This module defines commands for subscribing to channels, publishing
+//! messages, managing pattern-based subscriptions, and inspecting the
+//! publish/subscribe subsystem.
+//!
+//! The available commands include:
+//!
+//! - [`SubscribeCommand`] subscribes to one or more channels.
+//! - [`UnsubscribeCommand`] removes subscriptions to specified channels.
+//! - [`PublishCommand`] publishes a message to a channel.
+//! - [`PSubscribeCommand`] subscribes to channels matching glob-style patterns.
+//! - [`PUnsubscribeCommand`] removes pattern-based subscriptions.
+//! - [`PubSubCommand`] provides access to publish/subscribe introspection.
+//!
+//! The command types are defined, but most operations are not implemented yet.
+//! `SUBSCRIBE` and `UNSUBSCRIBE` currently return [`Value::Null`],
+//! `PUBLISH` returns [`Value::Int`] with a placeholder value, and the
+//! pattern-based and introspection commands are unimplemented.
+
 use crate::{CommandExecute, Value};
 
 /// Subscribes the client to one or more channels.

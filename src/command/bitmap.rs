@@ -1,3 +1,16 @@
+//! Bitmap commands for reading, modifying, and performing bitwise operations
+//! on bitmap values stored in the storage engine.
+//!
+//! This module provides commands for setting and retrieving individual bits,
+//! counting set bits within a range, and applying bitwise operations such as
+//! `AND`, `OR`, `XOR`, and `NOT`.
+//!
+//! It also defines [`BitPosCommand`] for searching a bitmap for a specified
+//! bit value. Its execution logic has not been implemented yet.
+//!
+//! All commands implement [`CommandExecute`] and return their results as
+//! [`Value`] instances.
+
 use std::ops::Not;
 
 use super::CommandExecute;

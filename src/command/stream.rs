@@ -1,3 +1,26 @@
+//! Stream commands for appending, reading, managing, and consuming stream
+//! entries.
+//!
+//! This module defines commands for working with stream data structures,
+//! including entry insertion and retrieval, range queries, trimming, deletion,
+//! and consumer group operations.
+//!
+//! The available commands follow the Redis stream command conventions:
+//!
+//! - [`XAddCommand`] appends a new entry with field-value pairs.
+//! - [`XReadCommand`] reads entries from one or more streams.
+//! - [`XRangeCommand`] retrieves entries within an inclusive ID range.
+//! - [`XRevRangeCommand`] retrieves entries within an ID range in reverse
+//!   order.
+//! - [`XLenCommand`] returns the number of entries in a stream.
+//! - [`XDelCommand`] deletes entries by their IDs.
+//! - [`XTrimCommand`] limits a stream to a maximum number of entries.
+//! - [`XGroupCreateCommand`] creates a consumer group for a stream.
+//! - [`XAckCommand`] acknowledges entry processing by a consumer group.
+//!
+//! These command types are defined, but their execution logic has not been
+//! implemented yet. Each command implements [`CommandExecute`].
+
 use super::CommandExecute;
 
 /// Adds a new entry to a stream.

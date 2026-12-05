@@ -1,3 +1,8 @@
+//! WebAssembly plugin support.
+//!
+//! [`WasmPlugin`] loads a `.wasm` module through `wasmtime` and exposes it as
+//! a [`Module`].
+
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -9,38 +14,30 @@ use wasmtime::{Engine, Instance, Memory, Module as WasmModule, Store, TypedFunc}
 
 use crate::{command_registry::CommandRegistry, db_context::DbContext, Module};
 
-/// Плагин, исполняющий WebAssembly-модуль и реализующий интерфейс `Module`.
+/// Plugin that runs a WebAssembly module and implements [`Module`].
 ///
-/// Обеспечивает загрузку, инициализацию, вызов функций и управление памятью
-/// WASM-модуля через `wasmtime`.
+/// Handles loading, initialization, function calls, and memory management
+/// through `wasmtime`.
 pub struct WasmPlugin {
-    /// Экземпляр загруженного WASM-модуля.
+    /// Instantiated WASM module.
     instance: Instance,
 
-    /// Контекст выполнения модуля.
+    /// Execution context for the module.
     store: Store<()>,
 
-    /// Движок выполнения WASM (используется для прерываний и создания Store).
+    /// WASM engine used for interrupts and store creation.
     engine: Engine,
 
-    /// Множество указателей, выделенных через `malloc`, чтобы избежать двойного
-    /// `free`.
+    /// Pointers allocated through `malloc`, used to prevent double frees.
     allocated: HashSet<i32>,
 }
 
 impl WasmPlugin {
-    /// Загружает и инициализирует WASM-модуль из указанного файла.
-    ///
-    /// # Аргументы
-    /// * `path` — путь к `.wasm`-файлу.
-    /// * `engine` — экземпляр `wasmtime::Engine`, используемый для создания
-    ///   Store и контроля эпохи.
-    ///
-    /// # Ошибки
-    /// Возвращает ошибку, если модуль не удалось загрузить или создать
-    /// экземпляр.
+    /// Loads and instantiates a WASM module from `path`.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if the module cannot be loaded or instantiated.
     pub fn load(
         path: &str,
         engine: &Engine,
@@ -64,17 +61,14 @@ impl WasmPlugin {
         })
     }
 
-    /// Возвращает экспортированную память WASM-модуля.
+    /// Returns the module's exported memory.
     fn memory(&mut self) -> Result<Memory, String> {
         self.instance
             .get_memory(&mut self.store, "memory")
             .ok_or_else(|| "WASM memory not found".into())
     }
 
-    /// Вызывает `malloc` внутри WASM-модуля и возвращает указатель.
-    ///
-    /// # Аргументы
-    /// * `size` — размер в байтах, который нужно выделить.
+    /// Calls the module's `malloc` and returns the allocated pointer.
     fn malloc(
         &mut self,
         size: i32,
@@ -87,11 +81,7 @@ impl WasmPlugin {
             .map_err(|e| format!("malloc failed: {e}"))
     }
 
-    /// Вызывает `free` внутри WASM-модуля. Предотвращает двойное освобождение.
-    ///
-    /// # Аргументы
-    /// * `ptr` — указатель на освобождаемую область.
-    /// * `len` — длина освобождаемой области.
+    /// Calls the module's `free`, preventing double frees.
     fn free(
         &mut self,
         ptr: i32,
@@ -164,8 +154,8 @@ impl WasmPlugin {
         Ok(buf[start..end].to_vec())
     }
 
+    /// Calls a WASM function, interrupting it if it exceeds `timeout`.
     #[allow(clippy::needless_pass_by_value)]
-    /// Вызывает WASM-функцию с возможностью прерывания по таймауту.
     fn call_with_timeout(
         &mut self,
         func: TypedFunc<(i32, i32), i64>,
@@ -194,13 +184,12 @@ impl WasmPlugin {
 }
 
 impl Module for WasmPlugin {
+    /// Returns the plugin name.
     fn name(&self) -> &'static str {
         "WASM"
     }
 
-    /// Вызывает экспортированную функцию `init`, если она определена.
-    ///
-    /// Используется для инициализации WASM-модуля.
+    /// Calls the exported `init` function when present.
     fn init(
         &mut self,
         _registry: &mut CommandRegistry,
@@ -216,8 +205,7 @@ impl Module for WasmPlugin {
         Ok(())
     }
 
-    /// Передаёт команду и данные в WASM-функцию `handle`, сериализует ввод и
-    /// десериализует результат.
+    /// Passes a command and payload to the WASM `handle` function.
     fn handle(
         &mut self,
         command: &str,
@@ -245,7 +233,7 @@ impl Module for WasmPlugin {
         Ok(output)
     }
 
-    /// Вызывает функцию `on_load`, если она определена в модуле.
+    /// Calls the exported `on_load` function when present.
     fn on_load(
         &mut self,
         _reg: &mut CommandRegistry,
@@ -260,7 +248,7 @@ impl Module for WasmPlugin {
         Ok(())
     }
 
-    /// Вызывает функцию `on_unload`, если она определена в модуле.
+    /// Calls the exported `on_unload` function when present.
     fn on_unload(
         &mut self,
         _ctx: &mut DbContext,
@@ -274,7 +262,7 @@ impl Module for WasmPlugin {
         Ok(())
     }
 
-    /// Вызывает функцию `on_reload`, если она определена в модуле.
+    /// Calls the exported `on_reload` function when present.
     fn on_reload(
         &mut self,
         _ctx: &mut DbContext,

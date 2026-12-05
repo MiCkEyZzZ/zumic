@@ -1,3 +1,28 @@
+//! Set commands for managing members and performing set operations.
+//!
+//! This module provides commands for adding, removing, querying, and randomly
+//! selecting members of set values stored in the storage engine.
+//!
+//! The available commands include:
+//!
+//! - [`SAddCommand`] adds a member to a set.
+//! - [`SRemCommand`] removes a member from a set.
+//! - [`SCardCommand`] returns the number of members in a set.
+//! - [`SMembersCommand`] retrieves all members of a set.
+//! - [`SIsMemberCommand`] checks whether a member belongs to a set.
+//! - [`SRandMemberCommand`] retrieves randomly selected members without
+//!   removing them.
+//! - [`SPopCommand`] removes and returns randomly selected members.
+//! - [`SInterCommand`] represents set intersection, which is not implemented
+//!   yet.
+//! - [`SUnionCommand`] represents set union, which is not implemented yet.
+//! - [`SDiffCommand`] represents set difference, which is not implemented yet.
+//!
+//! Set operations return their results as [`Value`] instances. Commands that
+//! retrieve multiple members represent them as [`Value::List`] backed by
+//! [`QuickList`]. Operations on incompatible value types propagate storage
+//! errors.
+
 use crate::{CommandExecute, QuickList, Sds, StorageEngine, StoreError, Value};
 
 /// Adds a member to a set.

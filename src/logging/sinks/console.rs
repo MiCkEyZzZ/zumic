@@ -1,11 +1,13 @@
-/// Возвращаем boxed trait-объект — согласованно с
-/// [`build_formatter_from_config`].
-use tracing_subscriber::layer::Layer as LayerTrait;
-use tracing_subscriber::registry::LookupSpan;
+//! Console logging sink.
+//!
+//! Provides a basic layer and a configuration-aware layer built through the
+//! shared formatter helper.
+
+use tracing_subscriber::{layer::Layer as LayerTrait, registry::LookupSpan};
 
 use crate::logging::{config::LoggingConfig, formatter};
 
-/// Старая ф-я - базовый console layer.
+/// Returns a basic console layer writing to stdout.
 #[must_use]
 pub fn layer<S>() -> impl LayerTrait<S>
 where
@@ -43,9 +45,9 @@ mod tests {
         let layer = layer::<Registry>();
         let subscriber = Registry::default().with(layer);
 
-        // Используем with_default чтобы не трогать глобальный subscriber навсегда.
+        // Use `with_default` so the global subscriber is not affected.
         tracing::subscriber::with_default(subscriber, || {
-            // Вызов логирования — не должен паниковать.
+            // Logging must not panic.
             info!("test message from test_layer_registers_and_logs_without_panic");
         });
     }

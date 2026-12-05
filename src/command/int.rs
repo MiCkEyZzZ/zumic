@@ -1,3 +1,23 @@
+//! Integer commands for incrementing and decrementing stored numeric values.
+//!
+//! This module provides commands for performing signed 64-bit integer
+//! arithmetic on values stored under specific keys.
+//!
+//! The available commands follow the Redis integer command conventions:
+//!
+//! - [`IncrCommand`] increments a value by one.
+//! - [`IncrByCommand`] increments a value by a specified amount.
+//! - [`DecrCommand`] decrements a value by one.
+//! - [`DecrByCommand`] decrements a value by a specified amount.
+//!
+//! Missing keys are treated as zero. Existing integer values and numeric
+//! string values are supported; values of other types or strings that cannot
+//! be parsed as integers return [`StoreError::InvalidType`].
+//!
+//! Arithmetic uses checked operations to detect signed 64-bit integer
+//! overflow. Successful commands store and return the updated value as
+//! [`Value::Int`].
+
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
 /// Increments the integer value stored at a key by one.

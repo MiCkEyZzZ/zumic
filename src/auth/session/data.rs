@@ -1,3 +1,16 @@
+//! Session identifiers, session state, and serialization support.
+//!
+//! Defines [`SessionId`] and [`SessionData`] for identifying and managing
+//! authenticated user sessions.
+//!
+//! Session data includes user identity, optional token claims, client
+//! fingerprint information, activity timestamps, and expiration state.
+//! The module also provides helpers for validating client attributes,
+//! checking expiration, and calculating the remaining session lifetime.
+//!
+//! Session timestamps use Tokio's monotonic [`Instant`] internally and
+//! custom Serde implementations for serialization.
+
 use std::{
     fmt,
     str::FromStr,
@@ -11,25 +24,40 @@ use zumic_error::SessionError;
 
 use crate::auth::TokenClaims;
 
+/// Unique identifier for a user session.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SessionId(Uuid);
 
+/// Runtime state associated with an authenticated user session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionData {
+    /// Username associated with the session.
     pub username: String,
+
+    /// Optional authentication token claims associated with the session.
     pub token_claims: Option<TokenClaims>,
+
+    /// IP address associated with the session, if available.
     pub ip_address: Option<String>,
+
+    /// User-Agent string associated with the session, if available.
     pub user_agent: Option<String>,
+
+    /// Monotonic timestamp indicating when the session was created.
     #[serde(
         serialize_with = "serialize_instant",
         deserialize_with = "deserialize_instant"
     )]
     pub created_at: Instant,
+
+    /// Monotonic timestamp of the most recent recorded session activity.
     #[serde(
         serialize_with = "serialize_instant",
         deserialize_with = "deserialize_instant"
     )]
     pub last_activity: Instant,
+
+    /// Monotonic timestamp after which the session is considered expired.
     #[serde(
         serialize_with = "serialize_instant",
         deserialize_with = "deserialize_instant"
@@ -38,11 +66,13 @@ pub struct SessionData {
 }
 
 impl SessionId {
+    /// Generates a new session identifier.
     #[must_use]
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
 
+    /// Returns the UUID representation of the session identifier.
     #[must_use]
     pub fn as_str(&self) -> String {
         self.0.to_string()
@@ -50,6 +80,7 @@ impl SessionId {
 }
 
 impl SessionData {
+    /// Creates a session without authentication token claims.
     pub fn new(
         username: impl Into<String>,
         ip_address: Option<String>,
@@ -67,6 +98,7 @@ impl SessionData {
         }
     }
 
+    /// Creates a session with authentication token claims.
     pub fn new_with_token(
         username: impl Into<String>,
         token_claims: TokenClaims,
@@ -86,6 +118,7 @@ impl SessionData {
         }
     }
 
+    /// Creates a session with an optional token identifier.
     pub fn new_full(
         username: impl Into<String>,
         token_id: Option<String>,
@@ -116,17 +149,23 @@ impl SessionData {
         }
     }
 
+    /// Returns the token identifier associated with the session.
     #[must_use]
     pub fn token_id(&self) -> Option<&str> {
         self.token_claims.as_ref().map(|c| c.jti.as_str())
     }
 
+    /// Returns the permissions associated with the session token.
     #[must_use]
     pub fn permissions(&self) -> Option<&str> {
         self.token_claims.as_ref().map(|c| c.permissions.as_str())
     }
 
+    /// Checks whether the associated authentication token has expired.
+    ///
     /// # Panics
+    ///
+    /// Panics if the system clock is earlier than the Unix epoch.
     #[must_use]
     pub fn is_token_expired(&self) -> bool {
         if let Some(claims) = &self.token_claims {
@@ -140,11 +179,13 @@ impl SessionData {
         }
     }
 
+    /// Checks whether the session has expired.
     #[must_use]
     pub fn is_expired(&self) -> bool {
         Instant::now() >= self.expires_at
     }
 
+    /// Updates the session's activity timestamp and expiration time.
     pub fn update_activity(
         &mut self,
         ttl: Duration,
@@ -153,6 +194,7 @@ impl SessionData {
         self.expires_at = self.last_activity + ttl;
     }
 
+    /// Validates the client IP address against the session's stored address.
     #[must_use]
     pub fn validate_ip(
         &self,
@@ -164,6 +206,7 @@ impl SessionData {
         }
     }
 
+    /// Validates the request User-Agent against the session's stored value.
     #[must_use]
     pub fn validate_user_agent(
         &self,
@@ -175,6 +218,7 @@ impl SessionData {
         }
     }
 
+    /// Validates the client fingerprint using IP address and User-Agent.
     #[must_use]
     pub fn validate_fingerprint(
         &self,
@@ -184,6 +228,7 @@ impl SessionData {
         self.validate_ip(ip) && self.validate_user_agent(user_agent)
     }
 
+    /// Returns the remaining time until the session expires.
     #[must_use]
     pub fn time_until_expiry(&self) -> Duration {
         self.expires_at

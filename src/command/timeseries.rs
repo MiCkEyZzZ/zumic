@@ -1,3 +1,24 @@
+//! Time-series commands for creating, inserting, querying, and deleting
+//! samples.
+//!
+//! This module defines commands for managing time-series data, including
+//! series configuration, timestamped numeric samples, range queries,
+//! and sample deletion.
+//!
+//! The available commands follow the [`RedisTimeSeries`] command conventions:
+//!
+//! - [`TsCreateCommand`] creates a time series with optional retention settings
+//!   and labels.
+//! - [`TsAddCommand`] adds a timestamped numeric sample to a time series.
+//! - [`TsGetCommand`] retrieves the latest sample.
+//! - [`TsRangeCommand`] retrieves samples within an inclusive timestamp range,
+//!   optionally limiting the number of results.
+//! - [`TsDelCommand`] deletes samples within an inclusive timestamp range.
+//!
+//! Timestamps and retention periods are expressed in milliseconds.
+//! These command types are defined, but their execution logic has not been
+//! implemented yet. Each command implements [`CommandExecute`].
+
 use crate::CommandExecute;
 
 /// Creates a time series with the specified configuration.

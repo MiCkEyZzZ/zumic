@@ -26,9 +26,11 @@
 //! Note: the project is still under active development. Persistent mode is the
 //! most complete backend; cluster mode is a work in progress.
 
+#![deny(missing_docs)]
 #![deny(clippy::all)]
 #![deny(clippy::pedantic)]
 #![allow(clippy::similar_names)]
+#![warn(missing_docs, clippy::all)]
 #![warn(clippy::must_use_candidate)]
 #![warn(clippy::missing_const_for_fn)]
 #![warn(clippy::semicolon_if_nothing_returned)]

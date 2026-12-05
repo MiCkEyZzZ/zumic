@@ -1,3 +1,5 @@
+//! ZSP frame encoding into the wire format.
+
 use super::{
     decoder::{MAX_ARRAY_DEPTH, MAX_BULK_LENGTH},
     zsp_types::ZspFrame,
@@ -50,7 +52,7 @@ impl ZspEncoder {
             ZspFrame::Integer(i) => Ok(format!(":{i}\r\n").into_bytes()),
             // ZSP: Double (Float) - ,3.14\r\n
             ZspFrame::Float(f) => {
-                // ZSP поддерживает inf и -inf
+                // ZSP supports `inf` and `-inf`.
                 if f.is_infinite() {
                     if f.is_sign_positive() {
                         Ok(b",inf\r\n".to_vec())
@@ -61,7 +63,7 @@ impl ZspEncoder {
                     Ok(format!(",{f:.5}\r\n").into_bytes())
                 }
             }
-            // ZSP: Boolean - #t\r\n или #f\r\n
+            // ZSP: Boolean - #t\r\n or #f\r\n
             ZspFrame::Bool(b) => {
                 if *b {
                     Ok(b"#t\r\n".to_vec())
@@ -82,7 +84,7 @@ impl ZspEncoder {
                 out.extend(b"\r\n");
                 Ok(out)
             }
-            // ZSP: Null Bulk String - $-1\r\n или ZSP Null: _\r\n
+            // ZSP: null bulk string - $-1\r\n or ZSP null: _\r\n
             ZspFrame::BulkString(None) => Ok(b"$-1\r\n".to_vec()),
             // ZSP: Array - *2\r\n+hello\r\n:123\r\n
             ZspFrame::Array(ref elements) if elements.is_empty() => Ok(b"*0\r\n".to_vec()),
@@ -94,10 +96,10 @@ impl ZspEncoder {
                 Ok(out)
             }
             // ZSP: Map (Dictionary) - %2\r\n+key1\r\n+val1\r\n+key2\r\n+val2\r\n
-            // ИСПРАВЛЕНО: пустой словарь %0\r\n, ключи как BulkString
+            // Empty maps are %0\r\n; keys are encoded as bulk strings.
             ZspFrame::Map(ref items) => {
                 if items.is_empty() {
-                    // Если словарь пустой, возвращаем пустой Map это %0\r\n
+                    // Return an empty map for an empty dictionary.
                     return Ok(b"%0\r\n".to_vec());
                 }
 
@@ -135,13 +137,13 @@ impl ZspEncoder {
             ZspFrame::ZSet(entries) => {
                 let mut out = format!("^{}\r\n", entries.len()).into_bytes();
                 for (member, score) in entries {
-                    // Член как BulkString (более безопасно чем SimpleString)
+                    // Encode the member as a bulk string, which is safer than a simple string.
                     let member_bytes = member.as_bytes();
                     out.extend(format!("${}\r\n", member_bytes.len()).into_bytes());
                     out.extend(member_bytes);
                     out.extend(b"\r\n");
 
-                    // Счёт как Double
+                    // Encode the score as a double.
                     out.extend(format!(",{score}\r\n").into_bytes());
                 }
                 Ok(out)
@@ -314,7 +316,7 @@ mod tests {
         let frame = ZspFrame::Map(items);
         let encoded = ZspEncoder::encode(&frame).unwrap();
 
-        // Ключи теперь BinaryString
+        // Keys are now encoded as bulk strings.
         assert_eq!(encoded, b"%1\r\n$4\r\nkey1\r\n+value1\r\n");
     }
 
@@ -335,7 +337,7 @@ mod tests {
         let frame = ZspFrame::Set(members);
         let encoded = ZspEncoder::encode(&frame).unwrap();
 
-        // Порядок может быть любой из-за HashSet
+        // The order may vary because the values come from a HashSet.
         assert!(encoded.starts_with(b"~2\r\n"));
     }
 
@@ -364,7 +366,7 @@ mod tests {
         let frame = ZspFrame::ZSet(entries);
         let encoded = ZspEncoder::encode(&frame).unwrap();
 
-        // ZSet с BinaryString для членов (безопаснее)
+        // ZSet members are encoded as bulk strings, which is safer.
         assert_eq!(
             encoded,
             b"^2\r\n$7\r\nmember1\r\n,1.5\r\n$7\r\nmember2\r\n,2.5\r\n"

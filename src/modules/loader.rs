@@ -1,16 +1,23 @@
+//! Dynamic library module loader.
+//!
+//! Loads `.so`/`.dll` plugins and binds their `create_module` constructor.
+
 use std::path::Path;
 
 use libloading::{Library, Symbol};
 
 use crate::Module;
 
+/// A dynamically loaded module together with its owning library.
 pub struct DynamicModule {
+    /// Keeps the library loaded for the lifetime of the module.
     _lib: Library,
+    /// Module instance created by the library.
     instance: Box<dyn Module>,
 }
 
 impl DynamicModule {
-    /// Загружает .so/.dll и достаёт символы `create_module` и `destroy_module`.
+    /// Loads a `.so`/`.dll` and resolves its module constructor.
     ///
     /// # Safety
     ///
@@ -52,11 +59,13 @@ impl DynamicModule {
         })
     }
 
+    /// Returns a shared reference to the loaded module.
     #[must_use]
     pub fn module(&self) -> &dyn Module {
         self.instance.as_ref()
     }
 
+    /// Returns a mutable reference to the loaded module.
     #[must_use]
     pub fn module_mut(&mut self) -> &mut dyn Module {
         self.instance.as_mut()

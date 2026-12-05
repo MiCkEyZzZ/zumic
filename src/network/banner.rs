@@ -1,3 +1,5 @@
+//! Startup banner and startup log output.
+
 use std::env;
 
 use atty::Stream;
@@ -6,7 +8,7 @@ use num_cpus;
 use owo_colors::OwoColorize;
 use sysinfo::System;
 
-/// Полный баннер с информацией о сервере.
+/// Full banner with server information.
 pub const ASCII_FULL: &str = r"
     Zumic {version}
     ----------------------------------------------
@@ -23,33 +25,34 @@ pub const ASCII_FULL: &str = r"
     Build:            {git} ({build_time})
 ";
 
-/// Компактный баннер для вывода.
+/// Compact single-line banner.
 pub const ASCII_COMPACT: &str = r"
 Zumic {version} — {mode} — {listen}:{port} — PID {pid}
 ";
 
-/// Вывод баннера сервера с информацией о конфигурации
+/// Prints the server banner with configuration details.
 ///
-/// # Параметры
-/// - `listen`: адрес, на котором слушает сервер
-/// - `port`: порт сервера
-/// - `storage`: тип хранилища (память, постоянное, кластер)
+/// # Parameters
+///
+/// - `listen`: address the server listens on.
+/// - `port`: server port.
+/// - `storage`: storage kind (in-memory, persistent, cluster).
 pub fn print_banner(
     listen: &str,
     port: u16,
     storage: &str,
 ) {
-    // Определяем режим отображения баннера: полный или компактный
+    // Select the banner mode: full or compact.
     let forced = env::var("ZUMIC_BANNER").ok();
     let full = match forced.as_deref() {
         Some("full") => true,
         Some("compact") => false,
-        _ => cfg!(debug_assertions), // debug => полный, release => компактный
+        _ => cfg!(debug_assertions), // debug => full, release => compact.
     };
 
-    // Получение метаданных
+    // Collect metadata.
     let version = env!("CARGO_PKG_VERSION");
-    // добавляем разрядность (32/64-bit) к версии
+    // Append the pointer width (32/64-bit) to the version.
     let bits = std::mem::size_of::<usize>() * 8;
     let version_with_bits = format!("{version} ({bits}-bit)");
 
@@ -67,7 +70,7 @@ pub fn print_banner(
     let arch = std::env::consts::ARCH;
     let cpus = num_cpus::get();
 
-    // Расчет памяти
+    // Compute memory usage.
     let mem_total_kb = sys.total_memory(); // KB
     let mem_total_mb = mem_total_kb as f64 / 1024.0;
     let mem_total_gb = mem_total_mb / 1024.0;
@@ -80,7 +83,7 @@ pub fn print_banner(
         (mem_total_kb as f64, "KB")
     };
 
-    // Git и время сборки
+    // Git revision and build time.
     let git = option_env!("GIT_COMMIT").unwrap_or("unknown");
     let build_time_raw = option_env!("BUILD_TIME").unwrap_or("unknown");
     let build_time_fmt = if let Ok(dt) = DateTime::parse_from_rfc3339(build_time_raw) {
@@ -94,7 +97,7 @@ pub fn print_banner(
     let color = atty::is(Stream::Stdout);
 
     if full {
-        // Подстановка значений в шаблон
+        // Substitute values into the template.
         let mut s = ASCII_FULL.to_string();
         s = s
             .replace("{version}", &version_with_bits)
@@ -115,7 +118,7 @@ pub fn print_banner(
         if color {
             for (i, line) in s.lines().enumerate() {
                 if i == 1 {
-                    // заголовок "Зумик БД..."
+                    // The "Zumic DB..." header line.
                     println!("{}", line.bold().bright_blue());
                 } else if line.trim_start().starts_with("Mode:") {
                     println!("{}", line.replace(mode, &mode.cyan().to_string()));
@@ -156,10 +159,10 @@ pub fn print_banner(
     println!();
 }
 
-/// Лог запуска сервера с точностью до миллисекунд
+/// Logs server startup with millisecond precision.
 ///
-/// Показывает PID, временную метку, статус запуска и готовность принимать
-/// соединения
+/// Shows the PID, timestamp, startup status, and readiness to accept
+/// connections.
 pub fn print_startup_log() {
     let pid = std::process::id();
     let now = Local::now();

@@ -1,18 +1,26 @@
+//! ZDB file save/load helpers.
+//!
+//! Provides [`save_to_zdb`] and [`load_from_zdb`] for moving an
+//! [`InMemoryStore`] to and from the ZDB stream format.
+
 use std::{fs::File, io::BufWriter};
 
 use zumic_error::{ResultExt, StatusCode, ZumicResult};
 
 use super::{write_stream, CallbackHandler, InMemoryStore, Storage, StreamingParser};
 
-// NOTE: ВРЕМЕННАЯ локальная обёртка — можно жить с ней до полной миграции
-// NOTE: ошибок
+/// Minimal error wrapper used during the error migration.
+// NOTE: Temporary local wrapper until the error migration is complete.
 #[derive(Debug)]
 struct SimpleError(String);
 
-/// Сохраняет все ключи и значения из хранилища в файл ZDB.
-/// Ключи и значения записываются попарно: сначала ключ, затем значение.
+/// Saves all keys and values from the store to a ZDB file.
+///
+/// Entries are written as key/value pairs: key first, then value.
 ///
 /// # Errors
+///
+/// - Returns an error if the file cannot be created or written.
 pub fn save_to_zdb(
     store: &InMemoryStore,
     path: &str,
@@ -24,10 +32,14 @@ pub fn save_to_zdb(
     write_stream(&mut writer, items)
 }
 
-/// Загружает ключи и значения из файла ZDB в указанное хранилище.
-/// Ожидается, что каждая пара состоит из строки-ключа и произвольного значения.
+/// Loads keys and values from a ZDB file into the given store.
+///
+/// Each entry is expected to be a string key followed by an arbitrary value.
 ///
 /// # Errors
+///
+/// - Returns an error if the file cannot be opened or parsed, or if a key
+///   cannot be stored.
 pub fn load_from_zdb(
     store: &mut InMemoryStore,
     path: &str,
@@ -37,7 +49,7 @@ pub fn load_from_zdb(
 
     let mut handler = CallbackHandler::new(|key, value| {
         store.set(&key, value).map_err(|e| {
-            // временная конверсия старой ошибки -> StackError
+            // Temporary conversion from the legacy error to `StackError`.
             zumic_error::StackError::new(SimpleError(format!("store.set failed: {e}")))
         })
     });
@@ -97,13 +109,13 @@ mod tests {
 
     #[test]
     fn test_zdb_save_and_load_roundtrip() {
-        // уникальное имя файла для теста (timestamp)
+        // Unique test file name based on a timestamp.
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_millis();
         let test_path = format!("test_zdb_roundtrip_{ts}.zdb");
-        // 1. Создаём тестовое хранилище и наполняем его
+        // 1. Create and populate a test store.
         let store = InMemoryStore::default();
 
         store.set(&Sds::from_str("key1"), Value::Int(123)).unwrap();
@@ -114,15 +126,15 @@ mod tests {
             .set(&Sds::from_str("key3"), Value::Str(Sds::from_str("hello")))
             .unwrap();
 
-        // 2. Сохраняем его в файл
+        // 2. Save it to a file.
         save_to_zdb(&store, &test_path).unwrap();
 
-        // 3. Загружаем в другое хранилище
+        // 3. Load it into another store.
         let mut loaded = InMemoryStore::default();
 
         load_from_zdb(&mut loaded, &test_path).unwrap();
 
-        // 4. Проверяем, что количество ключей совпадает
+        // 4. Verify that the key counts match.
         let store_count = store.iter().count();
         let loaded_count = loaded.iter().count();
 
@@ -131,7 +143,7 @@ mod tests {
             "Key count mismatch: {store_count} vs {loaded_count}"
         );
 
-        // 5. Проверяем, что все пары ключ->значение совпадают
+        // 5. Verify that all key/value pairs match.
         for (k, v) in store.iter() {
             let loaded_val = loaded.get(&k).unwrap();
 
@@ -143,7 +155,7 @@ mod tests {
             );
         }
 
-        // cleanup
+        // Cleanup.
         let _ = fs::remove_file(&test_path);
     }
 
@@ -176,7 +188,7 @@ mod tests {
             .as_millis();
         let test_path = format!("test_zdb_large_{ts}.zdb");
         let store = InMemoryStore::default();
-        let big = "x".repeat(200_000); // 200 KB, можно увеличить
+        let big = "x".repeat(200_000); // 200 KB, can be increased.
 
         store
             .set(
@@ -208,7 +220,7 @@ mod tests {
             .as_millis();
         let test_path = format!("test_zdb_many_{ts}.zdb");
         let store = InMemoryStore::default();
-        let n = 1_000; // подними до 10_000 для интеграционного теста
+        let n = 1_000; // raise to 10_000 for an integration test.
 
         for i in 0..n {
             let key = format!("k{i}");
@@ -243,7 +255,7 @@ mod tests {
             .unwrap()
             .as_millis();
         let test_path = format!("test_zdb_trunc_{ts}.zdb");
-        // prepare a normal file
+        // Prepare a normal file.
         let store = InMemoryStore::default();
 
         store
@@ -252,7 +264,7 @@ mod tests {
 
         save_to_zdb(&store, &test_path).unwrap();
 
-        // truncate last byte(s)
+        // Truncate the last byte.
         let meta = std::fs::metadata(&test_path).unwrap();
         let len = meta.len();
 
@@ -262,14 +274,14 @@ mod tests {
             .write(true)
             .open(&test_path)
             .unwrap();
-        // отрезаем последний байт (если файл маленький, отрезаем 1)
+        // Cut the last byte; for tiny files this removes one byte.
         let new_len = len.saturating_sub(1);
 
         f.set_len(new_len).unwrap();
 
         drop(f);
 
-        // load should return Err (Unexpected EOF / InvalidData)
+        // Loading must fail with `UnexpectedEof` or `InvalidData`.
         let mut loaded = InMemoryStore::default();
         let res = load_from_zdb(&mut loaded, &test_path);
 

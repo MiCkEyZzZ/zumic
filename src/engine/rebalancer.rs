@@ -1,3 +1,41 @@
+//! Advanced shard rebalancing and migration planning.
+//!
+//! This module provides the [`AdvancedRebalancer`], which evaluates shard load
+//! distribution, plans slot migrations, executes rebalancing operations,
+//! and records rebalancing history.
+//!
+//! Rebalancing can be initiated by several events represented by
+//! [`RebalanceTrigger`], including load imbalance, hot-key detection,
+//! manual requests, and shard topology changes.
+//!
+//! The rebalancer uses [`SlotManager`] to inspect shard load, locate slots,
+//! and execute migrations. Its behavior is controlled by [`RebalancerConfig`],
+//! which defines load thresholds, migration batch limits, and cooldown periods.
+//!
+//! Each execution produces a [`RebalanceEvent`] containing migration
+//! statistics, execution duration, and load distribution snapshots captured
+//! before and after the operation.
+//!
+//! # Limitations
+//!
+//! - [`AdvancedRebalancer::evaluate_rebalancing_need`] currently performs
+//!   cooldown and empty-distribution checks but does not yet detect or return
+//!   rebalancing triggers.
+//! - Load-based migration planning uses a simplified slot range rather than
+//!   analyzing the actual distribution of slots.
+//! - [`RebalancerConfig::hot_key_threshold`] and
+//!   [`RebalancerConfig::enable_consistent_hashing`] are configuration fields
+//!   that are not currently used by the planning implementation.
+//! - Migration failures are reported to standard error and are not returned as
+//!   structured errors.
+//!
+//! # Examples
+//!
+//! ```ignore
+//! let config = RebalancerConfig::default();
+//! let rebalancer = AdvancedRebalancer::new(slot_manager, config);
+//! ```
+
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -8,66 +46,106 @@ use ordered_float::Pow;
 
 use crate::engine::{ShardId, SlotId, SlotManager};
 
-/// Причины, по которым может быть инициирован ребаланс.
+/// Describes the event that initiated a rebalancing operation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RebalanceTrigger {
-    /// Ребаланс инициирован из-за дисбаланса нагрузки между шардами.
-    LoadImbalance { max_load: f64, min_load: f64 },
+    /// Indicates that shard loads differ beyond the configured threshold
+    LoadImbalance {
+        /// Load recorded for the most heavily loaded shard
+        max_load: f64,
 
-    /// Ребаланс инициирован из-за обнаружения "горячего" ключа.
-    HotKeyDetected { key: String, ops_per_sec: u64 },
+        /// Load recorded for the least heavily loaded shard
+        min_load: f64,
+    },
 
-    /// Ручной триггер ребаланса.
+    /// Indicates that a key has been identified as receiving unusually high
+    /// operation traffic.
+    HotKeyDetected {
+        /// Key identified as the source of concentrated traffic
+        key: String,
+
+        /// Observed operation rate for the key, expressed in operations per
+        /// second
+        ops_per_sec: u64,
+    },
+
+    /// Requests rebalancing explicitly, without requiring an automatically
+    /// detected condition
     ManualTrigger,
 
-    /// Добавлен новый шард.
+    /// Indicates that a new shard has been added to the cluster
     ShardAddition,
 
-    /// Удален существующий шард.
+    /// Indicates that an existing shard has been removed from the cluster
     ShardRemoval,
 }
 
-/// Конфигурация для `AdvancedRebalancer`.
+/// Configuration parameters for [`AdvancedRebalancer`].
 pub struct RebalancerConfig {
-    /// Порог для перегруженных/недогруженных шардов.
+    /// Multiplier used to classify shards as overloaded or underloaded relative
+    /// to the average shard load
     pub load_threshold: f64,
 
-    /// Порог операций в секунду для "горячего" ключа.
+    /// Minimum operation rate, in operations per second, used to identify a hot
+    /// key
     pub hot_key_threshold: u64,
 
-    /// Максимальное количество слотов для миграции за один раз.
+    /// Maximum number of slot migrations planned during a single rebalancing
+    /// operation
     pub migration_batch_size: usize,
 
-    /// Время ожидания между ребалансами (cooldown).
+    /// Minimum interval that must elapse between rebalancing executions
+    /// initiated through the evaluation workflow
     pub cool_down_period: Duration,
 
-    /// Включение консистентного хеширования при перераспределении.
+    /// Enables consistent hashing for slot redistribution
     pub enable_consistent_hashing: bool,
 }
 
-/// Основная структура для ребаланса.
+/// Coordinates shard load evaluation, slot migration planning, and rebalancing
+/// execution
 pub struct AdvancedRebalancer {
+    /// Shared manager responsible for shard and slot operations.
     slot_manager: Arc<SlotManager>,
+
+    /// Configuration used to determine migration planning behavior.
     config: RebalancerConfig,
+
+    /// Timestamp of the most recent rebalancing execution.
     last_rebalance: Instant,
+
+    /// In-memory history of rebalancing events.
     rebalance_history: Vec<RebalanceEvent>,
 }
 
-/// Информация о событии ребаланса.
+/// Records the outcome and load statistics of a rebalancing operation.
 #[derive(Debug, Clone)]
 pub struct RebalanceEvent {
+    /// Instant at which the rebalancing operation started.
     pub timestamp: Instant,
+
+    /// Trigger responsible for initiating the operation.
     pub trigger_reason: RebalanceTrigger,
+
+    /// Number of slot migrations included in the execution plan.
     pub migrations_planned: usize,
+
+    /// Number of slot migrations successfully completed.
     pub migrations_completed: usize,
+
+    /// Total time spent executing the rebalancing operation.
     pub duration: Duration,
+
+    /// Shard load distribution captured before migration execution.
     pub load_before: HashMap<ShardId, f64>,
+
+    /// Shard load distribution captured after migration execution.
     pub load_after: HashMap<ShardId, f64>,
 }
 
 impl AdvancedRebalancer {
-    /// Создает новый `AdvancedRebalancer` с указанным [`SlotManager`] и
-    /// конфигурацией.
+    /// Creates a new rebalancer with the specified slot manager and
+    /// configuration.
     #[must_use]
     pub fn new(
         slot_manager: Arc<SlotManager>,
@@ -81,9 +159,7 @@ impl AdvancedRebalancer {
         }
     }
 
-    /// Оценивает необходимость ребаланса.
-    ///
-    /// Возвращает триггер ребаланса, если требуется, иначе `None`.
+    /// Evaluates whether the current cluster state requires rebalancing.
     #[must_use]
     pub fn evaluate_rebalancing_need(&self) -> Option<RebalanceTrigger> {
         // Check cooldown period
@@ -99,7 +175,7 @@ impl AdvancedRebalancer {
         None
     }
 
-    /// Планирует миграции слотов в зависимости от триггера.
+    /// Builds a slot migration plan for the specified trigger.
     #[must_use]
     pub fn plan_rebalancing(
         &self,
@@ -116,9 +192,12 @@ impl AdvancedRebalancer {
         }
     }
 
-    /// Выполняет ребаланс согласно триггеру.
+    /// Executes the migration plan associated with the specified trigger.
     ///
     /// # Errors
+    ///
+    /// - This method currently does not return a `Result`. Individual migration
+    ///   failures are logged and do not abort the remaining migration attempts.
     pub fn execute_rebalancing(
         &mut self,
         trigger: RebalanceTrigger,
@@ -166,13 +245,13 @@ impl AdvancedRebalancer {
         event
     }
 
-    /// Возвращает историю всех событий ребаланса.
+    /// Returns the recorded rebalancing events.
     #[must_use]
     pub fn get_rebalance_history(&self) -> &[RebalanceEvent] {
         &self.rebalance_history
     }
 
-    /// Рассчитывает эффективность последних ребалансов (0.0..1.0).
+    /// Calculates the average load-balancing improvement across recent events.
     #[must_use]
     pub fn calculate_rebalance_efficiency(&self) -> Option<f64> {
         if self.rebalance_history.is_empty() {
@@ -205,7 +284,7 @@ impl AdvancedRebalancer {
         }
     }
 
-    /// Планирует миграции для ребаланса на основе дисбаланса нагрузки.
+    /// Plans slot migrations based on shard load distribution.
     fn plan_load_based_rebalancing(&self) -> Vec<(SlotId, ShardId, ShardId)> {
         let load_distribution = self.slot_manager.get_load_distribution();
         let mut migrations = Vec::new();
@@ -255,7 +334,7 @@ impl AdvancedRebalancer {
         migrations
     }
 
-    /// Планирует миграцию для горячего ключа.
+    /// Plans a migration intended to redistribute a hot key.
     fn plan_hot_key_redistribution(
         &self,
         hot_key: &str,
@@ -298,8 +377,7 @@ impl Default for RebalancerConfig {
     }
 }
 
-/// Вычисляет дисперсию нагрузки по всем шардом.
-/// Используется для оценки эффективности ребаланса.
+/// Calculates the population variance of shard loads.
 fn calculate_load_variance(load_distribution: &HashMap<ShardId, f64>) -> f64 {
     if load_distribution.is_empty() {
         return 0.0;
@@ -308,6 +386,7 @@ fn calculate_load_variance(load_distribution: &HashMap<ShardId, f64>) -> f64 {
     let loads: Vec<f64> = load_distribution.values().copied().collect();
     let mean = loads.iter().sum::<f64>() / loads.len() as f64;
     let variance = loads.iter().map(|load| (load - mean).pow(2)).sum::<f64>() / loads.len() as f64;
+
     variance
 }
 

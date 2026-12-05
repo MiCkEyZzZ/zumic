@@ -1,3 +1,7 @@
+//! JSON log formatter.
+//!
+//! Emits structured JSON records with optional custom fields.
+
 use tracing_subscriber::{
     filter::FilterFn,
     fmt::{self},
@@ -7,7 +11,7 @@ use tracing_subscriber::{
 
 use crate::logging::config::LoggingConfig;
 
-/// JSON formatter с кастомными полями (для future use).
+/// JSON formatter carrying custom fields for future use.
 #[allow(dead_code)]
 #[derive(Debug)]
 pub struct JsonFormatter {
@@ -18,6 +22,7 @@ pub struct JsonFormatter {
 }
 
 impl JsonFormatter {
+    /// Creates a JSON formatter from the supplied configuration.
     #[must_use]
     pub fn new(config: &LoggingConfig) -> Self {
         Self {
@@ -33,7 +38,7 @@ impl JsonFormatter {
     }
 }
 
-/// Создаёт JSON formatter layer.
+/// Builds a JSON formatter layer.
 pub fn build_json_layer<S, W>(
     config: &LoggingConfig,
     writer: W,
@@ -48,7 +53,7 @@ where
         .with_current_span(config.span.include_name)
         .with_span_list(config.span.include_full_list);
 
-    // Функция-конструктор для базового слоя (чтобы избежать дублирования)
+    // Constructor for the base layer, avoiding duplication.
     let base_layer = || {
         fmt::layer()
             .event_format(json_fmt.clone())
@@ -60,14 +65,13 @@ where
             .with_line_number(config.console.with_line_numbers)
     };
 
-    // Создаём trait-объект сразу, чтобы в обоих случаях возвращаем один и тот же
-    // тип
+    // Build the trait object once so both branches return the same type.
     let layer: Box<dyn LayerTrait<S> + Send + Sync> = if config.custom_fields.instance_id.is_some()
     {
-        // Если instance_id задан — применим лёгкий фильтр (пока-заглушка).
-        // Для передачи замыкалки в with_filter используем FilterFn::new(...)
+        // When instance_id is set, apply a lightweight placeholder filter.
+        // Pass the closure to `with_filter` via `FilterFn::new`.
         let filtered = base_layer().with_filter(FilterFn::new(move |_metadata| {
-            // TODO: Интегрировать instance_id в JSON output
+            // TODO: integrate instance_id into the JSON output.
             true
         }));
         Box::new(filtered)

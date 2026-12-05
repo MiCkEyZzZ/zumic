@@ -1,32 +1,32 @@
+//! Administrative commands for inspecting and managing connections.
+
 use std::sync::Arc;
 
 use crate::network::connection_registry::ConnectionRegistry;
 
-/// Административные команды для управления и инспекции соединений.
+/// Administrative commands for managing and inspecting connections.
 ///
-/// Оборачивает `ConnectionRegistry` и предоставляет текстовые обработчики,
-/// возвращающие строки в ZSP формате.
+/// Wraps [`ConnectionRegistry`] and exposes text handlers that return
+/// ZSP-formatted strings.
 pub struct AdminCommands {
+    /// Shared connection registry.
     registry: Arc<ConnectionRegistry>,
 }
 
 impl AdminCommands {
-    /// Создаёт новый обработчик административных команд.
-    ///
-    /// # Возвращает
-    /// - `Self` — инициализированный обработчик команд
+    /// Creates a new administrative command handler.
     #[must_use]
     pub const fn new(registry: Arc<ConnectionRegistry>) -> Self {
         Self { registry }
     }
 
-    /// Возвращает список подключённых клиентов в ZSP-подобном формате.
+    /// Returns the connected clients in a ZSP-like format.
     ///
-    /// Формат совпадает с ожиданием клиентской команды `CLIENT LIST`.
+    /// The format matches what the `CLIENT LIST` client command expects.
     ///
-    /// # Возвращает
-    /// - `String` — текстовый ответ: количество элементов и последовательность
-    ///   bulk-строк с информацией о каждом соединении.
+    /// # Returns
+    ///
+    /// - `String`: element count followed by one bulk string per connection.
     #[must_use]
     pub fn handle_client_list(&self) -> String {
         use std::fmt::Write as _;
@@ -63,14 +63,15 @@ impl AdminCommands {
         response
     }
 
-    /// Возвращает подробную информацию по конкретному соединению.
+    /// Returns detailed information about a single connection.
     ///
-    /// Если соединение найдено — возвращает многострочный human-readable блок,
-    /// иначе возвращает ошибочный ответ.
+    /// When the connection exists, returns a multi-line human-readable block;
+    /// otherwise returns an error response.
     ///
-    /// # Возвращает
-    /// - `String` — bulk-ответ с деталями
-    /// - `-ERR` строка при отсутствии соединения
+    /// # Returns
+    ///
+    /// - `String`: a bulk string with the details.
+    /// - An `-ERR` string when the connection does not exist.
     #[must_use]
     pub fn handle_client_info(
         &self,
@@ -105,13 +106,14 @@ impl AdminCommands {
         }
     }
 
-    /// Возвращает имя пользователя, связанное с соединением.
+    /// Returns the username associated with a connection.
     ///
-    /// Если имя задано — возвращается bulk-строка с именем, иначе ZSP `null`.
+    /// Returns the name as a bulk string when set, otherwise a ZSP null.
     ///
-    /// # Возвращает
-    /// - `String` — bulk с именем, `"$-1\r\n"` если имя отсутствует
-    /// - `-ERR` если соединения нет
+    /// # Returns
+    ///
+    /// - `String`: the name as a bulk string, or `"$-1\r\n"` when unset.
+    /// - An `-ERR` string when the connection does not exist.
     #[must_use]
     pub fn handle_client_getname(
         &self,
@@ -129,7 +131,7 @@ impl AdminCommands {
         }
     }
 
-    /// Возвращает глобальные статистики сервера в виде bulk-ответа.
+    /// Returns global server statistics as a bulk response.
     #[must_use]
     pub fn handle_server_stats(&self) -> String {
         let stats = self.registry.global_stats();
@@ -150,10 +152,11 @@ impl AdminCommands {
         format!("${}\r\n{}\r\n", info.len(), info)
     }
 
-    /// Возвращает количество активных соединений в ZSP integer формате.
+    /// Returns the number of active connections as a ZSP integer.
     ///
-    /// # Возвращает
-    /// - `String` — integer-ответ `:<count>\r\n`
+    /// # Returns
+    ///
+    /// - `String`: an integer response in the form `:<count>\r\n`.
     #[must_use]
     pub fn handle_client_count(&self) -> String {
         let count = self.registry.active_count();
@@ -161,7 +164,7 @@ impl AdminCommands {
         format!(":{count}\r\n")
     }
 
-    /// Возвращает список соединений для заданного IP.
+    /// Returns the connections associated with the given IP.
     #[must_use]
     pub fn handle_client_by_ip(
         &self,
@@ -195,16 +198,17 @@ impl AdminCommands {
         response
     }
 
-    /// Разбирает и выполняет административную команду.
+    /// Parses and executes an administrative command.
     ///
-    /// Поддерживаемые вызовы:
+    /// Supported commands:
     /// - `CLIENT LIST`, `CLIENT COUNT`, `CLIENT INFO <id>`, `CLIENT GETNAME
     ///   <id>`, `CLIENT BY IP <ip>`, `SERVER STATS`.
     ///
-    /// # Возвращает
-    /// - `Option<String>` — `Some(response)` если команда распознана и
-    ///   обработана,
-    /// - `None` если команда не относится к административным.
+    /// # Returns
+    ///
+    /// - `Option<String>`: `Some(response)` when the command is recognized and
+    ///   handled.
+    /// - `None` when the command is not administrative.
     #[must_use]
     pub fn execute(
         &self,
@@ -235,7 +239,7 @@ impl AdminCommands {
                 Some(self.handle_client_by_ip(parts[3]))
             }
             ("SERVER", Some(&"STATS")) => Some(self.handle_server_stats()),
-            _ => None, // Не админ-команда, пропускаем
+            _ => None, // Not an admin command; skip it.
         }
     }
 }
@@ -336,7 +340,7 @@ mod tests {
         let result = admin.execute(&["SERVER", "STATS"]);
         assert!(result.is_some());
 
-        // Неизвестная команда
+        // Unknown command.
         let result = admin.execute(&["UNKNOWN"]);
         assert!(result.is_none());
     }

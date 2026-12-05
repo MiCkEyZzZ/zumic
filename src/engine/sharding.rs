@@ -1,3 +1,29 @@
+//! Sharded in-memory index with per-shard synchronization and metrics.
+//!
+//! This module provides a [`ShardedIndex`] that distributes key-value entries
+//! across multiple shards using a keyed SipHash-based hash function.
+//!
+//! Each [`Shard`] stores its entries in a [`HashMap`] protected by an
+//! [`RwLock`], allowing concurrent readers and exclusive writers. The index
+//! supports single-key and multi-key operations, key grouping, and access to
+//! individual shards.
+//!
+//! Optional per-shard metrics are provided through [`ShardMetrics`].
+//! These metrics track key counts, read and write operations, lock wait times,
+//! slow operations, and update timestamps.
+//!
+//! Aggregated metrics are exposed through [`ShardMetricsSnapshot`] and
+//! [`GlobalShardStats`].
+//!
+//! # Main Components
+//!
+//! - [`ShardingConfig`] defines the shard count and metrics configuration.
+//! - [`Shard`] represents an individual storage shard.
+//! - [`ShardedIndex`] provides the sharded key-value interface.
+//! - [`ShardMetrics`] collects per-shard operational metrics.
+//! - [`ShardMetricsSnapshot`] provides an immutable metrics snapshot.
+//! - [`GlobalShardStats`] aggregates statistics across all shards.
+
 use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
@@ -12,99 +38,135 @@ use siphasher::sip::SipHasher;
 
 static MONO_START: OnceLock<Instant> = OnceLock::new();
 
-/// Конфигурация для sharded индекса.
+/// Configuration for a [`ShardedIndex`].
 #[derive(Debug, Clone)]
 pub struct ShardingConfig {
-    /// Кол-во шардов (по-умолчанию: `num_cpus` * 2)
+    /// Number of shards used to distribute entries.
     pub num_shards: usize,
 
-    /// Включить метрики per-shard (может влиять на производительность)
+    /// Enables collection of per-shard operational metrics.
     pub enable_metrics: bool,
 
-    /// Threshold для slow operation logging (в микросекундах)
+    /// Threshold for classifying an operation as slow, in microseconds.
     pub slow_operation_threshold_us: u64,
 }
 
-/// Метрики для одного шарда.
+/// Atomic operational metrics collected for an individual shard.
 #[derive(Debug, Default)]
 pub struct ShardMetrics {
-    /// Кол-во ключей в шарде
+    /// Number of keys currently stored in the shard.
     pub key_count: AtomicU64,
 
-    /// Общее кол-во write операций
+    /// Total number of recorded read operations.
     pub read_ops: AtomicU64,
 
-    /// Общее кол-во write операций
+    /// Total number of recorded write operations.
     pub write_ops: AtomicU64,
 
-    /// Суммарное время read lock contention (наносекунд)
+    /// Cumulative read lock acquisition time, in nanoseconds.
     pub read_lock_wait_ns: AtomicU64,
 
-    /// Суммарное время write lock contention (наносекунды)
+    /// Cumulative write lock acquisition time, in nanoseconds.
     pub write_lock_wait_ns: AtomicU64,
 
-    /// Количество slow operations
+    /// Number of operations exceeding the configured slow-operation threshold.
     pub slow_ops: AtomicU64,
 
-    /// Последний timestamp обновления метрик
+    /// Timestamp of the most recent metrics update, in nanoseconds since the
+    /// process-local monotonic start instant.
     pub last_updated: AtomicU64,
 }
 
-/// Immutable snapshot метрик шарда для экспорта.
+/// Immutable snapshot of a shard's operational metrics.
 #[derive(Debug, Clone)]
 pub struct ShardMetricsSnapshot {
+    /// Number of keys currently stored in the shard.
     pub key_count: u64,
+
+    /// Total number of recorded read operations.
     pub read_op: u64,
+
+    /// Total number of recorded write operations.
     pub write_op: u64,
+
+    /// Average read lock acquisition time, in microseconds.
     pub avg_read_lock_wait_us: f64,
+
+    /// Average write lock acquisition time, in microseconds.
     pub avg_write_lock_wait_us: f64,
+
+    /// Number of recorded slow operations.
     pub slow_ops: u64,
+
+    /// Timestamp of the most recent metrics update, in nanoseconds since the
+    /// process-local monotonic start instant.
     pub last_updated: u64,
 }
 
-/// Один шард с данными и метриками.
+/// Individual storage shard containing entries and optional metrics.
 pub struct Shard<V> {
-    /// Данные шарда, защищённые `RwLock` для concurrent reads
+    /// Key-value entries stored by this shard.
     pub data: RwLock<HashMap<Vec<u8>, V>>,
 
-    /// Метрики шарда (опциональные)
+    /// Optional operational metrics for this shard.
     pub metrics: Option<ShardMetrics>,
 
-    /// ID шарда для логирования
+    /// Identifier assigned to this shard.
     pub id: usize,
 
-    /// threshold для slow operations (микросекунды)
+    /// Threshold for classifying operations as slow, in microseconds.
     pub slow_op_threshold_us: u64,
 }
 
-/// Sharded индекс для распределения данных по шардам.
+/// Key-value index that distributes entries across multiple shards.
 pub struct ShardedIndex<V> {
+    /// Collection of storage shards.
     shards: Vec<Shard<V>>,
+
+    /// Configuration used to initialize the index.
     #[allow(dead_code)]
     config: ShardingConfig,
-    /// Hasher для консистентного хеширования
+
+    /// Keys used to initialize the [`SipHash`] hasher.
     hasher_seed: (u64, u64),
 }
 
-/// Глобальная статистика по всем шардам.
+/// Aggregated operational statistics across all shards.
 #[derive(Debug, Clone)]
 pub struct GlobalShardStats {
+    /// Total number of shards in the index.
     pub total_shards: usize,
+
+    /// Total number of keys reported by shard metrics.
     pub total_keys: u64,
+
+    /// Total number of recorded read operations across all shards.
     pub total_read_ops: u64,
+
+    /// Total number of recorded write operations across all shards.
     pub total_write_ops: u64,
+
+    /// Total number of recorded slow operations across all shards.
     pub total_slow_ops: u64,
+
+    /// Average number of keys per shard.
     pub avg_keys_per_shard: f64,
+
+    /// Highest key count reported by an individual shard.
     pub max_shard_keys: u64,
+
+    /// Lowest key count reported by an individual shard.
     pub min_shard_keys: u64,
 }
 
 impl ShardMetrics {
+    /// Creates a new metrics collector with all counters initialized to zero.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Records a read operation and its measured duration.
     pub fn record_read_op(
         &self,
         duration: Duration,
@@ -115,6 +177,7 @@ impl ShardMetrics {
         self.update_timestamp();
     }
 
+    /// Records a write operation and its measured duration.
     pub fn record_write_op(
         &self,
         duration: Duration,
@@ -125,24 +188,28 @@ impl ShardMetrics {
         self.update_timestamp();
     }
 
+    /// Increments the slow-operation counter.
     pub fn record_slow_op(&self) {
         self.slow_ops.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Increments the number of keys tracked by this shard.
     pub fn increment_key_count(&self) {
         self.key_count.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Decrements the number of keys tracked by this shard.
     pub fn decrement_key_count(&self) {
         self.key_count.fetch_sub(1, Ordering::Relaxed);
     }
 
+    /// Updates the timestamp of the most recent metrics update.
     pub fn update_timestamp(&self) {
-        // Инициализируем старт монопроцесcного времени один раз
+        // Initialize the process-local monotonic start instant once.
         let start = MONO_START.get_or_init(Instant::now);
-        // Получаем наносекунды как u128
+        // Read elapsed nanoseconds as u128.
         let nanos_u128 = Instant::now().duration_since(*start).as_nanos();
-        // Безопасно приводим в u64 (ограничиваем у64::MAX при переполнении)
+        // Clamp to u64::MAX on overflow before converting.
         let nanos = if nanos_u128 > u128::from(u64::MAX) {
             u64::MAX
         } else {
@@ -152,7 +219,7 @@ impl ShardMetrics {
         self.last_updated.store(nanos, Ordering::Relaxed);
     }
 
-    /// Получить snapshot метрик для мониторинга.
+    /// Creates an immutable snapshot of the current metrics.
     pub fn snapshot(&self) -> ShardMetricsSnapshot {
         let read_ops = self.read_ops.load(Ordering::Relaxed);
         let write_ops = self.write_ops.load(Ordering::Relaxed);
@@ -180,6 +247,7 @@ impl ShardMetrics {
 }
 
 impl<V> Shard<V> {
+    /// Creates an empty shard with the specified identifier and settings.
     #[must_use]
     pub fn new(
         id: usize,
@@ -198,9 +266,11 @@ impl<V> Shard<V> {
         }
     }
 
-    /// Выполняет read операции с tracking метрик.
+    /// Executes a read operation while holding the shard's read lock.
     ///
     /// # Panics
+    ///
+    /// Panics if the shard's read lock is poisoned.
     pub fn read<F, R>(
         &self,
         f: F,
@@ -219,9 +289,11 @@ impl<V> Shard<V> {
         res
     }
 
-    /// Выполняет write операцию с tracking метрик.
+    /// Executes a write operation while holding the shard's write lock.
     ///
     /// # Panics
+    ///
+    /// Panics if the shard's write lock is poisoned.
     pub fn write<F, R>(
         &self,
         f: F,
@@ -238,7 +310,7 @@ impl<V> Shard<V> {
         let elapsed = start.elapsed();
         if let Some(ref m) = self.metrics {
             m.record_write_op(elapsed);
-            // Проверяем slow operation threshold
+            // Check the slow-operation threshold.
             if elapsed.as_micros() > u128::from(self.slow_op_threshold_us) {
                 m.record_slow_op();
             }
@@ -248,6 +320,7 @@ impl<V> Shard<V> {
 }
 
 impl<V> ShardedIndex<V> {
+    /// Creates a new sharded index using the supplied configuration.
     #[must_use]
     pub fn new(config: ShardingConfig) -> Self {
         let mut shards = Vec::with_capacity(config.num_shards);
@@ -259,8 +332,7 @@ impl<V> ShardedIndex<V> {
             ));
         }
 
-        // Seed для SipHash — генерируем случайно (можно сделать детерминированным
-        // позже).
+        // Randomly seed SipHash; a deterministic seed can be added later.
         let hasher_seed = (fastrand::u64(..), fastrand::u64(..));
 
         Self {
@@ -270,7 +342,7 @@ impl<V> ShardedIndex<V> {
         }
     }
 
-    /// Вычисляет номер шарда для ключа (консистентное хеширование)
+    /// Calculates the shard index assigned to a key.
     #[must_use]
     pub fn shard_for_key(
         &self,
@@ -290,7 +362,7 @@ impl<V> ShardedIndex<V> {
         }
     }
 
-    /// Получает шард для ключа.
+    /// Returns the shard assigned to the specified key.
     #[must_use]
     pub fn get_shard(
         &self,
@@ -301,13 +373,13 @@ impl<V> ShardedIndex<V> {
         &self.shards[id]
     }
 
-    /// Возвращает все шарды (для операций типа mget).
+    /// Returns references to all shards in the index.
     #[must_use]
     pub fn all_shards(&self) -> &[Shard<V>] {
         &self.shards
     }
 
-    /// Группирует ключи по шардам.
+    /// Groups keys by their assigned shard.
     #[must_use]
     pub fn group_keys_by_shard<'a>(
         &self,
@@ -323,7 +395,7 @@ impl<V> ShardedIndex<V> {
         groups
     }
 
-    /// Вставка одного ключа. Возвращает `Option<old_value>`.
+    /// Inserts a single key and returns the previous value, if any.
     pub fn insert(
         &self,
         key: &[u8],
@@ -333,7 +405,7 @@ impl<V> ShardedIndex<V> {
         let shard = &self.shards[sid];
         let key_vec = key.to_vec();
 
-        // возвращаем результат напрямую
+        // Return the result directly.
         shard.write(|map| {
             let prev = map.insert(key_vec, value);
 
@@ -347,7 +419,7 @@ impl<V> ShardedIndex<V> {
         })
     }
 
-    /// Удаление ключа, возвращает `true` если ключ существовал.
+    /// Removes a key and returns `true` if it existed.
     #[must_use]
     pub fn remove(
         &self,
@@ -355,7 +427,7 @@ impl<V> ShardedIndex<V> {
     ) -> bool {
         let sid = self.shard_for_key(key);
         let shard = &self.shards[sid];
-        // возвращаем результат напрямую
+        // Return the result directly.
         shard.write(|map| {
             let existed = map.remove(key).is_some();
 
@@ -369,7 +441,7 @@ impl<V> ShardedIndex<V> {
         })
     }
 
-    /// Получение значения по ключу. Требует V: Clone.
+    /// Returns the value for a key. Requires `V: Clone`.
     #[must_use]
     pub fn get(
         &self,
@@ -384,8 +456,9 @@ impl<V> ShardedIndex<V> {
         shard.read(|map| map.get(key).cloned())
     }
 
-    /// Множественная вставка. Вход: `Vec<(owned_key, value)>`.
-    /// Захватывает шарды в порядке их id (sorted), чтобы избежать дедлоков.
+    /// Inserts multiple entries.
+    ///
+    /// Shards are locked in ascending id order to avoid deadlocks.
     pub fn mset(
         &self,
         entries: Vec<(Vec<u8>, V)>,
@@ -426,8 +499,7 @@ impl<V> ShardedIndex<V> {
         }
     }
 
-    /// Множественное чтение: возвращает Vec<Option<V>> в том же порядке, что и
-    /// keys.
+    /// Reads multiple keys and returns values in the same order as `keys`.
     pub fn mget(
         &self,
         keys: &[&[u8]],
@@ -439,7 +511,7 @@ impl<V> ShardedIndex<V> {
             return vec![];
         }
 
-        // 1) Группируем: shard_id -> Vec<(original_index, key_slice)>
+        // Group keys by shard, keeping the original index.
         let mut groups: HashMap<usize, Vec<(usize, &[u8])>> = HashMap::new();
 
         for (i, &k) in keys.iter().enumerate() {
@@ -447,24 +519,24 @@ impl<V> ShardedIndex<V> {
             groups.entry(sid).or_default().push((i, k));
         }
 
-        // 2) Результат — заранее зарезервированный вектор
+        // Preallocate the result vector.
         let mut results: Vec<Option<V>> = vec![None; keys.len()];
 
-        // 3) Проходим по шардам в детерминированном порядке
+        // Visit shards in deterministic order.
         let mut shard_ids: Vec<usize> = groups.keys().copied().collect();
 
         shard_ids.sort_unstable();
 
         for sid in shard_ids {
             let shard = &self.shards[sid];
-            // берем список (index, key) для этого шарда
+            // Entries for this shard.
             let list = &groups[&sid];
 
-            // читаем один раз и заполняем результаты по индексам
+            // Read once and fill results by original index.
             //
             shard.read(|map| {
                 for &(idx, key) in list {
-                    // HashMap<Vec<u8>, V> умеет `get(&[u8])` благодаря Borrow<[u8]>
+                    // `HashMap<Vec<u8>, V>` supports `get(&[u8])` via `Borrow<[u8]>`.
                     results[idx] = map.get(key).cloned();
                 }
             });
@@ -482,7 +554,7 @@ impl<V> ShardedIndex<V> {
             .collect()
     }
 
-    /// Возвращает общую статистику по всем шардам.
+    /// Returns aggregated statistics across all shards.
     #[must_use]
     pub fn global_stats(&self) -> GlobalShardStats {
         let snapshots = self.collect_metrics();
@@ -511,6 +583,7 @@ impl<V> ShardedIndex<V> {
         }
     }
 
+    /// Returns the number of shards.
     #[must_use]
     pub const fn num_shards(&self) -> usize {
         self.shards.len()
@@ -518,7 +591,7 @@ impl<V> ShardedIndex<V> {
 }
 
 impl GlobalShardStats {
-    /// Проверяет балансировку шардов (неравномерность распределения ключей).
+    /// Returns the ratio between the most and least loaded shards.
     #[must_use]
     pub fn balance_ratio(&self) -> f64 {
         if self.min_shard_keys == 0 {
@@ -528,7 +601,7 @@ impl GlobalShardStats {
         self.max_shard_keys as f64 / self.min_shard_keys as f64
     }
 
-    /// Процент slow операций.
+    /// Returns the percentage of slow operations.
     #[must_use]
     pub fn slow_ops_percentage(&self) -> f64 {
         let total_ops = self.total_read_ops + self.total_write_ops;
@@ -542,16 +615,18 @@ impl GlobalShardStats {
 }
 
 impl Default for ShardingConfig {
+    /// Builds the default sharding configuration.
     fn default() -> Self {
         Self {
             num_shards: num_cpus::get() * 2,
             enable_metrics: true,
-            slow_operation_threshold_us: 1000, // 1мс
+            slow_operation_threshold_us: 1000, // 1 ms
         }
     }
 }
 
 impl<V: Clone> Clone for ShardedIndex<V> {
+    /// Clones the index, including shard contents and metrics.
     fn clone(&self) -> Self {
         let shards = self
             .shards
@@ -576,6 +651,7 @@ impl<V: Clone> Clone for ShardedIndex<V> {
 }
 
 impl Clone for ShardMetrics {
+    /// Clones the current atomic metric values.
     fn clone(&self) -> Self {
         Self {
             key_count: AtomicU64::new(self.key_count.load(Ordering::Relaxed)),
@@ -645,11 +721,11 @@ mod tests {
         let shard = &index.shards[0];
 
         shard.read(|_data| {
-            // имитация работы
+            // Simulate work.
             std::thread::sleep(Duration::from_micros(100));
         });
         shard.write(|_data| {
-            // имитация работы
+            // Simulate work.
             std::thread::sleep(Duration::from_micros(100));
         });
 
@@ -697,7 +773,7 @@ mod tests {
         };
         let index = ShardedIndex::<Vec<u8>>::new(config);
 
-        // Добавляем ключи в разные шарды через метрики
+        // Add keys to different shards through metrics.
         index.shards[0]
             .metrics
             .as_ref()
@@ -729,12 +805,12 @@ mod tests {
         let config = ShardingConfig::default();
         let index = ShardedIndex::<Vec<u8>>::new(config);
 
-        // Вставляем ключ
+        // Insert a key.
         index.insert(b"foo", b"bar".to_vec());
 
         assert_eq!(index.get(b"foo"), Some(b"bar".to_vec()));
 
-        // Удаляем ключ
+        // Remove a key.
         let removed = index.remove(b"foo");
 
         assert!(removed);
@@ -747,19 +823,19 @@ mod tests {
         let config = ShardingConfig::default();
         let index = ShardedIndex::<Vec<u8>>::new(config);
 
-        // Пустой ключ
+        // Empty key.
         index.insert(b"", b"empty".to_vec());
 
         assert_eq!(index.get(b""), Some(b"empty".to_vec()));
 
-        // Очень длинный ключ (10 KB)
+        // Very long key (10 KB).
         let long_key = vec![b'x'; 10_000];
 
         index.insert(&long_key, b"big".to_vec());
 
         assert_eq!(index.get(&long_key), Some(b"big".to_vec()));
 
-        // mset/mget с пустым списком
+        // mset/mget with an empty list.
         index.mset(vec![]);
 
         let res = index.mget(&[]);
@@ -771,27 +847,24 @@ mod tests {
     fn test_slow_ops_tracking() {
         let mut config = ShardingConfig {
             enable_metrics: true,
-            slow_operation_threshold_us: 10, // 10 мкс
+            slow_operation_threshold_us: 10, // 10 µs
             ..Default::default()
         };
 
         config.enable_metrics = true;
-        config.slow_operation_threshold_us = 10; // 10 мкс
+        config.slow_operation_threshold_us = 10; // 10 µs
 
         let index = ShardedIndex::<Vec<u8>>::new(config);
         let shard = &index.shards[0];
 
-        // Выполним (медленную) запись
+        // Perform a (slow) write.
         shard.write(|_map| {
             std::thread::sleep(Duration::from_micros(50));
         });
 
         let metrics = shard.metrics.as_ref().unwrap().snapshot();
 
-        assert_eq!(
-            metrics.slow_ops, 1,
-            "Должен зафиксироваться хотя бы один slow op"
-        );
+        assert_eq!(metrics.slow_ops, 1, "at least one slow op must be recorded");
     }
 
     #[test]
@@ -802,7 +875,7 @@ mod tests {
         let index = Arc::new(ShardedIndex::<u64>::new(config));
         let mut handles = vec![];
 
-        // 4 потока, каждый пишет 1000 ключей
+        // 4 threads, each writing 1000 keys.
         for t in 0..4 {
             let idx = Arc::clone(&index);
 
@@ -819,7 +892,7 @@ mod tests {
             h.join().unwrap();
         }
 
-        // Проверяем, что все ключи на месте
+        // Verify that all keys are present.
         for t in 0..4 {
             for i in 0_u64..1000 {
                 let key = format!("k{t}_{i}");

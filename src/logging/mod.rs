@@ -1,3 +1,11 @@
+//! Logging subsystem.
+//!
+//! Provides configuration, formatters, sinks, slow-query tracking, and a
+//! [`LoggingHandle`] for lifecycle management.
+//!
+//! [`init_logging`] installs console, file, and slow-query layers according to
+//! [`LoggingConfig`].
+
 pub mod config;
 mod filters;
 pub mod formats;
@@ -13,9 +21,15 @@ pub use slow_log::{SlowLogConfig, SlowLogStats, SlowQueryTracker};
 pub use slow_query_layer::SlowQueryLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
-/// Инициализация логирования с конфигурацией
+/// Initializes the logging system with the given configuration.
+///
+/// Console, file, and slow-query layers are installed according to the
+/// configuration.
 ///
 /// # Errors
+///
+/// - Returns an error if configuration validation, log directory creation, or
+///   file sink initialization fails.
 pub fn init_logging(
     mut config: LoggingConfig
 ) -> Result<LoggingHandle, Box<dyn std::error::Error>> {
@@ -74,12 +88,12 @@ pub fn init_logging(
     Ok(handle)
 }
 
+/// Initializes slow query logging.
 #[allow(clippy::unnecessary_wraps)]
-/// Инициализация slow query logging
 fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error>> {
     use std::time::Duration;
 
-    // Обновляем глобальную конфигурацию
+    // Update the global configuration.
     let slow_config = crate::logging::slow_log::SlowLogConfig {
         threshold: Duration::from_millis(config.slow_log.threshold_ms),
         sample_rate: config.slow_log.sample_rate,
@@ -95,7 +109,7 @@ fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error
 
     slow_log::update_config(slow_config);
 
-    // Создаём отдельный файл для slow queries
+    // Create a dedicated file for slow queries.
     let slow_log_path = config.log_dir.join(&config.slow_log.filename);
 
     tracing::info!(
@@ -108,7 +122,7 @@ fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
-/// Старая функция для обратной совместимости
+/// Legacy helper kept for backward compatibility.
 #[deprecated(note = "Use init_logging() instead")]
 pub fn init_logging_simple() {
     let config = LoggingConfig::default();

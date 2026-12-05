@@ -1,3 +1,16 @@
+//! Session lifecycle management.
+//!
+//! Provides [`SessionManager`] for creating, validating, inspecting, and
+//! revoking user sessions.
+//!
+//! The manager supports configurable session storage, optional token
+//! integration, client fingerprint validation, per-user session limits,
+//! and automatic cleanup of expired sessions.
+//!
+//! Session storage is shared through an asynchronous read-write lock.
+//! A background cleanup task is started when the manager is constructed
+//! and is aborted when the manager is dropped.
+
 use std::sync::Arc;
 
 use tokio::{sync::RwLock, task::JoinHandle};
@@ -12,17 +25,26 @@ use crate::{
     InMemoryStore,
 };
 
+/// Manages the lifecycle of authenticated user sessions.
 pub struct SessionManager<S = InMemoryStore>
 where
     S: SessionStorage,
 {
+    /// Shared session storage protected by an asynchronous read-write lock.
     storage: Arc<RwLock<S>>,
+
+    /// Session lifetime, validation, and cleanup configuration.
     config: SessionConfig,
+
+    /// Optional token manager used to check and revoke associated tokens.
     token_manager: Option<Arc<TokenManager>>,
+
+    /// Handle to the background task responsible for expired-session cleanup.
     cleanup_handle: Option<JoinHandle<()>>,
 }
 
 impl SessionManager<InMemoryStore> {
+    /// Creates a session manager backed by an in-memory store.
     #[must_use]
     pub fn new(config: SessionConfig) -> Self {
         let storage = Arc::new(RwLock::new(InMemoryStore::new()));
@@ -35,6 +57,7 @@ impl SessionManager<InMemoryStore> {
         }
     }
 
+    /// Creates a session manager with token management integration.
     #[must_use]
     pub fn with_token_manager(
         config: SessionConfig,
@@ -55,6 +78,7 @@ impl<S> SessionManager<S>
 where
     S: SessionStorage + 'static,
 {
+    /// Creates a session manager using a custom storage backend.
     pub fn with_storage(
         storage: S,
         config: SessionConfig,
@@ -69,7 +93,12 @@ where
         }
     }
 
+    /// Creates a session for a user.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError`] if the session cannot be inserted into the storage
+    ///   backend.
     pub async fn create_session(
         &self,
         username: impl Into<String>,
@@ -79,7 +108,12 @@ where
             .await
     }
 
+    /// Creates a session from authentication token claims.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError`] if the new session cannot be inserted into the
+    ///   storage backend.
     pub async fn create_session_from_token(
         &self,
         token_claims: TokenClaims,
@@ -116,7 +150,12 @@ where
         Ok(session_id)
     }
 
+    /// Creates a session with optional token and client information.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError`] if the session cannot be inserted into the storage
+    ///   backend.
     pub async fn create_session_full(
         &self,
         username: impl Into<String>,
@@ -151,7 +190,12 @@ where
         Ok(session_id)
     }
 
+    /// Validates a session and refreshes its activity timestamp.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError`] if the session does not exist, has expired, or fails
+    ///   IP address validation.
     pub async fn validate_session(
         &self,
         session_id: &SessionId,
@@ -173,7 +217,12 @@ where
         })?
     }
 
+    /// Validates a session, its token, and its client fingerprint.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError`] if the session is missing, expired, associated with
+    ///   an expired or revoked token, or fails client fingerprint validation.
     pub async fn validate_session_full(
         &self,
         session_id: &SessionId,
@@ -215,7 +264,12 @@ where
         })?
     }
 
+    /// Retrieves the username associated with a session.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError::NotFound`] if the session does not exist, or
+    ///   [`SessionError::Expired`] if the session has expired.
     pub async fn get_username(
         &self,
         session_id: &SessionId,
@@ -234,7 +288,12 @@ where
         Ok(session.username.clone())
     }
 
+    /// Retrieves the complete data associated with a session.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError::NotFound`] if the session does not exist, or
+    ///   [`SessionError::Expired`] if the session has expired.
     pub async fn get_session_info(
         &self,
         session_id: &SessionId,
@@ -254,7 +313,11 @@ where
         Ok(session)
     }
 
+    /// Revokes and removes a session.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError::NotFound`] if the session does not exist.
     pub async fn revoke_session(
         &self,
         session_id: &SessionId,
@@ -277,7 +340,12 @@ where
         Ok(())
     }
 
+    /// Revokes and removes all sessions belonging to a user.
+    ///
     /// # Errors
+    ///
+    /// - [`SessionError`] if the storage backend reports an error while
+    ///   removing the user's sessions.
     pub async fn revoke_user_sessions(
         &self,
         username: &str,
@@ -300,6 +368,7 @@ where
         Ok(count)
     }
 
+    /// Returns the number of sessions currently associated with a user.
     pub async fn count_user_sessions(
         &self,
         username: &str,
@@ -308,6 +377,7 @@ where
         storage.get_user_sessions(username).len()
     }
 
+    /// Returns all sessions associated with a user.
     pub async fn list_user_sessions(
         &self,
         username: &str,
@@ -316,11 +386,13 @@ where
         storage.get_user_sessions(username)
     }
 
+    /// Removes expired sessions from the storage backend.
     pub async fn cleanup_expired(&self) -> usize {
         let storage = self.storage.read().await;
         storage.cleanup_expired()
     }
 
+    /// Returns the total number of sessions in the storage backend.
     pub async fn total_sessions(&self) -> usize {
         let storage = self.storage.read().await;
         storage.len_session()

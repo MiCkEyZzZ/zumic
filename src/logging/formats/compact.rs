@@ -1,8 +1,12 @@
+//! Compact log formatter.
+//!
+//! Intended for containers with limited space: minimal metadata per record.
+
 use tracing_subscriber::{fmt, layer::Layer as LayerTrait, registry::LookupSpan};
 
 use crate::logging::config::LoggingConfig;
 
-/// Создаёт Compact formatter layer (для containers с ограниченным местом)
+/// Builds a compact formatter layer for space-constrained containers.
 pub fn build_compact_layer<S, W>(
     config: &LoggingConfig,
     writer: W,
@@ -19,7 +23,7 @@ where
         .with_writer(writer)
         .with_ansi(with_ansi)
         .with_target(config.console.with_target)
-        .with_thread_names(false) // Compact - минимум информации
+        .with_thread_names(false) // Compact output keeps metadata minimal.
         .with_thread_ids(false)
         .with_line_number(false);
 
@@ -42,8 +46,9 @@ mod tests {
 
     use super::*;
 
-    /// Простая обёртка writer-а, которую можно передавать в `with_writer`.
-    /// Тест проверят, что сообщения логера попадают в provided writer.
+    /// Simple writer wrapper that can be passed to `with_writer`.
+    ///
+    /// The test verifies that log messages reach the provided writer.
     struct BufferWriter(Arc<Mutex<Vec<u8>>>);
 
     impl Write for BufferWriter {
@@ -61,7 +66,7 @@ mod tests {
         }
     }
 
-    /// [`MakeWriter`] closure возвращающий `BufferWriter`.
+    /// Returns a [`MakeWriter`] closure producing a [`BufferWriter`].
     fn make_buffer_writer(
         buf: Arc<Mutex<Vec<u8>>>
     ) -> impl for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static {
@@ -73,16 +78,16 @@ mod tests {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let cfg = LoggingConfig::default();
 
-        // Создаём layer c нашим writer-ом (ANSI выключим для детерминированности).
+        // Build a layer with our writer; disable ANSI for determinism.
         let layer = build_compact_layer(&cfg, make_buffer_writer(buf.clone()), false);
 
-        // Регистрируем и логируем
+        // Register and emit a log record.
         let subscriber = Registry::default().with(layer);
         tracing::subscriber::with_default(subscriber, || {
             info!("compact-test-message");
         });
 
-        // Проверяем, что что-то записалось в буфер (строка с нашим текстом)
+        // Verify that our message reached the buffer.
         let content = String::from_utf8(buf.lock().unwrap().clone()).unwrap_or_default();
         assert!(
             content.contains("compact-test-message"),
@@ -94,7 +99,7 @@ mod tests {
     fn test_build_compact_layer_with_ansi_smoke() {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let cfg = LoggingConfig::default();
-        // compact layer обычно минимален — проверим с ANSI=true
+        // Compact output is minimal; also check with ANSI enabled.
         let layer = build_compact_layer(&cfg, make_buffer_writer(buf.clone()), true);
 
         let subscriber = Registry::default().with(layer);
@@ -102,7 +107,7 @@ mod tests {
             info!("compact-ansi-test");
         });
 
-        // Достаточно убедиться, что writer получил данные (не важно, с ANSI или без)
+        // It is enough that the writer received data.
         let content = String::from_utf8(buf.lock().unwrap().clone()).unwrap_or_default();
         assert!(
             !content.is_empty(),

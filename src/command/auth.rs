@@ -1,3 +1,23 @@
+//! Authentication and access control commands.
+//!
+//! This module defines commands for authenticating users and managing
+//! user access control rules.
+//!
+//! Currently supported functionality:
+//!
+//! - [`AuthCommand`] authenticates a user by comparing the supplied password
+//!   with the password stored under the `user:<username>` key.
+//! - [`AclSetUserCommand`] represents the `ACL SETUSER` command.
+//! - [`AclGetUserCommand`] represents the `ACL GETUSER` command.
+//! - [`AclDelUserCommand`] represents the `ACL DELUSER` command.
+//!
+//! The ACL management commands are declared but are not implemented yet.
+//! Authentication currently returns a status value and does not establish
+//! or update a session.
+//!
+//! All commands implement [`CommandExecute`] and operate on the storage
+//! engine through its command execution interface.
+
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
 /// Authenticates a user against the password stored in the storage engine.

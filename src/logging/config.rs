@@ -1,40 +1,55 @@
+//! Logging configuration types.
+//!
+//! Defines [`LoggingConfig`] and its console, file, rotation, and slow-query
+//! settings, including validation and environment overrides.
+
 use std::{collections::HashMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::logging::formats::{CustomFields, SpanConfig, TimestampConfig};
 
-/// Формат вывода логов.
+/// Log output format.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LogFormat {
+    /// Structured JSON output.
     Json,
+    /// Human-readable output for development.
     Pretty,
+    /// Compact single-line output.
     Compact,
 }
 
-/// Политика ротации файлов логов.
+/// Log file rotation policy.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RotationPolicy {
+    /// Rotate once per day.
     Daily,
+    /// Rotate once per hour.
     Hourly,
-    Size { mb: u64 },
+    /// Rotate when the file exceeds `mb` megabytes.
+    Size {
+        /// Size threshold in megabytes.
+        mb: u64,
+    },
+    /// Never rotate.
     Never,
 }
 
-/// Стратегия именования файлов.
+/// Log file naming strategy.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum FileNamingStrategy {
-    /// zumic.log
+    /// `zumic.log`
     Simple,
-    /// zumic-2025-10-06.log
+    /// `zumic-2025-10-06.log`
     #[default]
     Dated,
-    /// zumic-001.log
+    /// `zumic-001.log`
     Sequential,
-    /// zumic-2025-10-06-001.log
+    /// `zumic-2025-10-06-001.log`
     Full,
 }
 
@@ -45,133 +60,150 @@ pub enum FileNamingStrategy {
 )]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ConsoleConfig {
+    /// Whether console output is enabled.
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Optional console-specific format override.
     pub format: Option<LogFormat>,
+    /// Whether ANSI color codes are emitted.
     #[serde(default = "default_true")]
     pub with_ansi: bool,
+    /// Whether the log target is included.
     #[serde(default = "default_true")]
     pub with_target: bool,
+    /// Whether thread ids are included.
     #[serde(default = "default_false")]
     pub with_thread_ids: bool,
+    /// Whether source line numbers are included.
     #[serde(default = "default_false")]
     pub with_line_numbers: bool,
 }
 
-/// Конфигурация файлового вывода
+/// File output configuration.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct FileConfig {
+    /// Whether file output is enabled.
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Base log file name.
     #[serde(default = "default_filename")]
     pub filename: String,
+    /// Optional file-specific format override.
     pub format: Option<LogFormat>,
+    /// Optional file-specific rotation policy.
     pub rotation: Option<RotationPolicy>,
+    /// Optional maximum file size in megabytes.
     pub max_size_mb: Option<u64>,
+    /// Optional retention period in days.
     pub retention_days: Option<u32>,
+    /// Whether old log files are compressed.
     #[serde(default = "default_false")]
     pub compress_old: bool,
+    /// Write buffer size in bytes.
     #[serde(default = "default_buffer_size")]
     pub buffer_size: usize,
-    /// File naming strategy
+    /// File naming strategy.
     #[serde(default)]
     pub naming: FileNamingStrategy,
-    /// Автоматическое применение retention policy
+    /// Whether the retention policy is applied automatically.
     #[serde(default = "default_true")]
     pub auto_cleanup: bool,
-    /// Интервал для background cleanup (секунды)
+    /// Background cleanup interval in seconds.
     #[serde(default = "default_cleanup_interval")]
     pub cleanup_interval_secs: u64,
 }
 
-/// Полная конфигурация системы логирования.
+/// Complete logging system configuration.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct LoggingConfig {
-    /// Глобальный уровень логирования
+    /// Global log level.
     #[serde(default = "default_level")]
     pub level: String,
 
-    /// Формат вывода логов
+    /// Log output format.
     #[serde(default)]
     pub format: LogFormat,
 
-    /// Директория для файлов логов
+    /// Directory for log files.
     #[serde(default = "default_log_dir")]
     pub log_dir: PathBuf,
 
-    /// Политика ротации файлов
+    /// Default file rotation policy.
     #[serde(default)]
     pub rotation: RotationPolicy,
 
-    /// Включить консольный вывод
+    /// Whether console output is enabled.
     #[serde(default = "default_true")]
     pub console_enabled: bool,
 
-    /// Включить запись в файл
+    /// Whether file output is enabled.
     #[serde(default = "default_true")]
     pub file_enabled: bool,
-    /// Максимальный размер файла (МБ)
+    /// Maximum file size in megabytes.
     #[serde(default = "default_max_file_size")]
     pub max_file_size_mb: u64,
-    /// Сколько дней хранить старые логи
+    /// Number of days to keep old logs.
     #[serde(default = "default_retention_days")]
     pub retention_days: u32,
-    /// Консольная конфигурация
+    /// Console configuration.
     #[serde(default)]
     pub console: ConsoleConfig,
-    /// Файловая конфигурация
+    /// File configuration.
     #[serde(default)]
     pub file: FileConfig,
-    /// Per-module уровни логирования
+    /// Per-module log levels.
     #[serde(default)]
     pub module_levels: Vec<String>,
-    /// Custom fields (`instance_id`, version, environment, hostname)
+    /// Custom fields such as instance id, version, environment, and hostname.
     #[serde(default)]
     pub custom_fields: CustomFields,
 
-    /// Timestamp configuration
+    /// Timestamp configuration.
     #[serde(default)]
     pub timestamp: TimestampConfig,
 
-    /// Span configuration
+    /// Span configuration.
     #[serde(default)]
     pub span: SpanConfig,
 
-    /// Slow query logging configuration
+    /// Slow query logging configuration.
     #[serde(default)]
     pub slow_log: SlowLogConfig,
 }
 
-/// Конфигурация slow query logging.
+/// Slow query logging configuration.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SlowLogConfig {
-    /// Включить slow query logging
+    /// Whether slow query logging is enabled.
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Отдельный файл для slow queries
+    /// Dedicated file name for slow queries.
     #[serde(default = "default_slow_filename")]
     pub filename: String,
-    /// Глобальный threshold (миллисекунды)
+    /// Global threshold in milliseconds.
     #[serde(default = "default_slow_threshold")]
     pub threshold_ms: u64,
-    /// Sample rate (0.0 - 1.0)
+    /// Sampling rate in the range `0.0..=1.0`.
     #[serde(default = "default_sample_rate")]
     pub sample_rate: f64,
-    /// Per-command thresholds (миллисекунды)
+    /// Per-command thresholds in milliseconds.
     #[serde(default)]
     pub command_thresholds: HashMap<String, u64>,
-    /// Включить backtrace
+    /// Whether backtraces are captured.
     #[serde(default = "default_false")]
     pub enable_backtrace: bool,
-    /// Максимальная длина args
+    /// Maximum logged argument length.
     #[serde(default = "default_max_args")]
     pub max_args_len: usize,
 }
 
 impl LoggingConfig {
-    /// Валидация конфигурации.
+    /// Validates the configuration.
     ///
     /// # Errors
+    ///
+    /// - Returns an error for an invalid level, zero size or retention, a
+    ///   malformed module directive, or when no output is enabled.
     pub fn validate(&self) -> Result<(), String> {
         let valid_levels = ["trace", "debug", "info", "warn", "error"];
 
@@ -208,7 +240,7 @@ impl LoggingConfig {
         Ok(())
     }
 
-    /// Применить environment variable overrides.
+    /// Applies environment variable overrides.
     pub fn apply_env_overrides(&mut self) {
         if let Ok(level) = std::env::var("ZUMIC_LOG_LEVEL") {
             self.level = level;
@@ -246,19 +278,19 @@ impl LoggingConfig {
         }
     }
 
-    /// Получить финальный формат для консолию.
+    /// Returns the effective console format.
     #[must_use]
     pub fn console_format(&self) -> LogFormat {
         self.console.format.unwrap_or(self.format)
     }
 
-    /// Получить финальный формат для файла.
+    /// Returns the effective file format.
     #[must_use]
     pub fn file_format(&self) -> LogFormat {
         self.file.format.unwrap_or(self.format)
     }
 
-    /// Получить финальную политику ротации.
+    /// Returns the effective rotation policy.
     #[must_use]
     pub fn file_rotation(&self) -> RotationPolicy {
         self.file
@@ -267,7 +299,7 @@ impl LoggingConfig {
             .unwrap_or_else(|| self.rotation.clone())
     }
 
-    /// Построить [`EnvFilter`] директиву.
+    /// Builds an [`EnvFilter`] directive string.
     #[must_use]
     pub fn build_filter_directive(&self) -> String {
         if self.module_levels.is_empty() {
@@ -284,14 +316,16 @@ impl LoggingConfig {
         }
     }
 
-    /// Создать директорию для логов.
+    /// Creates the log directory.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if the directory cannot be created.
     pub fn ensure_log_dir(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.log_dir)
     }
 
-    /// Полный путь к файлу лога.
+    /// Returns the full path to the log file.
     #[must_use]
     pub fn log_file_path(&self) -> PathBuf {
         self.log_dir.join(&self.file.filename)
@@ -299,6 +333,7 @@ impl LoggingConfig {
 }
 
 impl Default for LoggingConfig {
+    /// Builds the default logging configuration.
     fn default() -> Self {
         Self {
             level: default_level(),
@@ -322,6 +357,7 @@ impl Default for LoggingConfig {
 
 #[allow(clippy::derivable_impls)]
 impl Default for LogFormat {
+    /// Uses pretty output in debug builds and JSON in release builds.
     fn default() -> Self {
         #[cfg(debug_assertions)]
         {
@@ -336,12 +372,14 @@ impl Default for LogFormat {
 
 #[allow(clippy::derivable_impls)]
 impl Default for RotationPolicy {
+    /// Defaults to daily rotation.
     fn default() -> Self {
         RotationPolicy::Daily
     }
 }
 
 impl Default for ConsoleConfig {
+    /// Builds the default console configuration.
     fn default() -> Self {
         Self {
             enabled: true,
@@ -355,6 +393,7 @@ impl Default for ConsoleConfig {
 }
 
 impl Default for FileConfig {
+    /// Builds the default file configuration.
     fn default() -> Self {
         Self {
             enabled: true,
@@ -373,6 +412,7 @@ impl Default for FileConfig {
 }
 
 impl Default for SlowLogConfig {
+    /// Builds the default slow-query configuration.
     fn default() -> Self {
         Self {
             enabled: true,
@@ -386,55 +426,68 @@ impl Default for SlowLogConfig {
     }
 }
 
-// Default value functions
+// Serde default value helpers.
+/// Returns the default log level.
 fn default_level() -> String {
     "info".to_string()
 }
 
+/// Returns the default log directory.
 fn default_log_dir() -> PathBuf {
     PathBuf::from("./logs")
 }
 
+/// Returns the default maximum file size in megabytes.
 const fn default_max_file_size() -> u64 {
     100
 }
 
+/// Returns the default retention period in days.
 const fn default_retention_days() -> u32 {
     30
 }
 
+/// Returns the default log file name.
 fn default_filename() -> String {
     "zumic.log".to_string()
 }
 
+/// Returns the default write buffer size.
 const fn default_buffer_size() -> usize {
     8192
 }
 
+/// Serde default returning `true`.
 const fn default_true() -> bool {
     true
 }
 
+/// Serde default returning `false`.
 const fn default_false() -> bool {
     false
 }
 
+/// Returns the default cleanup interval in seconds.
 const fn default_cleanup_interval() -> u64 {
-    3600 // 1 час
+    3600 // 1 hour
 }
 
+/// Returns the default slow-query file name.
 fn default_slow_filename() -> String {
     "slow-queries.log".to_string()
 }
 
+/// Returns the default slow-query threshold in milliseconds.
 const fn default_slow_threshold() -> u64 {
-    100 // 100 мс
+    100 // 100 ms
 }
 
+/// Returns the default slow-query sample rate.
 const fn default_sample_rate() -> f64 {
-    1.0 // Log all
+    1.0 // Log all queries.
 }
 
+/// Returns the default maximum logged argument length.
 const fn default_max_args() -> usize {
     256
 }
@@ -449,8 +502,7 @@ mod tests {
 
     use super::*;
 
-    // Рекомендуется в Cargo.toml добавить в [dev-dependencies]: tempfile = "3"
-    // Для простоты здесь используем std::env::temp_dir + уникальный суффикс.
+    // For simplicity, use `std::env::temp_dir` with a unique suffix.
     fn unique_tmp_dir(name: &str) -> PathBuf {
         let mut p = env::temp_dir();
 
@@ -473,14 +525,14 @@ mod tests {
         assert!(cfg.log_dir.ends_with("logs"));
         assert!(cfg.max_file_size_mb > 0);
         assert!(cfg.retention_days > 0);
-        // console/file defaults
+        // Console and file defaults.
         assert!(cfg.console_enabled);
         assert!(cfg.file_enabled);
     }
 
     #[test]
     fn test_validate_errors() {
-        // Invalid level
+        // Invalid level.
         let cfg = LoggingConfig {
             level: "nope".to_string(),
             ..Default::default()
@@ -488,10 +540,10 @@ mod tests {
 
         assert!(
             cfg.validate().is_err(),
-            "Некорректный level должен провалить валидацию"
+            "an invalid level must fail validation"
         );
 
-        // max_file_size_mb == 0
+        // `max_file_size_mb == 0`.
         let cfg = LoggingConfig {
             level: "info".to_string(),
             max_file_size_mb: 0,
@@ -500,10 +552,10 @@ mod tests {
 
         assert!(
             cfg.validate().is_err(),
-            "max_file_size_mb == 0 должен провалить валидацию"
+            "max_file_size_mb == 0 must fail validation"
         );
 
-        // retention_days == 0
+        // `retention_days == 0`.
         let cfg = LoggingConfig {
             retention_days: 0,
             ..Default::default()
@@ -511,10 +563,10 @@ mod tests {
 
         assert!(
             cfg.validate().is_err(),
-            "retention_days == 0 должен провалить валидацию"
+            "retention_days == 0 must fail validation"
         );
 
-        // module_levels без '='
+        // `module_levels` entry without '='.
         let cfg = LoggingConfig {
             retention_days: 30,
             module_levels: vec!["bad_directive".to_string()],
@@ -523,7 +575,7 @@ mod tests {
 
         assert!(
             cfg.validate().is_err(),
-            "module_levels без '=' должен провалить валидацию"
+            "module_levels without '=' must fail validation"
         );
     }
 
@@ -536,7 +588,7 @@ mod tests {
 
     #[test]
     fn test_apply_env_overrides() {
-        // Сохраним старые значения, чтобы вернуть
+        // Save the previous values so they can be restored.
         let prev_level = env::var("ZUMIC_LOG_LEVEL").ok();
         let prev_dir = env::var("ZUMIC_LOG_DIR").ok();
         let prev_format = env::var("ZUMIC_LOG_FORMAT").ok();
@@ -557,7 +609,7 @@ mod tests {
         assert_eq!(cfg.format, LogFormat::Json);
         assert_ne!(cfg.module_levels.len(), 0);
 
-        // Restore env
+        // Restore the environment.
         if let Some(v) = prev_level {
             env::set_var("ZUMIC_LOG_LEVEL", v);
         } else {
@@ -610,10 +662,10 @@ mod tests {
             ..Default::default()
         };
 
-        // Проверка, что file.rotation имеет приоритет
+        // `file.rotation` must take precedence.
         assert_eq!(cfg.file_rotation(), RotationPolicy::Hourly);
 
-        // Убираем file.rotation и проверяем глобальную rotation
+        // Remove `file.rotation` and check the global rotation.
         let cfg = LoggingConfig {
             rotation: RotationPolicy::Daily,
             file: FileConfig::default(),

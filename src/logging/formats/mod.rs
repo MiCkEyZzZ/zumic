@@ -1,9 +1,15 @@
+//! Log output formats.
+//!
+//! Provides compact, JSON, and pretty formatters together with shared
+//! configuration for timestamps, spans, and custom fields.
+
 pub mod compact;
 pub mod json;
 pub mod pretty;
 
 use serde::{Deserialize, Serialize};
 
+/// Timestamp output format.
 #[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TimestampFormat {
@@ -18,68 +24,72 @@ pub enum TimestampFormat {
     Custom,
 }
 
+/// Timezone used for timestamps.
 #[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Timezone {
+    /// Coordinated Universal Time.
     #[default]
     Utc,
 
+    /// Local system time.
     Local,
 }
 
-/// Custom fields добавляемые ко всем логам.
+/// Custom fields attached to every log record.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct CustomFields {
-    /// Instance ID (для различения инстансов в кластере)
+    /// Instance ID, used to distinguish cluster instances.
     #[serde(default)]
     pub instance_id: Option<String>,
 
-    /// Version приложения
+    /// Application version.
     #[serde(default)]
     pub version: Option<String>,
 
-    /// Environment (dev/staging/production)
+    /// Environment such as dev, staging, or production.
     #[serde(default)]
     pub environment: Option<String>,
 
-    /// Hostname
+    /// Hostname.
     #[serde(default)]
     pub hostname: Option<String>,
 }
 
-/// Конфигурация для timestamp.
+/// Timestamp output configuration.
 #[derive(Debug, Default, Clone, Deserialize, Serialize)]
 pub struct TimestampConfig {
-    /// Формат timestamp (RFC3339, Unix, Custom)
+    /// Timestamp format.
     #[serde(default)]
     pub format: TimestampFormat,
 
-    /// Timezone (UTC, Local)
+    /// Timestamp timezone.
     #[serde(default)]
     pub timezone: Timezone,
 }
 
-/// Конфигурация для span fields
+/// Span field configuration.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SpanConfig {
-    /// Включить span name
+    /// Include the span name.
     #[serde(default = "default_true")]
     pub include_name: bool,
 
-    /// Включить span fields
+    /// Include span fields.
     #[serde(default = "default_true")]
     pub include_fields: bool,
 
-    /// Включить full span list (all parent spans)
+    /// Include the full span list (all parent spans).
     #[serde(default = "default_false")]
     pub include_full_list: bool,
 
-    /// Максимальная глубина span tree
+    /// Maximum span tree depth.
     #[serde(default = "default_span_depth")]
     pub max_depth: usize,
 }
 
 impl Default for CustomFields {
+    /// Builds default custom fields from environment variables.
     fn default() -> Self {
         Self {
             instance_id: std::env::var("ZUMIC_INSTANCE_ID").ok(),
@@ -93,6 +103,7 @@ impl Default for CustomFields {
 }
 
 impl Default for SpanConfig {
+    /// Builds the default span configuration.
     fn default() -> Self {
         Self {
             include_name: true,
@@ -103,14 +114,17 @@ impl Default for SpanConfig {
     }
 }
 
+/// Serde default returning `true`.
 const fn default_true() -> bool {
     true
 }
 
+/// Serde default returning `false`.
 const fn default_false() -> bool {
     false
 }
 
+/// Serde default for the maximum span depth.
 const fn default_span_depth() -> usize {
     5
 }

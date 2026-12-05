@@ -1,3 +1,5 @@
+//! ZSP protocol integration for pub/sub messages and commands.
+
 use std::borrow::Cow;
 
 use bytes::Bytes;
@@ -11,25 +13,37 @@ use crate::{
     RecvError, ZspDecodeError, ZspEncodeError,
 };
 
-/// Ошибки интеграции ZSP
+/// Errors raised by ZSP pub/sub integration.
 #[derive(Debug)]
 pub enum ZspIntegrationError {
+    /// Frame encoding failed.
     Encode(ZspEncodeError),
+
+    /// Frame decoding failed.
     Decode(ZspDecodeError),
+
+    /// Message serialization failed.
     Serialization(String),
 }
 
-/// Тип для команд ZSP (совместимый с вашим протоколом)
+/// Pub/sub command decoded from the ZSP protocol.
 #[derive(Debug, Clone)]
 pub enum PubSubCommand {
+    /// Subscribe to the listed channels.
     Subscribe(Vec<String>),
+
+    /// Unsubscribe from the listed channels.
     Unsubscribe(Vec<String>),
+
+    /// Publish a payload to a channel.
     Publish(String, MessagePayload),
 }
 
-/// Кодирует Message в байты, используя ваш [`ZspEncoder`]
+/// Encodes a [`Message`] into bytes using [`ZspEncoder`].
 ///
 /// # Errors
+///
+/// - [`RecvError`] when encoding fails.
 pub fn encode_message(msg: &Message) -> Result<Bytes, RecvError> {
     let zsp_frame = message_to_zsp_frame(msg);
     let encoded = ZspEncoder::encode(&zsp_frame)?;
@@ -37,9 +51,11 @@ pub fn encode_message(msg: &Message) -> Result<Bytes, RecvError> {
     Ok(Bytes::from(encoded))
 }
 
-/// Декодирует Message из байтов, используя ваш [`ZspDecoder`]
+/// Decodes a [`Message`] from bytes using [`ZspDecoder`].
 ///
 /// # Errors
+///
+/// - [`RecvError`] when decoding or conversion fails.
 pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
     if data.is_empty() {
         return Ok(None);
@@ -47,7 +63,7 @@ pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
 
     let mut decoder = ZspDecoder::new();
 
-    // Клонируем Bytes (дёшево, это Arc на буфер)
+    // Clone `Bytes` (cheap: it is an `Arc` over the buffer).
     let slice = data.clone();
 
     if let Some(frame) = decoder.decode(&mut slice.as_ref())? {
@@ -63,9 +79,11 @@ pub fn decode_message(data: &mut Bytes) -> Result<Option<Message>, RecvError> {
     }
 }
 
-/// Кодирует SUBSCRIBE команду
+/// Encodes a `SUBSCRIBE` command.
 ///
 /// # Errors
+///
+/// - [`RecvError`] when encoding fails.
 pub fn encode_subscribe(channels: &[String]) -> Result<Bytes, RecvError> {
     let mut components = vec![ZspFrame::SimpleString(Cow::Borrowed("SUBSCRIBE"))];
 
@@ -79,9 +97,11 @@ pub fn encode_subscribe(channels: &[String]) -> Result<Bytes, RecvError> {
     Ok(Bytes::from(encoded))
 }
 
-/// Кодирует UNSUBSCRIBE команду
+/// Encodes an `UNSUBSCRIBE` command.
 ///
 /// # Errors
+///
+/// - [`RecvError`] when encoding fails.
 pub fn encode_unsubscribe(channels: &[String]) -> Result<Bytes, RecvError> {
     let mut components = vec![ZspFrame::SimpleString(Cow::Borrowed("UNSUBSCRIBE"))];
 
@@ -95,9 +115,11 @@ pub fn encode_unsubscribe(channels: &[String]) -> Result<Bytes, RecvError> {
     Ok(Bytes::from(encoded))
 }
 
-/// Кодирует PUBLISH команду
+/// Encodes a `PUBLISH` command.
 ///
 /// # Errors
+///
+/// - [`RecvError`] when serialization or encoding fails.
 pub fn encode_publish(
     channel: &str,
     payload: &MessagePayload,
@@ -108,8 +130,8 @@ pub fn encode_publish(
         message: pubsub_message,
     };
 
-    // Здесь вам нужно будет добавить функцию command_to_frame в ваш ZSP
-    // Пока что делаем вручную:
+    // A `command_to_frame` helper would live here; for now the frame is built
+    // manually.
     let mut components = vec![
         ZspFrame::SimpleString(Cow::Borrowed("PUBLISH")),
         ZspFrame::BulkString(Some(channel.as_bytes().to_vec())),
@@ -144,15 +166,17 @@ pub fn encode_publish(
 }
 
 #[allow(clippy::too_many_lines)]
-/// Декодирует команду (SUBSCRIBE, UNSUBSCRIBE, PUBLISH)
+/// Decodes a command (`SUBSCRIBE`, `UNSUBSCRIBE`, or `PUBLISH`).
 ///
 /// # Errors
+///
+/// - [`RecvError`] when decoding fails or the frame is malformed.
 pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvError> {
     if data.is_empty() {
         return Ok(None);
     }
 
-    // Декодируем фрейм и сразу преобразуем в owned PubSubCommand внутри блока.
+    // Decode the frame and immediately convert it into an owned `PubSubCommand`.
     let (cmd_opt, consumed) = {
         let mut slice: &[u8] = &data[..];
         let mut decoder = ZspDecoder::new();
@@ -161,7 +185,7 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
             Some(ZspFrame::Array(items)) if !items.is_empty() => {
                 let consumed = data.len() - slice.len();
 
-                // Разбираем команду здесь, возвращая owned значения.
+                // Parse the command here, returning owned values.
                 let cmd_str = match &items[0] {
                     ZspFrame::SimpleString(s) => s.as_ref().to_uppercase(),
                     ZspFrame::BulkString(Some(bytes)) => {
@@ -205,9 +229,9 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
                         let channel_bytes = extract_binary_string(&items[1])?;
                         let channel = String::from_utf8_lossy(&channel_bytes).to_string();
 
-                        // Собираем PubSubMessage (owned), затем конвертируем в MessagePayload
+                        // Build an owned `PubSubMessage`, then convert it to `MessagePayload`.
                         let pubsub_msg = if items.len() == 3 {
-                            // legacy: assume bytes
+                            // Legacy format: assume bytes.
                             let d = extract_binary_string(&items[2])?;
                             PubSubMessage::Bytes(d)
                         } else {
@@ -264,7 +288,7 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
                             }
                         };
 
-                        // Конвертируем централизованно в MessagePayload
+                        // Convert centrally into `MessagePayload`.
                         let payload = pubsub_to_message_payload(pubsub_msg);
 
                         PubSubCommand::Publish(channel, payload)
@@ -285,7 +309,7 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
             }
             None => (None, 0),
         }
-    }; // slice и decoder умирают здесь
+    }; // `slice` and `decoder` are dropped here.
 
     if let Some(cmd) = cmd_opt {
         *data = data.slice(consumed..);
@@ -296,16 +320,16 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
     Ok(None)
 }
 
-/// Преобразует Message в [`ZspFrame`] для кодирования
+/// Converts a [`Message`] into a [`ZspFrame`] for encoding.
 fn message_to_zsp_frame(msg: &Message) -> ZspFrame<'_> {
     let mut components = Vec::new();
 
-    // MESSAGE marker
+    // `MESSAGE` marker.
     components.push(ZspFrame::SimpleString(Cow::Borrowed("MESSAGE")));
-    // Channel
+    // Channel.
     components.push(ZspFrame::BulkString(Some(msg.channel.as_bytes().to_vec())));
 
-    // Payload type + data
+    // Payload type and data.
     match &msg.payload {
         MessagePayload::Bytes(bytes) => {
             components.push(ZspFrame::SimpleString(Cow::Borrowed("BYTES")));
@@ -327,7 +351,7 @@ fn message_to_zsp_frame(msg: &Message) -> ZspFrame<'_> {
         }
     }
 
-    // Optional metadata
+    // Optional metadata.
     if let Some(metadata) = &msg.metadata {
         if let Ok(metadata_json) = serde_json::to_string(metadata) {
             components.push(ZspFrame::SimpleString(Cow::Borrowed("METADATA")));
@@ -338,11 +362,11 @@ fn message_to_zsp_frame(msg: &Message) -> ZspFrame<'_> {
     ZspFrame::Array(components)
 }
 
-/// Преобразует [`ZspFrame`] обратно в Message
+/// Converts a [`ZspFrame`] back into a [`Message`].
 fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError> {
     match frame {
         ZspFrame::Array(components) if components.len() >= 4 => {
-            // Проверяем MESSAGE marker
+            // Check the `MESSAGE` marker.
             if let ZspFrame::SimpleString(msg_type) = &components[0] {
                 if msg_type.as_ref() != "MESSAGE" {
                     return Err(ZspIntegrationError::Serialization(
@@ -355,12 +379,12 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
                 ));
             }
 
-            // Извлекаем канал
+            // Extract the channel.
             let channel = extract_binary_string(&components[1])?;
             let channel_str = String::from_utf8(channel)
                 .map_err(|e| ZspIntegrationError::Serialization(e.to_string()))?;
 
-            // Извлекаем тип payload
+            // Extract the payload type.
             let payload_type = if let ZspFrame::SimpleString(pt) = &components[2] {
                 pt.as_ref().to_string()
             } else {
@@ -369,7 +393,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
                 ));
             };
 
-            // Создаём payload
+            // Build the payload.
             let payload = match payload_type.as_str() {
                 "BYTES" => {
                     let data = extract_binary_string(&components[3])?;
@@ -396,11 +420,11 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
                         ));
                     }
 
-                    // Получаем байты content_type и данные
+                    // Extract the content type bytes and the data.
                     let content_type_bytes = extract_binary_string(&components[3])?;
                     let data_bytes = extract_binary_string(&components[4])?;
 
-                    // Преобразуем в String без санитизации
+                    // Convert to `String` without sanitization.
                     let content_type_str = String::from_utf8(content_type_bytes)
                         .map_err(|e| ZspIntegrationError::Serialization(e.to_string()))?;
 
@@ -417,7 +441,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
             };
 
             let mut message = Message::with_payload(channel_str, payload);
-            // Проверяем метаданные
+            // Check for metadata.
             let metadata_start = match payload_type.as_str() {
                 "SERIALIZED" => 5,
                 _ => 4,
@@ -446,7 +470,7 @@ fn zsp_frame_to_message(frame: ZspFrame) -> Result<Message, ZspIntegrationError>
     }
 }
 
-/// Преобразует [`MessagePayload`] в [`PubSubMessage`]
+/// Converts a [`MessagePayload`] into a [`PubSubMessage`].
 fn message_payload_to_pubsub(payload: &MessagePayload) -> PubSubMessage {
     match payload {
         MessagePayload::Bytes(bytes) => PubSubMessage::Bytes(bytes.to_vec()),
@@ -459,7 +483,7 @@ fn message_payload_to_pubsub(payload: &MessagePayload) -> PubSubMessage {
     }
 }
 
-/// Преобразует [`PubSubMessage`] в [`MessagePayload`]
+/// Converts a [`PubSubMessage`] into a [`MessagePayload`].
 fn pubsub_to_message_payload(message: PubSubMessage) -> MessagePayload {
     match message {
         PubSubMessage::Bytes(bytes) => MessagePayload::Bytes(Bytes::from(bytes)),
@@ -472,7 +496,7 @@ fn pubsub_to_message_payload(message: PubSubMessage) -> MessagePayload {
     }
 }
 
-/// Вспомогательная функция для извлечения binary string
+/// Extracts a binary string from a frame.
 fn extract_binary_string(frame: &ZspFrame) -> Result<Vec<u8>, ZspIntegrationError> {
     match frame {
         ZspFrame::BulkString(Some(bytes)) => Ok(bytes.clone()),
@@ -623,7 +647,7 @@ mod tests {
 
     #[test]
     fn test_publish_command_legacy_format() {
-        // Имитировать устаревший формат вручную
+        // Simulate the legacy format manually.
         let components = vec![
             ZspFrame::SimpleString(Cow::Borrowed("PUBLISH")),
             ZspFrame::BulkString(Some(b"legacy_channel".to_vec())),

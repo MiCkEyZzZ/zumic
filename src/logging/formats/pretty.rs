@@ -1,3 +1,7 @@
+//! Pretty log formatter.
+//!
+//! Human-readable output intended for development.
+
 use tracing_subscriber::{
     fmt::{self as other_fmt, format::FmtSpan},
     layer::Layer as LayerTrait,
@@ -6,7 +10,7 @@ use tracing_subscriber::{
 
 use crate::logging::config::LoggingConfig;
 
-/// Создаёт Pretty formatter layer (для development)
+/// Builds a pretty formatter layer for development.
 pub fn build_pretty_layer<S, W>(
     config: &LoggingConfig,
     writer: W,

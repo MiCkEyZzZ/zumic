@@ -1,3 +1,13 @@
+//! Access control list (ACL) management and permission checking.
+//!
+//! Provides user-specific access rules for commands, keys, and Pub/Sub
+//! channels. ACL rules can be parsed from configuration strings and applied
+//! to individual users.
+//!
+//! Command permissions are represented by category flags and command
+//! bitmasks. Key and channel permissions use compiled glob patterns, with
+//! deny rules taking precedence over allow rules.
+
 use std::{
     str::FromStr,
     sync::{Arc, LazyLock, RwLock},
@@ -9,26 +19,28 @@ use phf::phf_map;
 
 use crate::error::auth::AclError;
 
-/// Глобальный "всегда разрешающий" паттерн.
+/// Glob pattern that matches every possible key or channel.
 static DEFAULT_GLOB: LazyLock<Glob> = LazyLock::new(|| Glob::new("*").unwrap());
 
 bitflags::bitflags! {
-    /// Битовая маска категорий команд, используемая для обозначения
-    /// групп команд, например, `@read`, `@write`, `@admin`.
+    /// Bitmask of command categories used to group permissions.
+    ///
+    /// Categories can be combined to grant access to multiple groups of
+    /// commands, such as `@read`, `@write`, and `@admin`.
     #[derive(Copy, Clone, Debug)]
     pub struct CmdCategory: u32 {
-        /// Команды для операций чтения.
+        /// Commands that perform read operations
         const READ = 1 << 0;
 
-        /// Команды для операций записи.
+        /// Commands that perform write operations
         const WRITE = 1 << 1;
 
-        /// Административные команды.
+        /// Administrative commands
         const ADMIN = 1 << 2;
     }
 }
 
-/// Список всех команд и их индексы для битовой маски.
+/// Maps supported command names to their bitmask indices.
 static COMMAND_INDEX: phf::Map<&'static str, usize> = phf_map! {
     "get" => 0,
     "set" => 1,
@@ -37,100 +49,110 @@ static COMMAND_INDEX: phf::Map<&'static str, usize> = phf_map! {
     // тут можно добавить в будущем остальные команды с уникальным индексом.
 };
 
-/// Представляет одно ACL-правило, разобранное из строки конфигурации.
+/// An ACL rule parsed from a configuration string.
 #[derive(Debug)]
 #[repr(u8)]
 pub enum AclRule {
-    /// Включить пользователя (`on`).
+    /// Enable the user (`on`).
     On,
 
-    /// Выключить пользователя (`off`).
+    /// Disable the user (`off`).
     Off,
 
-    /// Добавить хэш пароля (`>hash`).
+    /// Add a password hash (`>hash`).
     PasswordHash(String),
 
-    /// Разрешить всю категорию (`+@read`, `+@write`, `+@admin`, `+@all`).
+    /// Allow all commands belonging to the specified categories.
     AllowCategory(CmdCategory),
 
-    /// Запретить всю категорию (`-@read`, `-@write`, `-@admin`).
+    /// Deny all commands belonging to the specified categories.
     DenyCategory(CmdCategory),
 
-    /// Разрешить конкретную команду (`+get`, `+del`).
+    /// Allow a specific command by its command index.
     AllowCommand(usize),
 
-    /// Запретить конкретную команду (`-flushall`, `-mset`).
+    /// Deny a specific command by its command index.
     DenyCommand(usize),
 
-    /// Добавить шаблон ключей (`~pattern`).
+    /// Add a glob pattern for allowed keys (`~pattern`).
     AllowKeyPattern(String),
 
-    /// Запретить шаблон ключей (`-~pattern`).
+    /// Add a glob pattern for denied keys (`-~pattern`).
     DenyKeyPattern(String),
 
-    /// Добавить шаблон каналов Pub/Sub (`&pattern`).
+    /// Add a glob pattern for allowed Pub/Sub channels (`&pattern`).
     AllowChannelPattern(String),
 
-    /// Запретить шаблон каналов Pub/Sub (`-&pattern`).
+    /// Add a glob pattern for denied Pub/Sub channels (`-&pattern`).
     DenyChannelPattern(String),
 
-    /// Пользователь. не требуется пароля (nopass).
+    /// Indicate that the user does not require a password (`nopass`).
     NoPass,
 }
 
-/// Конфигурация пользователя ACL.
+/// Stores a user's ACL configuration and compiled permission patterns.
 #[derive(Debug, Clone)]
 pub struct AclUser {
-    /// Имя пользователя.
+    /// User name.
     pub username: String,
 
-    /// Флаг, обозначающий, включён ли пользователь.
+    /// Whether the user is enabled.
     pub enabled: bool,
 
-    /// Список хешей паролей для поддержки ротации.
+    /// Password hashes accepted for authentication.
+    ///
+    /// Multiple hashes can be stored to support password rotation.
     pub password_hashes: Vec<String>,
 
-    /// Разрешённые категории команд.
+    /// Command categories allowed for this user.
     pub allowed_categories: CmdCategory,
 
-    /// Разрешённые конкретные команды.
+    /// Bitmask of individually allowed commands.
     pub allowed_commands: u128,
 
-    /// Запрещённые конкретные команды (например, `-flushall`).
+    /// Bitmask of individually denied commands.
+    ///
+    /// Denied commands take precedence over category and command allow rules.
     pub denied_commands: u128,
 
-    /// "Сырые" шаблоны ключей в виде `Glob`.
+    /// Raw glob patterns for allowed keys.
     raw_key_patterns: Vec<Glob>,
-    /// "Сырые" шаблоны запрещённых ключей в виде `Glob`.
+
+    /// Raw glob patterns for denied keys.
     raw_deny_key_patterns: Vec<Glob>,
-    /// "Сырые" шаблоны каналов в виде `Glob`.
+
+    /// Raw glob patterns for allowed Pub/Sub channels.
     raw_channel_patterns: Vec<Glob>,
-    /// "Сырые" шаблоны запрещённых каналов в виде `Glob`.
+
+    /// Raw glob patterns for denied Pub/Sub channels.
     raw_deny_channel_patterns: Vec<Glob>,
 
-    /// Скомпилированный набор шаблонов ключей.
+    /// Compiled set of allowed key patterns.
     pub key_patterns: GlobSet,
 
-    /// Скомпилированный набор запрещённых ключей.
+    /// Compiled set of denied key patterns.
     pub deny_key_patterns: GlobSet,
 
-    /// Скомпилированный набор шаблонов каналов.
+    /// Compiled set of allowed Pub/Sub channel patterns.
     pub channel_patterns: GlobSet,
 
-    /// Скомпилированный набор запрещённых каналов.
+    /// Compiled set of denied Pub/Sub channel patterns.
     pub deny_channel_patterns: GlobSet,
 }
 
-/// Основная структура для управления ACL (Access Control List).
+/// Manages ACL users and their access-control rules.
 #[derive(Default, Debug)]
 pub struct Acl {
     users: DashMap<String, Arc<RwLock<AclUser>>>,
 }
 
 impl AclUser {
-    /// Создает нового пользователя ACL с заданным именем.
+    /// reates a new ACL user with the default permissions.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if the default glob patterns cannot be compiled into
+    ///   glob sets.
     pub fn new(username: &str) -> Result<Self, AclError> {
         let default_glob = DEFAULT_GLOB.clone();
         let mut u = AclUser {
@@ -156,7 +178,11 @@ impl AclUser {
         Ok(u)
     }
 
+    /// Builds a compiled glob set from the supplied patterns.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the glob set cannot be built.
     pub fn rebuild_globset(patterns: &[Glob]) -> Result<GlobSet, AclError> {
         let mut b = GlobSetBuilder::new();
 
@@ -168,7 +194,11 @@ impl AclUser {
             .map_err(|_| AclError::InvalidAclRule("globset build".into()))
     }
 
+    /// Rebuilds the compiled allow patterns for keys and channels.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if either glob set cannot be built.
     pub fn rebuild_all_patterns(&mut self) -> Result<(), AclError> {
         self.key_patterns = Self::rebuild_globset(&self.raw_key_patterns)?;
         self.channel_patterns = Self::rebuild_globset(&self.raw_channel_patterns)?;
@@ -176,7 +206,11 @@ impl AclUser {
         Ok(())
     }
 
+    /// Rebuilds the compiled deny patterns for keys and channels.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if either glob set cannot be built.
     pub fn rebuild_all_deny_patterns(&mut self) -> Result<(), AclError> {
         self.deny_key_patterns = Self::rebuild_globset(&self.raw_deny_key_patterns)?;
         self.deny_channel_patterns = Self::rebuild_globset(&self.raw_deny_channel_patterns)?;
@@ -184,10 +218,12 @@ impl AclUser {
         Ok(())
     }
 
-    /// Добавляет новый шаблон ключей для разрешения и помечает
-    /// паттерны "dirty".
+    /// Adds an allowed key pattern and rebuilds the compiled key pattern set.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if `pat` is not a valid glob pattern or the updated
+    ///   glob set cannot be built.
     pub fn allow_key_pattern(
         &mut self,
         pat: &str,
@@ -201,10 +237,12 @@ impl AclUser {
         Ok(())
     }
 
-    /// Добавляет новый шаблон ключей в список запретов и помечает
-    /// паттерны "dirty".
+    /// Adds a denied key pattern and rebuilds the compiled deny pattern set.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if `pat` is not a valid glob pattern or the updated
+    ///   glob set cannot be built.
     pub fn deny_key_pattern(
         &mut self,
         pat: &str,
@@ -218,10 +256,12 @@ impl AclUser {
         Ok(())
     }
 
-    /// Добавляет новый шаблон каналов для разрешения и помечает
-    /// паттерны "dirty".
+    /// Adds an allowed Pub/Sub channel pattern and rebuilds the compiled set.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if `pat` is not a valid glob pattern or the updated
+    ///   glob set cannot be built.
     pub fn allow_channel_pattern(
         &mut self,
         pat: &str,
@@ -234,10 +274,12 @@ impl AclUser {
         Ok(())
     }
 
-    /// Добавляет новый шаблон каналов в список запретов и помечает
-    /// паттерны "dirty".
+    /// Adds a denied Pub/Sub channel pattern and rebuilds the compiled set.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if `pat` is not a valid glob pattern or the updated
+    ///   glob set cannot be built.
     pub fn deny_channel_pattern(
         &mut self,
         pat: &str,
@@ -250,9 +292,7 @@ impl AclUser {
         Ok(())
     }
 
-    /// Проверяет, имеет ли пользователь право выполнить команду.
-    /// Горячий путь: принимает уже разобранную категорию и
-    /// опциональный индекс команды.
+    /// Checks whether the user is allowed to execute a command.
     #[must_use]
     pub const fn check_idx(
         &self,
@@ -281,7 +321,7 @@ impl AclUser {
         self.allowed_categories.contains(category)
     }
 
-    /// Проверяет, разрешён ли доступ к заданному ключу.
+    /// Checks whether the user is allowed to access the specified key.
     #[must_use]
     pub fn check_key(
         &self,
@@ -302,8 +342,8 @@ impl AclUser {
         }
     }
 
-    /// Проверяет доступность Pub/Sub-канала на основе заданных
-    /// шаблонов.
+    /// Checks whether the user is allowed to access the specified Pub/Sub
+    /// channel.
     #[must_use]
     pub fn check_channel(
         &self,
@@ -324,7 +364,7 @@ impl AclUser {
         }
     }
 
-    /// Сбрасывает все правила ACL, оставляя только username.
+    /// Resets all ACL rules while preserving the user's name.
     pub fn reset_rules(&mut self) {
         // Выключаем пользователя и чистим команды
         self.enabled = false;
@@ -348,21 +388,25 @@ impl AclUser {
 }
 
 impl Acl {
-    /// Устанавливает или обновляет пользователя с набором
-    /// правил ACL.
+    /// Creates or replaces a user's ACL configuration.
     ///
     /// # Errors
     ///
+    /// - Returns an error if a rule is invalid or a glob pattern cannot be
+    ///   compiled.
+    ///
     /// # Panics
+    ///
+    /// May panic if the user's lock is poisoned or if creation of a new user
+    /// fails.
     pub fn acl_setuser(
         &self,
         username: &str,
         rules: &[&str],
     ) -> Result<(), AclError> {
-        // Сначала парсим все строки-правила в enum-значения
+        // Parse all rules before modifying the user's configuration.
         let parsed: Vec<AclRule> = rules.iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
 
-        // Получаем либо создаём пользователя
         let user_arc = self
             .users
             .entry(username.to_string())
@@ -371,7 +415,7 @@ impl Acl {
 
         let mut user = user_arc.write().unwrap();
 
-        // Очищаем прежние настройки (за исключением имени пользователя).
+        // Preserve the username while replacing the existing rules.
         user.reset_rules();
 
         for rule in parsed {
@@ -391,15 +435,17 @@ impl Acl {
             }
         }
 
-        // Eager-rebuild после всех изменений
+        // Rebuild all compiled pattern sets after applying the rules.
         user.rebuild_all_patterns()?;
         user.rebuild_all_deny_patterns()?;
         Ok(())
     }
 
-    /// Возвращает копию данных пользователя ACL по его имени.
+    /// Returns a snapshot of the ACL user with the specified name.
     ///
     /// # Panics
+    ///
+    /// May panic if the user's lock is poisoned.
     #[must_use]
     pub fn acl_getuser(
         &self,
@@ -408,9 +454,11 @@ impl Acl {
         self.users.get(username).map(|u| u.read().unwrap().clone())
     }
 
-    /// Удаляет пользователя ACL по его имени.
+    /// Removes the ACL user with the specified name.
     ///
     /// # Errors
+    ///
+    /// - [`AclError::UserNotFound`] if no user with that name exists.
     pub fn acl_deluser(
         &self,
         username: &str,
@@ -421,15 +469,14 @@ impl Acl {
             .ok_or(AclError::UserNotFound)
     }
 
-    /// Возвращает список имен всех зарегистрированных
-    /// пользователей ACL.
+    /// Returns the names of all registered ACL users.
     #[must_use]
     pub fn acl_users(&self) -> Vec<String> {
         self.users.iter().map(|e| e.key().clone()).collect()
     }
 }
 
-/// Парсим строки категории один раз, сразу в битовую маску.
+/// Parses a command category name into its corresponding bitmask.
 #[must_use]
 pub fn parse_category(cat: &str) -> CmdCategory {
     match cat {
@@ -440,8 +487,7 @@ pub fn parse_category(cat: &str) -> CmdCategory {
     }
 }
 
-/// Парсим имя команды один раз в индекс.
-/// Возвращает `None` для незнакомых команд.
+/// Returns the bitmask index assigned to a command name.
 #[must_use]
 pub fn lookup_cmd_idx(cmd: &str) -> Option<usize> {
     // один раз приводим к to_ascii_lowercase, а в горящем пути уже usize
@@ -452,6 +498,13 @@ pub fn lookup_cmd_idx(cmd: &str) -> Option<usize> {
 
 impl FromStr for AclRule {
     type Err = AclError;
+
+    /// Parses an ACL rule from its string representation.
+    ///
+    /// # Errors
+    ///
+    /// - [`AclError::InvalidAclRule`] if the input does not represent a
+    ///   supported rule or refers to an unknown command.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s == "on" {
             return Ok(AclRule::On);

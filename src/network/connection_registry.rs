@@ -1,3 +1,5 @@
+//! Registry of active client connections.
+
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -205,19 +207,19 @@ mod tests {
         assert_eq!(id2, 2);
         assert_eq!(registry.active_count(), 2);
 
-        // Проверяем что можем получить соединение
+        // Verify the connection can be retrieved.
         let retrieved = registry.get(id1);
 
         assert!(retrieved.is_some());
 
-        // Удаляем первое соединение
+        // Remove the first connection.
         registry.unregister(id1);
 
         assert_eq!(registry.active_count(), 1);
         assert!(registry.get(id1).is_none());
         assert!(registry.get(id2).is_some());
 
-        // Удаляем второе
+        // Remove the second connection.
         registry.unregister(id2);
 
         assert_eq!(registry.active_count(), 0);
@@ -245,7 +247,7 @@ mod tests {
         let (id1, info1) = registry.register(addr);
         let (_id2, info2) = registry.register(addr);
 
-        // Записываем некоторые данные
+        // Record some activity.
         info1.record_command(100, 200);
         info2.record_command(50, 75);
 
@@ -253,7 +255,7 @@ mod tests {
 
         assert_eq!(snapshots.len(), 2);
 
-        // Проверяем snapshot конкретного соединения
+        // Check the snapshot of a specific connection.
         let snapshot1 = registry.get_snapshot(id1).unwrap();
 
         assert_eq!(snapshot1.connection_id, id1);
@@ -275,12 +277,12 @@ mod tests {
         info2.record_command(50, 75);
         info3.record_command(300, 400);
 
-        // Фильтруем по IP
+        // Filter by IP.
         let snapshots = registry.snapshots_by_ip("127.0.0.1");
 
         assert_eq!(snapshots.len(), 2);
 
-        // Фильтруем по количеству команд
+        // Filter by command count.
         let busy_connections = registry.filter_snapshots(|s| s.commands_processed > 0);
 
         assert_eq!(busy_connections.len(), 3);

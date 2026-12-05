@@ -1,3 +1,5 @@
+//! ZSP frame value types.
+
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},

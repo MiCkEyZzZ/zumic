@@ -1,47 +1,49 @@
+//! Slot manager migration and rebalance errors.
+
 use std::sync::PoisonError;
 
 use thiserror::Error;
 
-/// Ошибки [`SlotManager`] (migration/rebalance рантайм ошибки).
+/// [`SlotManager`] runtime errors during migration and rebalance.
 #[derive(Debug, Error)]
 pub enum SlotManagerError {
-    /// Попытка запустить миграцию для слота, где миграция уже идёт.
+    /// A migration is already active for the slot.
     #[error("migration already active for slot {0}")]
     MigrationActive(u16),
 
-    /// Запрошенная миграция не найдена (нет активной миграции для слота).
+    /// No active migration exists for the slot.
     #[error("no active migration for slot {0}")]
     NoActiveMigration(u16),
 
-    /// Слот уже в очереди на миграцию.
+    /// The slot is already queued for migration.
     #[error("slot {0} already queued for migration")]
     SlotAlreadyQueued(u16),
 
-    /// Некорректный shard id (вызов с несуществующим шардом).
+    /// Invalid shard ID.
     #[error("invalid shard id: {0}")]
     InvalidShard(usize),
 
-    /// Ошибка ввода/вывода при миграции (например чтение/запись на диск /
-    /// сеть).
+    /// I/O failure during migration.
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
+    /// Invalid slot number.
     #[error("invalid slot {0}")]
     InvalidSlot(u16),
 
-    /// Заблокирован (poisoned) lock — конвертируем `PoisonError` сюда.
+    /// A lock was poisoned.
     #[error("lock poisoned")]
     PoisonedLock,
 
-    /// Прочая ошибка с текстовым сообщением.
+    /// Generic error with a text message.
     #[error("{0}")]
     Other(String),
 }
 
-/// Удобный алиас результата для [`SlotManager`] API.
+/// Result alias for the [`SlotManager`] API.
 pub type Result<T> = std::result::Result<T, SlotManagerError>;
 
-/// Преобразование из [`PoisonError<T>`] в [`SlotManagerError::PoisonedLock`]
+/// Converts a poisoned lock error.
 impl<T> From<PoisonError<T>> for SlotManagerError {
     fn from(_: PoisonError<T>) -> Self {
         SlotManagerError::PoisonedLock

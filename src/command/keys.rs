@@ -1,3 +1,18 @@
+//! Key management commands for deleting, checking, renaming, and clearing keys.
+//!
+//! This module provides commands for managing keys in the storage engine:
+//!
+//! - [`DelCommand`] deletes a key and reports whether it existed.
+//! - [`ExistsCommand`] counts how many of the specified keys exist.
+//! - [`RenameCommand`] renames an existing key.
+//! - [`RenameNxCommand`] renames a key only when the destination does not
+//!   exist.
+//! - [`FlushDbCommand`] removes all keys from the current database.
+//!
+//! Commands return their results as [`Value`] instances. Rename operations
+//! propagate errors from the storage engine, while conditional renaming
+//! reports success as an integer value (`1` for success, `0` otherwise).
+
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
 /// Deletes the value associated with a key.

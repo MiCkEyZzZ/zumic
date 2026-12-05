@@ -1,20 +1,16 @@
-//! Сетевой модуль Zumic.
+//! Networking subsystem.
 //!
-//! Включает реализацию серверной части и протокола ZSP.
+//! Contains the server implementation and the ZSP protocol.
 //!
-//! ## Подмодули
+//! ## Submodules
 //!
-//! - `banner`: реализация банера для консольного вывода информации при старте
-//!   сервера Зумик
-//! - `server`: реализация сетевого сервера (приём и обработка соединений).
-//! - `connection`: управление соединениями и вспомогательные структуры для
-//!   TCP-клиентов/серверов.
-//! - `connection_state` — определения состояний соединений и связанные с ними
-//!   перечисления.
-//! - `zsp`: реализация собственного протокола ZSP: фрейминг, парсинг,
-//!   сериализация.
+//! - `banner`: startup banner printed to the console.
+//! - `server`: accepts and processes incoming connections.
+//! - `connection`: connection management and helpers for TCP clients/servers.
+//! - `connection_state`: connection states and related enums.
+//! - `zsp`: the ZSP protocol implementation: framing, parsing, serialization.
 //!
-//! Импортируя `network`, вы получаете полный набор для работы с сетью.
+//! Importing `network` gives access to the full networking stack.
 
 pub mod admin_commands;
 pub mod banner;

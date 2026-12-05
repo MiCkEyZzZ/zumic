@@ -1,3 +1,5 @@
+//! Message payloads and metadata for published events.
+
 use std::{collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
@@ -7,75 +9,79 @@ use serde_json::Value as JsonValue;
 use super::intern_channel;
 use crate::RecvError;
 
-/// Различные типы полезной нагрузки сообщений.
+/// Message payload variants.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MessagePayload {
-    /// Сырые байты - самый эффективный формат.
+    /// Raw bytes: the most efficient format.
     Bytes(Bytes),
 
-    /// UTF-8 строка.
+    /// UTF-8 string.
     String(String),
 
-    /// JSON значение (сериализуется в компактном формате).
+    /// JSON value, serialized in compact form.
     Json(JsonValue),
 
-    /// Пользовательский тип, сериализованный через serde.
-    Serialized { data: Bytes, content_type: String },
+    /// Custom type serialized through serde.
+    Serialized {
+        /// Serialized payload bytes.
+        data: Bytes,
+        /// MIME type of the serialized payload.
+        content_type: String,
+    },
 }
 
-/// Форматы сериализации, поддерживаемые системой.
+/// Serialization formats supported by the system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SerializationFormat {
-    /// JSON - человекочитаемый, но менее эффективный
+    /// JSON: human-readable but less efficient.
     Json,
 
-    /// Bincode - быстрый бинарный формат
+    /// Bincode: fast binary format.
     Bincode,
 
-    /// [`MessagePack`] - компактный бинарный формат
+    /// `MessagePack`: compact binary format.
     MessagePack,
 }
 
-/// Представляет одно сообщение в системе pub/sub.
+/// A single pub/sub message.
 ///
-/// Содержит:
-/// - имя канала, через который отправлено сообщение;
-/// - полезную нагрузку сообщения в виде байтов.
+/// Contains:
+/// - the channel the message was published to;
+/// - the message payload.
 ///
-/// Используется как для обычных подписок (`SUBSCRIBE`),
-/// так и для подписок по шаблону (`PSUBSCRIBE`).
+/// Used for both regular (`SUBSCRIBE`) and pattern (`PSUBSCRIBE`)
+/// subscriptions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-    /// Канал, в который было опубликовано сообщение.
+    /// Channel the message was published to.
     pub channel: Arc<str>,
 
-    /// Содержимое сообщения.
+    /// Message content.
     pub payload: MessagePayload,
 
-    /// Метаданные сообщения (опционально)
+    /// Optional message metadata.
     pub metadata: Option<MessageMetadata>,
 }
 
-/// Метаданные сообщения для дополнительной информации.
+/// Additional message metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MessageMetadata {
-    /// ID сообщения (если нужно)
+    /// Optional message ID.
     pub message_id: Option<String>,
 
-    /// Временная метка отправки (Unix timestamp в миллисекундах)
+    /// Send timestamp (Unix time in milliseconds).
     pub timestamp: Option<u64>,
 
-    /// Пользовательские заголовки
+    /// User-defined headers.
     pub headers: HashMap<String, String>,
 }
 
 impl Message {
-    /// Создаёт новое сообщение из канала и полезной нагрузки.
+    /// Creates a message from a channel and a payload.
     ///
-    /// Параметр `channel` может быть любого типа, реализующего
-    /// `AsRef<str>` (`&str`, `String`, `Arc<str>`),
-    /// а `payload` — любого типа, преобразуемого в `Bytes`
-    /// (`Vec<u8>`, `&[u8]`, `Bytes`).
+    /// `channel` may be any type implementing `AsRef<str>` (`&str`,
+    /// `String`, `Arc<str>`), and `payload` any type convertible into
+    /// `Bytes` (`Vec<u8>`, `&[u8]`, `Bytes`).
     pub fn new<S, P>(
         channel: S,
         payload: P,
@@ -91,7 +97,7 @@ impl Message {
         }
     }
 
-    /// Создаёт новое сообщение с заданным типом payload.
+    /// Creates a message with the given payload type.
     pub fn with_payload<S>(
         channel: S,
         payload: MessagePayload,
@@ -106,7 +112,7 @@ impl Message {
         }
     }
 
-    /// Создаёт сообщение из строки.
+    /// Creates a message from a string.
     pub fn from_string<S, T>(
         channel: S,
         content: T,
@@ -122,7 +128,7 @@ impl Message {
         }
     }
 
-    /// Создаёт сообщение из JSON значения.
+    /// Creates a message from a JSON value.
     pub fn from_json<S>(
         channel: S,
         json: JsonValue,
@@ -137,9 +143,11 @@ impl Message {
         }
     }
 
-    /// Создаёт сообщение из сериализуемого объекта.
+    /// Creates a message from a serializable object.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when serialization fails.
     pub fn from_serializable<S, T>(
         channel: S,
         value: &T,
@@ -157,8 +165,7 @@ impl Message {
         })
     }
 
-    /// Создаёт сообщение из полностью статических данных без
-    /// копирования.
+    /// Creates a message from fully static data without copying.
     #[must_use]
     pub fn from_static(
         channel: &'static str,
@@ -171,7 +178,7 @@ impl Message {
         }
     }
 
-    /// Добавляет метаданные к сообщению.
+    /// Adds metadata to the message.
     #[must_use]
     pub fn with_metadata(
         mut self,
@@ -181,7 +188,7 @@ impl Message {
         self
     }
 
-    /// Добавляет временную метку к сообщению.
+    /// Adds a timestamp to the message.
     #[must_use]
     pub fn with_timestamp(mut self) -> Self {
         let timestamp = std::time::SystemTime::now()
@@ -195,7 +202,7 @@ impl Message {
         self
     }
 
-    /// Добавляет ID сообщения
+    /// Adds a message ID.
     #[must_use]
     pub fn with_message_id<S: Into<String>>(
         mut self,
@@ -207,7 +214,7 @@ impl Message {
         self
     }
 
-    /// Добавляет пользовательский заголовок.
+    /// Adds a user-defined header.
     #[must_use]
     pub fn with_header<K, V>(
         mut self,
@@ -224,16 +231,20 @@ impl Message {
         self
     }
 
-    /// Преобразует сообщение в байты для передачи по сети
+    /// Converts the message into bytes for transmission.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when payload serialization fails.
     pub fn to_bytes(&self) -> Result<Bytes, RecvError> {
         self.payload.to_bytes()
     }
 
-    /// Десериализует payload сообщения в заданный тип
+    /// Deserializes the message payload into the given type.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when deserialization fails.
     pub fn deserialize<T>(&self) -> Result<T, RecvError>
     where
         T: for<'de> Deserialize<'de>,
@@ -241,7 +252,6 @@ impl Message {
         self.payload.deserialize()
     }
 
-    /// Возвращает размер сообщения в байтах
     /// Returns the message size in bytes.
     pub fn size(&self) -> usize {
         self.payload.len()
@@ -253,25 +263,27 @@ impl Message {
 }
 
 impl MessagePayload {
-    /// Создаёт payload из байтов.
+    /// Creates a payload from bytes.
     pub fn from_bytes<B: Into<Bytes>>(bytes: B) -> Self {
         Self::Bytes(bytes.into())
     }
 
-    /// Создаёт payload из строки.
+    /// Creates a payload from a string.
     pub fn from_string<S: Into<String>>(s: S) -> Self {
         Self::String(s.into())
     }
 
-    /// Создаёт payload из строки.
+    /// Creates a payload from a JSON value.
     #[must_use]
     pub const fn from_json(value: JsonValue) -> Self {
         Self::Json(value)
     }
 
-    /// Создаёт payload из сериализуемого объекта.
+    /// Creates a payload from a serializable object.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when serialization fails.
     pub fn from_serializable<T>(
         value: &T,
         format: SerializationFormat,
@@ -305,9 +317,11 @@ impl MessagePayload {
         Ok(Self::Serialized { data, content_type })
     }
 
-    /// Конвертируем payload в байт для передачи.
+    /// Converts the payload into bytes for transmission.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when payload serialization fails.
     pub fn to_bytes(&self) -> Result<Bytes, RecvError> {
         match self {
             Self::Bytes(bytes) => Ok(bytes.clone()),
@@ -321,9 +335,11 @@ impl MessagePayload {
         }
     }
 
-    /// Десериализует payload в заданный тип
+    /// Deserializes the payload into the given type.
     ///
     /// # Errors
+    ///
+    /// - [`RecvError`] when deserialization fails.
     pub fn deserialize<T>(&self) -> Result<T, RecvError>
     where
         T: for<'de> Deserialize<'de>,
@@ -350,32 +366,32 @@ impl MessagePayload {
         }
     }
 
-    /// Возвращает размер payload в байтах.
+    /// Returns the payload size in bytes.
     pub fn len(&self) -> usize {
         match self {
             Self::Bytes(bytes) => bytes.len(),
             Self::String(s) => s.len(),
             Self::Json(json) => {
-                // приблизительно оценка размера JSON
+                // Approximate JSON size.
                 serde_json::to_string(json).map_or(0, |s| s.len())
             }
             Self::Serialized { data, .. } => data.len(),
         }
     }
 
-    /// Проверяет, пуст ли payload.
+    /// Returns `true` when the payload is empty.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Возвращает тип содержимого как строку.
+    /// Returns the content type as a string.
     pub fn content_type(&self) -> &'static str {
         match self {
             Self::Bytes(_) => "application/octet-stream",
             Self::String(_) => "text/plain",
             Self::Json(_) => "application/json",
             Self::Serialized { content_type, .. } => {
-                // возвращаем статическую строку для основных типов.
+                // Return a static string for common content types.
                 match content_type.as_str() {
                     "application/json" => "application/json",
                     "application/bincode" => "application/bincode",
@@ -508,7 +524,7 @@ mod tests {
 
     #[test]
     fn test_new_from_slice_and_bytes_clone() {
-        // slice имеет тип &[u8; 10]
+        // The slice has type `&[u8; 10]`.
         let slice: &'static [u8; 10] = b"slice_data";
         let m1 = Message::new("chan1", &slice[..]);
         let expected1 = MessagePayload::Bytes(Bytes::from_static(&slice[..]));
@@ -553,22 +569,22 @@ mod tests {
     fn test_large_payload_clone_zero_copy() {
         let big = vec![0u8; 1_000_000];
         let m1 = Message::new("big", big.clone());
-        // Распаковываем Bytes и берём указатель
+        // Unwrap `Bytes` and take the pointer.
         let ptr1 = if let MessagePayload::Bytes(ref b) = m1.payload {
             b.as_ptr()
         } else {
             panic!("Expected Bytes payload");
         };
-        // Клонируем сообщение
+        // Clone the message.
         let m2 = m1.clone();
-        // И снова распаковываем и берём указатель
+        // Unwrap again and take the pointer.
         let ptr2 = if let MessagePayload::Bytes(ref b) = m2.payload {
             b.as_ptr()
         } else {
             panic!("Expected Bytes payload");
         };
 
-        // Проверяем, что указатели совпадают и длина корректна
+        // Verify the pointers match and the length is correct.
         assert_eq!(ptr2, ptr1);
         assert_eq!(m2.payload.len(), big.len());
     }

@@ -1,3 +1,29 @@
+//! Geospatial commands for storing, retrieving, and querying geographic
+//! locations.
+//!
+//! This module provides commands for managing geospatial sets in the storage
+//! engine. It supports adding locations, calculating distances between members,
+//! retrieving member coordinates, and searching for members within a radius.
+//!
+//! The available commands include:
+//!
+//! - [`GeoAddCommand`] adds geographic locations to a geospatial set.
+//! - [`GetDistCommand`] calculates the distance between two members.
+//! - [`GeoPosCommand`] retrieves the coordinates of specified members.
+//! - [`GeoRadiusCommand`] searches for members within a radius of coordinates.
+//! - [`GeoRadiusByMemberCommand`] searches around an existing member.
+//! - [`GoHashCommand`] represents the `GEOHASH` command, which is not
+//!   implemented yet.
+//! - [`GeoSearchCommand`] represents the `GEOSEARCH` command, which is not
+//!   implemented yet.
+//!
+//! [`GeoSearchFrom`] defines the possible origins for a geospatial search:
+//! an existing member or explicit longitude and latitude coordinates.
+//!
+//! Distance and radius units default to meters (`m`) when omitted.
+//! All implemented commands use [`CommandExecute`] and return results
+//! represented by [`Value`] instances.
+
 use super::CommandExecute;
 use crate::{GeoPoint, Sds, StorageEngine, StoreError, Value};
 

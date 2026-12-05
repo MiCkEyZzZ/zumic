@@ -1,3 +1,22 @@
+//! Floating-point commands for manipulating numeric values in the storage
+//! engine.
+//!
+//! This module provides commands for incrementing, decrementing, and setting
+//! floating-point values associated with storage keys.
+//!
+//! The available commands are:
+//!
+//! - [`IncrByFloatCommand`] adds a specified amount to an existing value, or
+//!   initializes the key with that amount if it does not exist.
+//! - [`DecrByFloatCommand`] subtracts a specified amount from an existing
+//!   value, or initializes the key with the negated amount if it does not
+//!   exist.
+//! - [`SetFloatCommand`] stores a floating-point value under the specified key.
+//!
+//! All commands implement [`CommandExecute`] and return the resulting
+//! floating-point value as a [`Value`]. Existing values of other types
+//! cause a [`StoreError::InvalidType`] error.
+
 use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
 
 /// Increases a floating-point value stored under a key by the specified amount.

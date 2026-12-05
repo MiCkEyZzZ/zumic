@@ -1,3 +1,17 @@
+//! Asynchronous TCP client connection for the ZSP protocol.
+//!
+//! This module provides [`ClientConnection`], which manages an asynchronous
+//! TCP connection to a ZSP server. It handles connection establishment,
+//! command serialization, response decoding, and connection shutdown.
+//!
+//! The connection uses buffered Tokio I/O and configurable timeouts for
+//! connecting, writing, and reading. Commands are encoded into ZSP frames
+//! before transmission, and received frames are converted into client
+//! responses.
+//!
+//! Internal conversion functions map supported commands and values to ZSP
+//! frames and decode received frames into [`Response`] values.
+
 use std::{net::SocketAddr, time::Duration};
 
 use tokio::{
@@ -13,6 +27,7 @@ use crate::{
     Sds, Value,
 };
 
+/// Manages an asynchronous TCP connection to a ZSP server.
 pub struct ClientConnection {
     addr: SocketAddr,
     reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
@@ -23,7 +38,12 @@ pub struct ClientConnection {
 }
 
 impl ClientConnection {
+    /// Establishes a TCP connection to a ZSP server.
+    ///
     /// # Errors
+    ///
+    /// - The connection attempt exceeds `connect_timeout`.
+    /// - The TCP connection cannot be established.
     pub async fn connect(
         addr: SocketAddr,
         connect_timeout: Duration,
@@ -57,7 +77,14 @@ impl ClientConnection {
         })
     }
 
+    /// Encodes and sends a command to the connected server.
+    ///
     /// # Errors
+    ///
+    /// - The command cannot be converted into a supported ZSP frame.
+    /// - Frame encoding fails.
+    /// - The write or flush operation exceeds the configured timeout.
+    /// - An I/O error occurs while writing to the connection.
     pub async fn send_command(
         &mut self,
         command: &ZspCommand,
@@ -89,7 +116,16 @@ impl ClientConnection {
         Ok(())
     }
 
+    /// Reads and decodes the next response from the server.
+    ///
     /// # Errors
+    ///
+    /// - The read operation exceeds the configured timeout.
+    /// - The server closes the connection before a complete response is
+    ///   received.
+    /// - The incoming frame is malformed.
+    /// - The receive buffer exceeds the 10 MiB limit.
+    /// - The decoded frame cannot be converted into a supported response.
     pub async fn receive_response(&mut self) -> ClientResult<Response> {
         trace!("Waiting for server response");
 
@@ -151,7 +187,12 @@ impl ClientConnection {
         }
     }
 
+    /// Sends a command and waits for the corresponding server response.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if sending the command or receiving its response
+    ///   fails.
     pub async fn execute_command(
         &mut self,
         command: &ZspCommand,
@@ -164,12 +205,17 @@ impl ClientConnection {
             .context("Failed to receive response")
     }
 
+    /// Returns the socket address of the connected server.
     #[must_use]
     pub const fn server_addr(&self) -> SocketAddr {
         self.addr
     }
 
+    /// Shuts down the write half of the TCP connection.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if shutting down the write half fails.
     pub async fn close(mut self) -> ClientResult<()> {
         debug!("Closing connection to {}", self.addr);
         self.writer
@@ -181,6 +227,7 @@ impl ClientConnection {
     }
 }
 
+/// Converts a client command into its corresponding ZSP protocol frame.
 fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
     use std::borrow::Cow;
 
@@ -241,6 +288,7 @@ fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
     }
 }
 
+/// Converts a storage value into its corresponding ZSP protocol frame.
 fn value_to_frame(value: &Value) -> ClientResult<ZspFrame<'static>> {
     match value {
         Value::Str(s) => Ok(ZspFrame::BulkString(Some(s.to_vec()))),
@@ -255,6 +303,7 @@ fn value_to_frame(value: &Value) -> ClientResult<ZspFrame<'static>> {
     }
 }
 
+/// Converts a decoded ZSP frame into a client response.
 #[allow(clippy::match_same_arms)]
 fn frame_to_response(frame: ZspFrame) -> ClientResult<Response> {
     match frame {

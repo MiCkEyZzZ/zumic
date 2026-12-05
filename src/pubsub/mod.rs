@@ -1,20 +1,16 @@
-//! Подсистема Publish–Subscribe (pub/sub).
+//! Publish-subscribe (pub/sub) subsystem.
 //!
-//! Этот модуль реализует лёгкую систему pub/sub для внутрипроцессного вещания
-//! сообщений и управления подписками:
+//! Provides lightweight in-process message broadcasting and subscription
+//! management:
 //!
-//! - `broker`: управление регистрацией тем, подписками и доставкой сообщений.
-//! - `intern` (приватный): внутренние утилиты каналов для координации
-//!   подписчиков.
-//! - `message`: структура сообщений и метаданные для публикуемых событий.
-//! - `subscriber`: логика подписок и интерфейсы потоков для потребителей.
-//! - `zsp_integration`: интеграция с ZSP-протоколом для pub/sub.
+//! - `broker`: topic registration, subscriptions, and message delivery.
+//! - `intern` (private): channel-name interning shared by subscribers.
+//! - `message`: message payloads and metadata for published events.
+//! - `subscriber`: subscription logic and stream-like interfaces.
+//! - `zsp_integration`: ZSP protocol integration for pub/sub.
 //!
-//! Публичный API переэкспортирует:
-//! - `broker::*`
-//! - `message::*`
-//! - `subscriber::*`
-//! - `zsp_integration::*`
+//! The public API re-exports `broker`, `message`, `subscriber`, and
+//! `zsp_integration`.
 
 pub mod broker;
 mod intern;

@@ -1,3 +1,8 @@
+//! Plugin manager.
+//!
+//! Loads native, dynamic, and WASM plugins and dispatches lifecycle and
+//! command calls to them.
+
 use std::path::PathBuf;
 
 use wasmtime::Engine;
@@ -6,20 +11,30 @@ use crate::{
     command_registry::CommandRegistry, db_context::DbContext, DynamicModule, Module, WasmPlugin,
 };
 
-/// Тип плагина: либо встроенный Rust, либо динамический .so/.dll, либо WASM
+/// Plugin variant: built-in Rust, dynamic `.so`/`.dll`, or WASM.
 pub enum Plugin {
+    /// Built-in Rust module.
     Native(Box<dyn Module>),
+
+    /// Dynamically loaded library module.
     Dynamic(DynamicModule),
+
+    /// WebAssembly plugin.
     Wasm(WasmPlugin),
 }
 
-/// Менеджер плагинов: загрузка, инициализация и рассылка команд.
+/// Loads plugins, initializes them, and dispatches commands.
 pub struct Manager {
+    /// Registered plugins.
     plugins: Vec<Plugin>,
 }
 
 impl Plugin {
+    /// Initializes the plugin.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error message if initialization fails.
     pub fn init(
         &mut self,
         registry: &mut CommandRegistry,
@@ -32,7 +47,11 @@ impl Plugin {
         }
     }
 
+    /// Dispatches a command to the plugin.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error message if handling fails.
     pub fn handle(
         &mut self,
         command: &str,
@@ -46,7 +65,11 @@ impl Plugin {
         }
     }
 
+    /// Runs the plugin's load hook.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error message if the hook fails.
     pub fn on_load(
         &mut self,
         registry: &mut CommandRegistry,
@@ -59,7 +82,11 @@ impl Plugin {
         }
     }
 
+    /// Runs the plugin's unload hook.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error message if the hook fails.
     pub fn on_unload(
         &mut self,
         ctx: &mut DbContext,
@@ -71,7 +98,11 @@ impl Plugin {
         }
     }
 
+    /// Runs the plugin's reload hook.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error message if the hook fails.
     pub fn on_reload(
         &mut self,
         ctx: &mut DbContext,
@@ -85,7 +116,7 @@ impl Plugin {
 }
 
 impl Manager {
-    /// Создаёт пустой менеджер.
+    /// Creates an empty manager.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -93,7 +124,7 @@ impl Manager {
         }
     }
 
-    /// Добавляет встроенный (статический скомпилированный) модуль.
+    /// Adds a built-in, statically compiled module.
     pub fn add_native(
         &mut self,
         module: Box<dyn Module>,
@@ -101,18 +132,21 @@ impl Manager {
         self.plugins.push(Plugin::Native(module));
     }
 
-    /// Добавляет динамический плагин из .so/.dll.
+    /// Adds a dynamic plugin loaded from `.so`/`.dll`.
     ///
     /// # Safety
     ///
-    /// Вызывающий должен гарантировать, что:
-    /// - Загружаемая библиотека безопасна.
-    /// - Она экспортирует корректную функцию `create_module()` и использует
-    ///   совместимую ABI.
-    /// - Модуль не вызывает неопределённого поведения при инициализации или
-    ///   вызове `handle`.
+    /// The caller must ensure that:
+    ///
+    /// - The loaded library is trusted.
+    /// - It exports a valid `create_module()` function and uses a compatible
+    ///   ABI.
+    /// - The module does not cause undefined behavior during initialization or
+    ///   when `handle` is called.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if the library cannot be loaded.
     pub unsafe fn add_dynamic(
         &mut self,
         path: PathBuf,
@@ -122,9 +156,11 @@ impl Manager {
         Ok(())
     }
 
-    /// Добавляет WASM-плагин.
+    /// Adds a WASM plugin.
     ///
     /// # Errors
+    ///
+    /// - Returns an error message if the module cannot be loaded.
     pub fn add_wasm(
         &mut self,
         path: &str,
@@ -135,9 +171,11 @@ impl Manager {
         Ok(())
     }
 
-    /// Инициализирует все плагины (`on_load` + `init`)
+    /// Initializes every plugin by running `on_load` followed by `init`.
     ///
     /// # Errors
+    ///
+    /// - Returns the first error reported by a plugin.
     pub fn init_all(
         &mut self,
         registry: &mut CommandRegistry,
@@ -150,9 +188,11 @@ impl Manager {
         Ok(())
     }
 
-    /// Выгружает все плагины (`on_unload`)
+    /// Unloads every plugin by running `on_unload`.
     ///
     /// # Errors
+    ///
+    /// - Returns the first error reported by a plugin.
     pub fn unload_all(
         &mut self,
         ctx: &mut DbContext,
@@ -163,9 +203,11 @@ impl Manager {
         Ok(())
     }
 
-    /// Перезагружает все плагины (`on_reload`)
+    /// Reloads every plugin by running `on_reload`.
     ///
     /// # Errors
+    ///
+    /// - Returns the first error reported by a plugin.
     pub fn reload_all(
         &mut self,
         ctx: &mut DbContext,
@@ -178,6 +220,7 @@ impl Manager {
 }
 
 impl Default for Manager {
+    /// Creates an empty manager.
     fn default() -> Self {
         Self::new()
     }
@@ -194,7 +237,7 @@ mod tests {
     use super::*;
     use crate::{command_registry::CommandRegistry, db_context::DbContext, Module};
 
-    // Заглушка для Module для тестов
+    // Test stub implementing `Module`.
     struct DummyModule {
         init_called: Arc<Mutex<bool>>,
         handle_called: Arc<Mutex<bool>>,
@@ -254,7 +297,7 @@ mod tests {
     #[test]
     fn test_manager_add_and_init_native() {
         let mut manager = Manager::new();
-        let mut registry = CommandRegistry::new(); // Предполагается, что есть метод new
+        let mut registry = CommandRegistry::new(); // Assumes a `new` method exists.
         let mut ctx = DbContext::new_inmemory();
         let dummy = Box::new(DummyModule::new());
 
@@ -262,9 +305,7 @@ mod tests {
 
         assert!(manager.init_all(&mut registry, &mut ctx).is_ok());
 
-        // Можно проверить, что init был вызван, если у DummyModule флаги
-        // Но для этого нужно вернуть объект DummyModule наружу или хранить Arc
-        // флаги в тесте
+        // `init` is covered indirectly; the flags are not inspected here.
     }
 
     #[test]
@@ -277,7 +318,7 @@ mod tests {
         manager.add_native(dummy);
         manager.init_all(&mut registry, &mut ctx).unwrap();
 
-        // Обращаемся к первому плагину (у нас только один)
+        // Access the first plugin; only one is registered.
         let res = manager.plugins[0].handle("test_cmd", b"data", &mut ctx);
 
         assert!(res.is_ok());

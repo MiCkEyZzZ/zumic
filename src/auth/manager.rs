@@ -1,3 +1,14 @@
+//! Authentication and authorization management.
+//!
+//! Provides user authentication, password verification, ACL-based access
+//! checks, and temporary account lockout after repeated failed login attempts.
+//! The manager supports shared state across clones and can be initialized
+//! from a server configuration.
+//!
+//! Password hashing and verification can use an optional pepper value.
+//! Password verification is performed on a blocking thread to avoid
+//! blocking the asynchronous runtime.
+
 use std::{collections::HashMap, sync::Arc};
 
 use tokio::{
@@ -8,35 +19,28 @@ use tokio::{
 use super::{hash_password, lookup_cmd_idx, parse_category, verify_password, Acl, ServerConfig};
 use crate::{AclError, AuthError, PasswordError};
 
-/// Максимальное количество неудачных попыток входа перед
-/// временной блокировкой.
+/// Maximum number of failed authentication attempts before temporary lockout.
 const MAX_FAILS: u8 = 5;
 
 #[allow(clippy::duration_suboptimal_units)]
-/// Длительность блокировки после превышения `MAX_FAILS`.
+/// Duration of the temporary lockout after the failed-attempt limit is reached.
 const BLOCK_DURATION: Duration = Duration::from_secs(60);
 
-/// Менеджер аутентификации и авторизации пользователей.
-///
-/// Хранит ACL, опциональную «pepper»-строку для хеширования
-/// паролей и информацию о неудачных попытках входа (для
-/// rate-limiting).
+/// Manages user authentication and authorization.
 #[derive(Debug)]
 pub struct AuthManager {
-    /// Ссылка на ACL-систему для проверки прав доступа.
+    /// Shared ACL state used to evaluate user permissions
     acl: Arc<RwLock<Acl>>,
 
-    /// Опциональная «pepper»-строка, добавляемая к паролям
-    /// перед хешированием.
+    /// Optional pepper appended to passwords before hashing or verification
     pepper: Option<String>,
 
-    /// Счётчик неудачных попыток входа: имя пользователя →
-    /// (кол-во, время первой неудачи).
+    /// Failed authentication attempts indexed by username
     failures: Arc<RwLock<HashMap<String, (u8, Instant)>>>,
 }
 
 impl AuthManager {
-    /// Создаёт нового `AuthManager` без «pepper».
+    /// Creates a new authentication manager without a password pepper.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -46,8 +50,7 @@ impl AuthManager {
         }
     }
 
-    /// Создаёт новый `AuthManager` с заданной «pepper»-строкой
-    /// для хеширования.
+    /// Creates a new authentication manager with the specified password pepper.
     pub fn with_pepper(pepper: impl Into<String>) -> Self {
         Self {
             acl: Arc::new(RwLock::new(Acl::default())),
@@ -56,9 +59,13 @@ impl AuthManager {
         }
     }
 
-    /// Создаёт пользователя с паролем и набором ACL-правил.
+    /// Creates a user with a hashed password and the specified ACL rules.
     ///
     /// # Errors
+    ///
+    /// - [`AuthError::UserAlreadyExists`] if the username is already
+    ///   registered. Also returns an error if password hashing or ACL rule
+    ///   processing fails.
     pub async fn create_user(
         &self,
         username: &str,
@@ -82,15 +89,19 @@ impl AuthManager {
         Ok(())
     }
 
-    /// Аутентифицирует пользователя по имени и паролю.
+    /// Authenticates a user using the supplied username and password.
     ///
     /// # Errors
+    ///
+    /// - [`AuthError::UserNotFound`] if the username is not registered
+    /// - [`AuthError::TooManyAttempts`] if the user is currently locked out
+    /// - [`AuthError::AuthenticationFailed`] if password verification fails
     pub async fn authenticate(
         &self,
         username: &str,
         password: &str,
     ) -> Result<(), AuthError> {
-        // Проверка блокировки пользователя по неудачным попыткам
+        // Check whether the user is temporarily locked out.
         {
             let mut failures = self.failures.write().await;
             if let Some((count, ts)) = failures.get(username) {
@@ -102,14 +113,14 @@ impl AuthManager {
             }
         }
 
-        // Получаем шаблоны паролей из ACL
+        // Retrieve the user's password hashes from the ACL configuration.
         let acl = self.acl.read().await;
         let user = acl.acl_getuser(username).ok_or(AuthError::UserNotFound)?;
         let pepper = self.pepper.clone();
         let hashes = user.password_hashes.clone();
         let password = password.to_owned();
 
-        // Если пустой список хешей - пароль не требуется (nopass)
+        // An empty hash list means that the user does not require a password.
         let ok: bool = if hashes.is_empty() {
             true
         } else {
@@ -140,10 +151,12 @@ impl AuthManager {
         }
     }
 
-    /// Проверяет, разрешена ли пользователю команда в заданной
-    /// категории.
+    /// Checks whether a user is allowed to execute a command.
     ///
     /// # Errors
+    ///
+    /// - [`AuthError::UserNotFound`] if the user does not exist, or a
+    ///   permission-denied error if the ACL does not allow the command.
     pub async fn authorize_command(
         &self,
         username: &str,
@@ -165,9 +178,13 @@ impl AuthManager {
         }
     }
 
-    /// Проверяет доступ пользователя к конкретному ключу.
+    /// Checks whether a user is allowed to access the specified key.
     ///
     /// # Errors
+    ///
+    /// - [`AuthError::UserNotFound`] if the user does not exist, or a
+    ///   permission-denied error if the key does not match the user's ACL
+    ///   rules.
     pub async fn authorize_key(
         &self,
         username: &str,
@@ -175,6 +192,7 @@ impl AuthManager {
     ) -> Result<(), AuthError> {
         let acl = self.acl.read().await;
         let user = acl.acl_getuser(username).ok_or(AuthError::UserNotFound)?;
+
         if user.check_key(key) {
             Ok(())
         } else {
@@ -182,9 +200,11 @@ impl AuthManager {
         }
     }
 
-    /// Инициализирует `AuthManager` из конфигурации сервера.
+    /// Creates an authentication manager from the server configuration.
     ///
     /// # Errors
+    ///
+    /// - Returns an error if password hashing or ACL rule processing fails.
     pub fn from_config(config: &ServerConfig) -> Result<Self, AuthError> {
         let pepper = config.auth_pepper.clone();
         let acl = Acl::default();
@@ -237,8 +257,7 @@ impl AuthManager {
         })
     }
 
-    /// Возвращает клонированный `Arc<RwLock<Acl>>`, чтобы можно
-    /// было проверить или изменить ACL извне.
+    /// Returns a clone of the shared ACL handle.
     #[must_use]
     pub fn acl(&self) -> Arc<RwLock<Acl>> {
         Arc::clone(&self.acl)

@@ -1,3 +1,33 @@
+//! Sorted set commands for managing members ordered by numeric scores.
+//!
+//! This module defines commands for adding and removing members, retrieving
+//! members by rank or score, inspecting member scores and ranks, and performing
+//! operations across multiple sorted sets.
+//!
+//! The available commands follow the Redis sorted set command conventions:
+//!
+//! - [`ZAddCommand`] adds a member with an associated score.
+//! - [`ZRemCommand`] removes a member.
+//! - [`ZRangeCommand`] retrieves members in ascending score order by rank.
+//! - [`ZRevRangeCommand`] retrieves members in descending score order by rank.
+//! - [`ZScoreCommand`] retrieves a member's score.
+//! - [`ZCardCommand`] returns the number of members.
+//! - [`ZRankCommand`] and [`ZRevRankCommand`] retrieve a member's rank in
+//!   ascending or descending score order.
+//! - [`ZCountCommand`] counts members within a score range.
+//! - [`ZIncrByCommand`] increments a member's score.
+//! - [`ZRangeByScoreCommand`] retrieves members within a score range.
+//! - [`ZRangeByLexCommand`] retrieves members within a lexicographical range.
+//! - [`ZUnionStoreCommand`] computes the union of multiple sorted sets and
+//!   stores the result.
+//! - [`ZInterStoreCommand`] computes the intersection of multiple sorted sets
+//!   and stores the result.
+//! - [`ZPopMinCommand`] and [`ZPopMaxCommand`] remove and return members with
+//!   the lowest or highest scores.
+//!
+//! These command types are defined, but their execution logic has not been
+//! implemented yet. Each command implements [`CommandExecute`].
+
 use crate::{CommandExecute, StorageEngine, StoreError, Value};
 
 /// Adds a member with an associated score to a sorted set.

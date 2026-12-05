@@ -1,32 +1,35 @@
-//! Command implementations and dispatch for Zumic.
+//! Command implementations and exports for Zumic.
 //!
-//! This module groups commands by functional area and exposes them through a
-//! uniform execution model. Commands are parsed outside this layer, converted
-//! into executable command values, and then run against a storage engine.
+//! This module organizes commands by functional area and provides a shared
+//! interface for executing them against a storage engine. Commands are parsed
+//! outside this module, converted into command-specific types, and executed
+//! through the [`CommandExecute`] trait.
 //!
 //! Functional groups:
 //!
 //! - [`auth`] — authentication and access control.
-//! - [`bitmap`] — bit operations such as `SETBIT`, `GETBIT`, and `BITCOUNT`.
-//! - [`execute`] — command dispatch and the shared [`CommandExecute`] trait.
-//! - [`float`] — floating-point commands.
-//! - [`geo`] — geospatial commands and structures.
-//! - [`hash`] — hash field operations.
-//! - [`hll`] — [`HyperLogLog`] commands.
-//! - [`int`] — integer commands and counters.
-//! - [`keys`] — generic and utility commands such as `PING`, `ECHO`, and
-//!   `SELECT`.
-//! - [`list`] — list commands.
-//! - [`pubsub`] — publish/subscribe commands.
-//! - [`server`] — server introspection and control commands.
-//! - [`set`] — set commands.
-//! - [`stream`] — stream commands.
-//! - [`string`] — string commands.
-//! - [`timeseries`] — time-series commands.
-//! - [`zset`] — sorted set commands.
+//! - [`bitmap`] — bitmap operations such as setting, retrieving, and counting
+//!   bits.
+//! - [`execute`] — the shared [`CommandExecute`] trait and command execution
+//!   support.
+//! - [`float`] — floating-point arithmetic and value operations.
+//! - [`geo`] — geospatial commands and location queries.
+//! - [`hash`] — hash field storage, retrieval, and numeric operations.
+//! - [`hll`] — [`HyperLogLog`] commands for approximate cardinality estimation.
+//! - [`int`] — integer arithmetic and counter operations.
+//! - [`keys`] — key management and utility commands.
+//! - [`list`] — list insertion, removal, retrieval, and inspection.
+//! - [`pubsub`] — channel messaging and subscription management.
+//! - [`server`] — server connectivity, introspection, and lifecycle commands.
+//! - [`set`] — set membership and set operations.
+//! - [`stream`] — stream entry and consumer group commands.
+//! - [`string`] — string storage, retrieval, and manipulation.
+//! - [`timeseries`] — time-series creation, sample insertion, and queries.
+//! - [`zset`] — sorted set operations based on member scores.
 //!
-//! Every command implements [`CommandExecute`], so callers can execute any
-//! supported command through the same interface.
+//! Command types are re-exported from their respective modules to provide
+//! a convenient public API. Some command execution paths are not implemented
+//! yet.
 
 pub mod auth;
 pub mod bitmap;

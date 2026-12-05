@@ -1,3 +1,28 @@
+//! String commands for storing, retrieving, and modifying string values.
+//!
+//! This module provides commands for managing string values in the storage
+//! engine, including single-key and multi-key operations, conditional
+//! insertion, string concatenation, length queries, and substring retrieval.
+//!
+//! The available commands follow the Redis string command conventions:
+//!
+//! - [`SetCommand`] stores a value under a key, replacing any existing value.
+//! - [`GetCommand`] retrieves the value associated with a key.
+//! - [`SetNxCommand`] stores a value only if the key does not exist.
+//! - [`MSetCommand`] stores multiple key-value pairs in one operation.
+//! - [`MGetCommand`] retrieves string values for multiple keys.
+//! - [`StrLenCommand`] returns the byte length of a string value.
+//! - [`AppendCommand`] appends data to a string and returns its resulting byte
+//!   length.
+//! - [`GetRangeCommand`] retrieves a substring using start and end byte
+//!   indices, supporting negative indices relative to the end of the string.
+//!
+//! Commands return their results as [`Value`] instances. Missing keys are
+//! handled according to each command's semantics, while operations requiring
+//! string values reject incompatible types with [`StoreError::InvalidType`].
+//! Multi-key retrieval returns its results as a [`Value::List`] backed by
+//! [`QuickList`].
+
 use crate::{CommandExecute, QuickList, Sds, StorageEngine, StoreError, Value};
 
 /// Sets the value associated with a key.

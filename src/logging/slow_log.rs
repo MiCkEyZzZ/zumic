@@ -1,3 +1,9 @@
+//! Slow query tracking and reporting.
+//!
+//! [`SlowQueryTracker`] measures command execution time, applying global and
+//! per-command thresholds plus sampling, and emits structured entries through
+//! [`SlowQueryEntry`].
+
 use std::{
     collections::HashMap,
     sync::{
@@ -11,7 +17,7 @@ use rand::Rng;
 use serde::Serialize;
 use tracing::{span, Level, Span};
 
-/// Помошник макро для автоматического tracking.
+/// Creates a [`SlowQueryTracker`] for a command.
 #[macro_export]
 macro_rules! track_slow_query {
     ($command:expr) => {
@@ -27,90 +33,119 @@ macro_rules! track_slow_query {
     }};
 }
 
+/// Global slow-query configuration.
 pub static SLOW_LOG_CONFIG: LazyLock<parking_lot::RwLock<SlowLogConfig>> =
     LazyLock::new(|| parking_lot::RwLock::new(SlowLogConfig::default()));
 
+/// Global slow-query metrics.
 pub static SLOW_LOG_METRICS: LazyLock<Arc<SlowLogMetrics>> =
     LazyLock::new(|| Arc::new(SlowLogMetrics::new()));
 
+/// Outcome of a tracked query.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QueryResult {
+    /// Query completed successfully.
     Success,
-    Error { message: String },
+    /// Query failed with a message.
+    Error {
+        /// Error message.
+        message: String,
+    },
 }
 
-/// Конфигурация slow query logging.
+/// Slow query logging configuration.
 #[derive(Debug, Clone)]
 pub struct SlowLogConfig {
-    /// Глобальный threshold (например, 100мс)
+    /// Global threshold, for example 100 ms.
     pub threshold: Duration,
 
-    /// Sample rate (0.0 - 0.1): 0.1 = log 10% slow queries
+    /// Sample rate in `0.0..=1.0`; `0.1` logs 10% of slow queries.
     pub sample_rate: f64,
 
-    /// Per-command thresholds (override глобальный)
+    /// Per-command thresholds overriding the global threshold.
     pub command_thresholds: HashMap<String, Duration>,
 
-    /// Выключить backtrace для slow queries
+    /// Whether backtraces are captured for slow queries.
     pub enable_backtrace: bool,
 
-    /// Максимальная длина args для логирования
+    /// Maximum logged argument length.
     pub max_args_len: usize,
 }
 
-/// Метрики slow queries.
+/// Slow query metrics.
 #[derive(Debug, Default)]
 pub struct SlowLogMetrics {
-    /// Общее кол-во slow queries
+    /// Total number of slow queries.
     pub total_slow_queries: AtomicU64,
 
-    /// Кол-во sampled queries (не залогированных из-за sampling)
+    /// Number of queries skipped by sampling.
     pub sampled_queries: AtomicU64,
 
-    /// Per-command counters
+    /// Per-command counters.
     pub command_counters: parking_lot::Mutex<HashMap<String, u64>>,
 }
 
+/// Snapshot of slow query statistics.
 #[derive(Debug, Clone)]
 pub struct SlowLogStats {
+    /// Total number of slow queries.
     pub total_slow_queries: u64,
+    /// Number of queries skipped by sampling.
     pub sampled_queries: u64,
+    /// Per-command counters.
     pub command_counts: HashMap<String, u64>,
 }
 
-/// Slow query tracker для измерения времени выполнения.
+/// Tracks the execution time of a command.
 pub struct SlowQueryTracker {
+    /// Command name.
     command: String,
+    /// Tracking start time.
     start: Instant,
+    /// Optional span used for context.
     span: Option<Span>,
-
+    /// Additional arguments.
     args: Vec<String>,
+    /// Client address.
     client_addr: Option<String>,
+    /// Affected key.
     key: Option<String>,
+    /// Cluster slot id.
     slot_id: Option<u16>,
+    /// Query result.
     result: QueryResult,
 }
 
-/// Structured slow query entry для детального логирования.
+/// Structured slow query entry for detailed logging.
 #[derive(Debug, Serialize)]
 pub struct SlowQueryEntry {
+    /// Unix timestamp in seconds.
     pub timestamp: i64,
+    /// Command name.
     pub command: String,
+    /// Command arguments.
     pub args: Vec<String>,
+    /// Execution duration in milliseconds.
     pub duration_ms: u64,
+    /// Client address.
     pub client_addr: Option<String>,
+    /// Affected key.
     pub key: Option<String>,
+    /// Cluster slot id.
     pub slot_id: Option<u16>,
+    /// Query result.
     pub result: QueryResult,
 }
 
 impl SlowLogMetrics {
+    /// Creates zeroed metrics.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Records a slow query for `command`.
     pub fn record_slow_query(
         &self,
         command: &str,
@@ -120,11 +155,13 @@ impl SlowLogMetrics {
         *counters.entry(command.to_string()).or_insert(0) += 1;
     }
 
+    /// Records a query skipped by sampling.
     pub fn record_sampled(&self) {
         self.sampled_queries.fetch_add(1, Ordering::Relaxed);
     }
 
     #[must_use]
+    /// Returns a snapshot of the metrics.
     pub fn get_stats(&self) -> SlowLogStats {
         SlowLogStats {
             total_slow_queries: self.total_slow_queries.load(Ordering::Relaxed),
@@ -135,11 +172,11 @@ impl SlowLogMetrics {
 }
 
 impl SlowQueryTracker {
-    /// Создаёт новый tracker для команды.
+    /// Creates a new tracker for a command.
     pub fn new(command: impl Into<String>) -> Self {
         let command = command.into();
 
-        // Создаёт span для контекста
+        // Create a span for context.
         let span = span!(
             Level::DEBUG,
             "slow_query_check",
@@ -158,7 +195,7 @@ impl SlowQueryTracker {
         }
     }
 
-    /// Добавляет дополнительные поля в span.
+    /// Adds an extra field to the tracker and its span.
     pub fn with_field(
         &mut self,
         key: &str,
@@ -194,12 +231,12 @@ impl SlowQueryTracker {
         self
     }
 
-    /// Завершает tracking и логирует если медленно.
+    /// Finishes tracking and logs the query if it is slow.
     pub fn finish(self) {
         let elapsed = self.start.elapsed();
         let config = SLOW_LOG_CONFIG.read();
 
-        // Проверяем threshold (глобальный или per-command)
+        // Check the threshold (global or per-command).
         let threshold = config
             .command_thresholds
             .get(&self.command)
@@ -222,10 +259,10 @@ impl SlowQueryTracker {
                 }
             }
 
-            // Записываем метрику
+            // Update the metrics.
             SLOW_LOG_METRICS.record_slow_query(&self.command);
 
-            // Логируем slow query
+            // Emit the slow query entry.
             let mut entry = SlowQueryEntry::new(self.command.clone(), elapsed);
             if !self.args.is_empty() {
                 entry = entry.with_args(self.args);
@@ -250,6 +287,7 @@ impl SlowQueryTracker {
 }
 
 impl SlowQueryEntry {
+    /// Creates an entry for `command` with the given duration.
     #[must_use]
     pub fn new(
         command: String,
@@ -267,6 +305,7 @@ impl SlowQueryEntry {
         }
     }
 
+    /// Sets the command arguments, truncating overlong values.
     #[must_use]
     pub fn with_args(
         mut self,
@@ -274,7 +313,7 @@ impl SlowQueryEntry {
     ) -> Self {
         let config = SLOW_LOG_CONFIG.read();
 
-        // Truncate args если слишком длинные
+        // Truncate arguments that are too long.
         self.args = args
             .into_iter()
             .map(|arg| {
@@ -288,6 +327,7 @@ impl SlowQueryEntry {
         self
     }
 
+    /// Sets the client address.
     #[must_use]
     pub fn with_client_addr(
         mut self,
@@ -297,6 +337,7 @@ impl SlowQueryEntry {
         self
     }
 
+    /// Sets the affected key.
     #[must_use]
     pub fn with_key(
         mut self,
@@ -306,6 +347,7 @@ impl SlowQueryEntry {
         self
     }
 
+    /// Sets the cluster slot id.
     #[must_use]
     pub const fn with_slot_id(
         mut self,
@@ -315,6 +357,7 @@ impl SlowQueryEntry {
         self
     }
 
+    /// Marks the entry as failed with `message`.
     #[must_use]
     pub fn with_error(
         mut self,
@@ -324,7 +367,7 @@ impl SlowQueryEntry {
         self
     }
 
-    /// Логирует slow query entry.
+    /// Serializes the entry and emits it as a warning.
     pub fn log(self) {
         if let Ok(json) = serde_json::to_string(&self) {
             tracing::warn!(
@@ -337,6 +380,7 @@ impl SlowQueryEntry {
 }
 
 impl Default for SlowLogConfig {
+    /// Builds the default slow-query configuration.
     fn default() -> Self {
         Self {
             threshold: Duration::from_millis(100),
@@ -348,24 +392,24 @@ impl Default for SlowLogConfig {
     }
 }
 
-/// Обновляет конфигурацию slow log.
+/// Replaces the global slow-query configuration.
 pub fn update_config(config: SlowLogConfig) {
     *SLOW_LOG_CONFIG.write() = config;
 }
 
-/// Получение текущей конфигурацию.
+/// Returns a copy of the current configuration.
 #[must_use]
 pub fn get_config() -> SlowLogConfig {
     SLOW_LOG_CONFIG.read().clone()
 }
 
-/// Получение метрик.
+/// Returns the current slow-query metrics.
 #[must_use]
 pub fn get_metrics() -> SlowLogStats {
     SLOW_LOG_METRICS.get_stats()
 }
 
-/// Установить threshold для конкретной команды
+/// Sets the threshold for a specific command.
 pub fn set_command_threshold(
     command: impl Into<String>,
     threshold: Duration,
@@ -385,12 +429,12 @@ mod tests {
 
     use super::*;
 
-    // Вспомогательная функция для сброса глобального состояния перед тестами
+    // Helper that resets global state before tests.
     fn reset_globals() {
-        // Сброс конфигурации
+        // Reset the configuration.
         *SLOW_LOG_CONFIG.write() = SlowLogConfig::default();
 
-        // Сброс метрик
+        // Reset the metrics.
         SLOW_LOG_METRICS
             .total_slow_queries
             .store(0, Ordering::Relaxed);
@@ -405,7 +449,7 @@ mod tests {
     fn test_slow_query_detection() {
         reset_globals();
 
-        // Установка: создаём конфиг сразу с нужным threshold
+        // Create a config with the required threshold.
         let config = SlowLogConfig {
             threshold: Duration::from_millis(1),
             ..Default::default()
@@ -413,13 +457,13 @@ mod tests {
 
         update_config(config);
 
-        // Быстрый запрос (не должен регистрироваться)
+        // Fast query: must not be recorded.
         let tracker = SlowQueryTracker::new("GET");
 
         thread::sleep(Duration::from_millis(5));
         tracker.finish();
 
-        // Медленный запрос (должен регистрироваться в журнале)
+        // Slow query: must be recorded.
         let tracker = SlowQueryTracker::new("SLOW_GET");
 
         thread::sleep(Duration::from_millis(30));
@@ -453,7 +497,7 @@ mod tests {
             .with_client_addr("127.0.0.1:8080".to_string())
             .with_key("user:123".to_string());
 
-        // Should serialize to JSON
+        // Must serialize to JSON.
         let json = serde_json::to_string(&entry).unwrap();
 
         assert!(json.contains("SET"));
@@ -479,7 +523,7 @@ mod tests {
     fn test_slow_query_entry_error_and_truncation() {
         reset_globals();
 
-        // Установим маленький max_args_len чтобы проверить усечение
+        // Set a small `max_args_len` to verify truncation.
         let cfg = SlowLogConfig {
             max_args_len: 3,
             ..Default::default()
@@ -492,9 +536,9 @@ mod tests {
             .with_error("boom".to_string());
         let json = serde_json::to_string(&entry).unwrap();
 
-        // должна содержать пометку об ошибке
+        // Must contain the error marker.
         assert!(json.contains("error") || json.contains("boom"));
-        // усечённый аргумент должен содержать "..."
+        // The truncated argument must contain "...".
         assert!(json.contains("..."));
     }
 
@@ -508,8 +552,7 @@ mod tests {
         thread::sleep(Duration::from_millis(2));
         t.finish();
 
-        // Просто проверяем отсутствие паники; метрики могут быть или не быть в
-        // зависимости от config.sample_rate
+        // Only check that nothing panics; metrics depend on `sample_rate`.
         let _ = get_metrics();
     }
 }

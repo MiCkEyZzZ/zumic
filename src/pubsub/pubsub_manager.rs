@@ -1,20 +1,23 @@
+//! High-level pub/sub manager stored inside the storage engine.
+
 use crate::{Broker, MessagePayload, RecvError, Subscriber};
 
-/// Менеджер Pub/Sub-системы, хранится внутри StorageEngine.
+/// Pub/sub manager stored inside the storage engine.
 #[derive(Debug)]
 pub struct PubSubManager {
+    /// Underlying message broker.
     broker: Broker,
 }
 
 impl PubSubManager {
-    /// Создаёт новый PubSubManager.
+    /// Creates a new pub/sub manager.
     pub fn new() -> Self {
         Self {
             broker: Broker::new(),
         }
     }
 
-    /// Публикация байтов в канал.
+    /// Publishes raw bytes to a channel.
     pub fn publish_bytes<S: AsRef<str>>(
         &self,
         channel: S,
@@ -26,7 +29,7 @@ impl PubSubManager {
         Ok(result.subscribers_reached)
     }
 
-    /// Публикация строки в канал.
+    /// Publishes a string to a channel.
     pub fn publish_string<S: AsRef<str>, T: Into<String>>(
         &self,
         channel: S,
@@ -36,7 +39,7 @@ impl PubSubManager {
         Ok(result.subscribers_reached)
     }
 
-    /// Публикация JSON в канал.
+    /// Publishes JSON to a channel.
     pub fn publish_json<S: AsRef<str>, T: serde::Serialize>(
         &self,
         channel: S,
@@ -46,7 +49,7 @@ impl PubSubManager {
         Ok(result.subscribers_reached)
     }
 
-    /// Подписка на точный канал.
+    /// Subscribes to an exact channel.
     pub fn subscribe<S: AsRef<str>>(
         &self,
         channel: S,
@@ -54,7 +57,7 @@ impl PubSubManager {
         self.broker.subscribe(channel)
     }
 
-    /// Подписка на точный канал с опциями.
+    /// Subscribes to an exact channel with custom options.
     pub fn subscribe_with_options<S: AsRef<str>>(
         &self,
         channel: S,
@@ -63,7 +66,7 @@ impl PubSubManager {
         self.broker.subscribe_with_options(channel, options)
     }
 
-    /// Отписаться от канала (закрывает канал для всех подписчиков).
+    /// Unsubscribes from a channel, closing it for all subscribers.
     pub fn unsubscribe(
         &self,
         channel: &str,
@@ -71,7 +74,7 @@ impl PubSubManager {
         self.broker.unsubscribe(channel)
     }
 
-    /// Возвращает количество подписчиков на канал.
+    /// Returns the number of subscribers for a channel.
     pub fn subscriber_count<S: AsRef<str>>(
         &self,
         channel: S,
@@ -79,12 +82,12 @@ impl PubSubManager {
         self.broker.subscriber_count(channel)
     }
 
-    /// Возвращает список всех активных каналов.
+    /// Returns all active channels.
     pub fn active_channels(&self) -> Vec<String> {
         self.broker.active_channels()
     }
 
-    /// Возвращает статистику по каналу.
+    /// Returns statistics for a channel.
     pub fn channel_stats<S: AsRef<str>>(
         &self,
         channel: S,
@@ -92,23 +95,22 @@ impl PubSubManager {
         self.broker.channel_stats(channel)
     }
 
-    /// Возвращает глобальные метрики брокера.
+    /// Returns the broker's global metrics.
     pub fn metrics(&self) -> crate::pubsub::BrokerMetrics {
         self.broker.metrics()
     }
 
-    /// Очищает неактивные каналы.
+    /// Removes inactive channels.
     pub fn cleanup_inactive_channels(&self) -> usize {
         self.broker.cleanup_inactive_channels()
     }
 
-    /// Создаёт снимок состояния брокера.
+    /// Creates a snapshot of the broker state.
     pub fn snapshot(&self) -> crate::pubsub::BrokerSnapshot {
         self.broker.snapshot()
     }
 
-    /// Устаревший метод для обратной совместимости.
-    /// Используйте publish_bytes вместо этого.
+    /// Deprecated compatibility method; use [`Self::publish_bytes`].
     #[deprecated(since = "0.1.0", note = "Use publish_bytes instead")]
     pub fn publish(
         &self,
@@ -118,8 +120,7 @@ impl PubSubManager {
         self.publish_bytes(channel, payload)
     }
 
-    /// Устаревший метод для обратной совместимости.
-    /// Используйте unsubscribe вместо этого.
+    /// Deprecated compatibility method; use [`Self::unsubscribe`].
     #[deprecated(since = "0.1.0", note = "Use unsubscribe instead")]
     pub fn unsubscribe_all(
         &self,
@@ -128,8 +129,7 @@ impl PubSubManager {
         self.unsubscribe(channel);
     }
 
-    /// Устаревший метод для обратной совместимости.
-    /// Используйте metrics вместо этого.
+    /// Deprecated compatibility method; use [`Self::metrics`].
     #[deprecated(since = "0.1.0", note = "Use metrics instead")]
     pub fn stats(&self) -> (usize, usize) {
         let metrics = self.broker.metrics();
@@ -137,7 +137,7 @@ impl PubSubManager {
             metrics
                 .total_messages
                 .load(std::sync::atomic::Ordering::Relaxed) as usize,
-            0, // send_error_count не поддерживается в новой архитектуре
+            0, // `send_error_count` is not tracked by the new architecture.
         )
     }
 }
@@ -247,7 +247,7 @@ mod tests {
             .expect("timeout")
             .expect("no message");
 
-        // Оба подписчика должны получить одинаковое сообщение
+        // Both subscribers must receive the same message.
         assert_eq!(msg1.channel, msg2.channel);
         assert_eq!(msg1.payload, msg2.payload);
     }
@@ -259,22 +259,22 @@ mod tests {
 
         assert_eq!(manager.subscriber_count("temp"), 1);
 
-        // Отписываемся
+        // Unsubscribe.
         assert!(manager.unsubscribe("temp"));
 
-        // Публикуем сообщение
+        // Publish a message.
         manager
             .publish_string("temp", "should not receive")
             .unwrap();
 
-        // Подписчик должен получить ошибку о закрытом канале
+        // The subscriber must observe a closed channel.
         match timeout(Duration::from_millis(100), sub.recv()).await {
             Ok(Err(crate::RecvError::Closed)) => {
-                // Ожидаемое поведение
+                // Expected behaviour.
             }
             Ok(Ok(_)) => panic!("Should not receive message after unsubscribe"),
             Err(_) => {
-                // Таймаут тоже допустим, так как канал может быть просто закрыт
+                // A timeout is also acceptable because the channel may simply be closed.
             }
             Ok(Err(e)) => panic!("Unexpected error: {e:?}"),
         }
@@ -300,15 +300,15 @@ mod tests {
         let manager = PubSubManager::new();
         let mut sub = manager.subscribe("stats_test").unwrap();
 
-        // Изначально статистика должна существовать
+        // Statistics must exist from the start.
         let stats = manager.channel_stats("stats_test");
         assert!(stats.is_some());
 
-        // Публикуем сообщение
+        // Publish a message.
         manager.publish_string("stats_test", "test").unwrap();
         let _msg = sub.recv().await.unwrap();
 
-        // Статистика должна обновиться
+        // Statistics must be updated.
         let updated_stats = manager.channel_stats("stats_test").unwrap();
         assert!(updated_stats.messages_sent > 0);
     }
@@ -334,7 +334,7 @@ mod tests {
         let manager = PubSubManager::new();
         let mut sub = manager.subscribe("deprecated").unwrap();
 
-        // Устаревший метод publish
+        // Deprecated `publish` method.
         #[allow(deprecated)]
         manager.publish("deprecated", Bytes::from("test")).unwrap();
 
@@ -343,13 +343,13 @@ mod tests {
             assert_eq!(payload, Bytes::from("test"));
         }
 
-        // Устаревший метод stats
+        // Deprecated `stats` method.
         #[allow(deprecated)]
         let (messages, errors) = manager.stats();
         assert!(messages > 0);
-        assert_eq!(errors, 0); // всегда 0 в новой архитектуре
+        assert_eq!(errors, 0); // Always 0 in the new architecture.
 
-        // Устаревший метод unsubscribe_all
+        // Deprecated `unsubscribe_all` method.
         #[allow(deprecated)]
         manager.unsubscribe_all("deprecated");
     }
@@ -359,7 +359,7 @@ mod tests {
         let default_manager = PubSubManager::default();
         let new_manager = PubSubManager::new();
 
-        // Оба должны иметь одинаковые начальные метрики
+        // Both must expose the same initial metrics.
         let default_metrics = default_manager.metrics();
         let new_metrics = new_manager.metrics();
 

@@ -1,3 +1,5 @@
+//! Parsing of raw ZSP frames into commands.
+
 use crate::{
     zsp::{command::Command as ZSPCommand, zsp_types::ZspFrame, PubSubMessage},
     AuthCommand, DecrByCommand, DecrCommand, DelCommand, GetCommand, IncrByCommand, IncrCommand,
@@ -41,7 +43,7 @@ impl IntoExecutable for ZSPCommand {
                 pass,
             })),
 
-            // Заглушки для pub/sub
+            // Pub/Sub placeholders.
             ZSPCommand::Publish { .. } => Err(ParseError::UnknownCommand),
             ZSPCommand::Subscribe { .. } => Err(ParseError::UnknownCommand),
             ZSPCommand::Unsubscribe { .. } => Err(ParseError::UnknownCommand),
@@ -65,7 +67,7 @@ pub fn parse_command(frame: ZspFrame) -> Result<StoreCommand, ParseError> {
 fn parse_raw_command(frame: ZspFrame) -> Result<ZSPCommand, ParseError> {
     match frame {
         ZspFrame::Array(items) if !items.is_empty() => {
-            // RESP3: команды могут приходить как InlineString или BulkString
+            // RESP3: commands may arrive as SimpleString or BulkString.
             let cmd_str = match &items[0] {
                 ZspFrame::SimpleString(cmd) => cmd.to_string(),
                 ZspFrame::BulkString(Some(bytes)) => {
@@ -216,7 +218,7 @@ fn parse_from_str_command(
             Ok(ZSPCommand::RenameNx { from, to })
         }
         "auth" => {
-            // AUTH <password> или AUTH <user> <password>
+            // AUTH <password> or AUTH <user> <password>.
             match items.len() {
                 2 => {
                     let pass = parse_key(&items[1], "AUTH")?;

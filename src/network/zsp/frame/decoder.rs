@@ -1,3 +1,5 @@
+//! Incremental ZSP frame decoding.
+
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -102,6 +104,7 @@ pub enum ZspDecodeState<'a> {
 
 /// Incrementally decodes ZSP/RESP3 frames from byte slices.
 pub struct ZspDecoder<'a> {
+    /// Current incremental decoding state.
     state: ZspDecodeState<'a>,
 }
 
@@ -298,7 +301,7 @@ impl<'a> ZspDecoder<'a> {
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         let line = self.read_line(slice)?;
 
-        // RESP3 поддерживает inf и -inf
+        // RESP3 supports `inf` and `-inf`.
         let num = match line {
             "inf" => f64::INFINITY,
             "-inf" => f64::NEG_INFINITY,
@@ -531,7 +534,7 @@ impl<'a> ZspDecoder<'a> {
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         while *remaining > 0 {
             if pending_key.is_none() {
-                // Читаем ключ
+                // Read the key.
                 match self.decode(slice)? {
                     Some(frame) => {
                         let key = match frame {
@@ -552,7 +555,7 @@ impl<'a> ZspDecoder<'a> {
                     None => return Ok(None),
                 }
             } else {
-                // Читаем значение
+                // Read the value.
                 match self.decode(slice)? {
                     Some(value) => {
                         let key = pending_key.take().unwrap();
@@ -722,7 +725,7 @@ impl<'a> ZspDecoder<'a> {
     ) -> Result<Option<ZspFrame<'a>>, ZspDecodeError> {
         while *remaining > 0 {
             if pending_member.is_none() {
-                // Ожидаем member
+                // Expect a member.
                 match self.decode(slice)? {
                     Some(frame) => {
                         let member = match frame {
@@ -745,7 +748,7 @@ impl<'a> ZspDecoder<'a> {
                     None => return Ok(None),
                 }
             } else {
-                // Ожидаем score
+                // Expect a score.
                 let score = match self.decode(slice)? {
                     Some(ZspFrame::Float(f)) => f,
                     Some(ZspFrame::Integer(i)) => i as f64,
@@ -836,13 +839,12 @@ mod tests {
     fn test_partial_binary_string() {
         let mut decoder = ZspDecoder::new();
 
-        // Первая часть - должно вернуться None, что означает необходимость
-        // дополнительных данных
+        // The first part must return None, signalling that more data is needed.
         let data1 = b"$5\r\nhel".to_vec();
         let mut slice = data1.as_slice();
         assert!(matches!(decoder.decode(&mut slice), Ok(None)));
 
-        // Вторая часть - теперь должно вернуться полное сообщение
+        // The second part completes the message.
         let data2 = b"lo\r\n".to_vec();
         let mut slice = data2.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
@@ -861,7 +863,7 @@ mod tests {
     #[test]
     fn test_single_item_dictionary() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%1\r\n+key\r\n+value\r\n".to_vec(); // Один ключ-значение
+        let data = b"%1\r\n+key\r\n+value\r\n".to_vec(); // A single key-value pair.
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
 
@@ -890,7 +892,7 @@ mod tests {
         let original = ZspFrame::Map(items);
         let encoded = ZspEncoder::encode(&original).unwrap();
 
-        // Вместо прямого сравнения байтов, декодируем их обратно:
+        // Decode the bytes back instead of comparing them directly.
         let mut decoder = ZspDecoder::new();
         let mut slice = encoded.as_slice();
         let decoded = decoder.decode(&mut slice).unwrap().unwrap();
@@ -901,7 +903,7 @@ mod tests {
     #[test]
     fn test_invalid_dictionary_key() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%1\r\n-err\r\n+value\r\n".to_vec(); // Ошибка, ключ должен быть InlineString
+        let data = b"%1\r\n-err\r\n+value\r\n".to_vec(); // Error: the key must be a string.
         let mut slice = data.as_slice();
         let result = decoder.decode(&mut slice);
         assert!(result.is_err());
@@ -910,10 +912,10 @@ mod tests {
     #[test]
     fn test_incomplete_dictionary() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Недостаточно данных для второго элемента
+        let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Not enough data for the second entry.
         let mut slice = data.as_slice();
         let result = decoder.decode(&mut slice);
-        assert!(matches!(result, Ok(None))); // Ожидаем Ok(None)
+        assert!(matches!(result, Ok(None))); // Expect Ok(None).
     }
 
     #[test]
@@ -1000,11 +1002,11 @@ mod tests {
     #[test]
     fn test_parse_zset_partial() {
         let mut decoder = ZspDecoder::new();
-        // Только префикс и один member
+        // Only the prefix and one member.
         let mut slice1 = b"^2\r\n+foo\r\n".as_ref();
         assert!(decoder.decode(&mut slice1).unwrap().is_none());
 
-        // Догружаем остальные байты
+        // Feed the remaining bytes.
         let mut slice2 = b",1.0\r\n+bar\r\n,2.0\r\n".as_ref();
         let frame = decoder.decode(&mut slice2).unwrap().unwrap();
         assert_eq!(

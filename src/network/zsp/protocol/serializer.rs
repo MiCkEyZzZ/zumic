@@ -1,3 +1,5 @@
+//! Serialization of command responses into ZSP frames.
+
 use std::{borrow::Cow, collections::HashMap};
 
 use super::command::Response;
@@ -6,7 +8,7 @@ use crate::{
     Value,
 };
 
-/// Сериализует ответ команды в формат [`ZspFrame`].
+/// Serializes a command response into a [`ZspFrame`].
 #[must_use]
 pub fn serialize_response<'a>(response: Response) -> ZspFrame<'a> {
     match response {
@@ -19,7 +21,7 @@ pub fn serialize_response<'a>(response: Response) -> ZspFrame<'a> {
         Response::Bool(b) => ZspFrame::Bool(b),
         Response::String(s) => ZspFrame::SimpleString(s.into()),
 
-        // PubSub ответы
+        // Pub/Sub responses.
         Response::Message { channel, message } => serialize_pubsub_message(channel, message),
         Response::Subscribed { channel, count } => ZspFrame::Array(vec![
             ZspFrame::SimpleString("subscribe".into()),
@@ -67,7 +69,7 @@ fn serialize_pubsub_message<'a>(
     ZspFrame::Array(components)
 }
 
-/// Преобразует тип Value в [`ZspFrame`].
+/// Converts a [`Value`] into a [`ZspFrame`].
 fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
     match value {
         Value::Str(s) => ZspFrame::BulkString(Some(s.to_vec())),
@@ -105,7 +107,7 @@ fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
             ZspFrame::Map(dict)
         }
 
-        // ZSP РАСШИРЕНИЕ: ZSet
+        // ZSP extension: ZSet.
         Value::ZSet { dict, .. } => {
             let pairs = dict
                 .into_iter()
@@ -118,7 +120,7 @@ fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
             ZspFrame::ZSet(pairs)
         }
 
-        // RESP3: Set → Set (не Array!)
+        // RESP3: Set maps to Set, not Array.
         Value::Set(set) => {
             let frames = set
                 .into_iter()
@@ -228,7 +230,7 @@ mod tests {
         match frame {
             ZspFrame::Set(set) => {
                 assert_eq!(set.len(), 2);
-                // Проверяем что это ZspFrame::Set, не Array
+                // Verify the frame is a ZspFrame::Set, not an Array.
             }
             _ => panic!("Expected Set, not Array"),
         }

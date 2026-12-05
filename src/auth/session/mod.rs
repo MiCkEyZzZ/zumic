@@ -1,3 +1,20 @@
+//! Session management and lifecycle support.
+//!
+//! This module provides the public API for managing user sessions, including
+//! session configuration, session data, expiration handling, and background
+//! cleanup.
+//!
+//! The implementation is split into focused submodules:
+//!
+//! - [`cleanup`] provides background tasks for removing expired sessions.
+//! - [`config`] defines session settings and configuration builders.
+//! - [`data`] contains session identifiers and session data structures.
+//! - [`manager`] implements session creation, validation, lookup, and
+//!   revocation.
+//!
+//! The [`config`] and [`data`] modules are re-exported at this level to make
+//! their public types available through the session module.
+
 pub mod cleanup;
 pub mod config;
 pub mod data;

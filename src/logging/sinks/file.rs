@@ -1,3 +1,8 @@
+//! File logging sink.
+//!
+//! Builds a non-blocking, rotating file writer and starts background
+//! compression and retention tasks.
+
 use std::{
     fs,
     sync::{Arc, LazyLock},
@@ -16,11 +21,15 @@ use crate::logging::{
 
 type DynLayer<S> = Box<dyn LayerTrait<S> + Send + Sync>;
 
-/// Глобальные метрики ротации (для мониторинга).
+/// Global rotation metrics for monitoring.
 pub static ROTATION_METRICS: LazyLock<Arc<RotationMetrics>> =
     LazyLock::new(|| Arc::new(RotationMetrics::new()));
 
+/// Builds the file layer and returns it together with its worker guard.
+///
 /// # Errors
+///
+/// - Returns an error if the log directory or file appender cannot be created.
 pub fn layer_with_config<S>(
     config: &LoggingConfig
 ) -> Result<(DynLayer<S>, WorkerGuard), Box<dyn std::error::Error>>
@@ -32,10 +41,10 @@ where
     let rotation = config.file_rotation();
     let format = config.file_format();
 
-    // Создаём директорию
+    // Create the directory.
     fs::create_dir_all(log_dir)?;
 
-    // File appender с rotation policy
+    // File appender with the rotation policy.
     let file_appender = match rotation {
         RotationPolicy::Daily => rolling::daily(log_dir, filename),
         RotationPolicy::Hourly => rolling::hourly(log_dir, filename),
@@ -43,8 +52,8 @@ where
         RotationPolicy::Size { mb } => {
             tracing::info!(size_mb = mb, "Using size-based rotation");
 
-            // TODO: Полная реализация size-based через custom appender
-            // Пока используем daily с предупреждением
+            // TODO: implement size-based rotation through a custom appender.
+            // For now fall back to daily rotation with a warning.
             eprintln!(
                 "Warning: Size-based rotation ({mb}MB) partially implemented, using daily rotation.\n\
                  Background cleanup will run periodically."
@@ -56,17 +65,17 @@ where
 
     let (non_blocking_writer, guard) = non_blocking(file_appender);
 
-    // Используем formatter с custom writer
+    // Use the formatter with the custom writer.
     let boxed_layer =
         formatter::build_file_formatter_from_config(config, format, non_blocking_writer);
 
-    // Запускаем background задачи для rotation
+    // Start background rotation tasks.
     start_rotation_tasks(config);
 
     Ok((boxed_layer, guard))
 }
 
-/// Получение текущих метрик ротации.
+/// Returns the current rotation metrics.
 #[must_use]
 pub fn get_rotation_stats() -> super::rotation::RotationStats {
     ROTATION_METRICS.get_stats()
@@ -119,7 +128,7 @@ fn start_rotation_tasks(config: &LoggingConfig) {
     });
 }
 
-/// Сжимает старые log файлы (не .gz).
+/// Compresses old `.log` files that are not already gzipped.
 fn compress_old_logs(log_dir: &std::path::Path) -> std::io::Result<()> {
     let entries = fs::read_dir(log_dir)?;
 
@@ -128,17 +137,17 @@ fn compress_old_logs(log_dir: &std::path::Path) -> std::io::Result<()> {
         let path = entry.path();
 
         if path.is_file() {
-            // Проверяем расширение
+            // Check the extension.
             if let Some(ext) = path.extension() {
                 if ext == "log" {
-                    // Проверяем возраст (> 1 день)
+                    // Check the age (older than one day).
                     if let Ok(metadata) = fs::metadata(&path) {
                         if let Ok(modified) = metadata.modified() {
                             if let Ok(duration) =
                                 std::time::SystemTime::now().duration_since(modified)
                             {
                                 if duration.as_secs() > 86400 {
-                                    // Старше 1 дня
+                                    // Older than one day.
                                     if let Err(e) = compress_log_file(&path, &ROTATION_METRICS) {
                                         tracing::warn!(
                                             path = %path.display(),
@@ -240,14 +249,14 @@ mod tests {
 
         std::fs::write(&log_path, b"very old").unwrap();
 
-        // Установим mtime на 3 дня назад
+        // Set the modification time to three days ago.
         #[allow(clippy::duration_suboptimal_units)]
         let old_time =
             FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3 * 86_400));
 
         set_file_mtime(&log_path, old_time).unwrap();
-        // Вызовем compress_old_logs — реализация внутри может либо создать old.log.gz
-        // либо old.gz (в зависимости от impl). Проверим наличие хотя бы одного из них.
+        // `compress_old_logs` may produce `old.log.gz` or `old.gz`; check for
+        // either variant.
         compress_old_logs(dir.path()).expect("compress_old_logs failed");
 
         let gz1 = dir.path().join("old.log.gz");

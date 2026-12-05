@@ -1,3 +1,8 @@
+//! JWT-based authentication and token lifecycle management.
+//!
+//! Provides token generation, signature verification, refresh, revocation,
+//! introspection, and automatic cleanup of expired revoked tokens.
+
 use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -13,32 +18,61 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 use zumic_error::{AuthError, StackError, ZumicResult};
 
+/// Claims stored in a signed authentication token.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TokenClaims {
+    /// Unique token identifier used for revocation tracking
     pub jti: String,
+
+    /// Subject associated with the token, typically a username
     pub sub: String,
+
+    /// Comma-separated permissions granted by the token
     pub permissions: String,
+
+    /// Token issuance timestamp as Unix time in seconds
     pub iat: u64,
+
+    /// Token expiration timestamp as Unix time in seconds
     pub exp: u64,
+
+    /// Token purpose, either `access` or `refresh`
     pub token_type: String,
 }
 
+/// Configuration for token generation and lifecycle management.
 #[derive(Debug, Clone)]
 pub struct TokenConfig {
+    /// Lifetime of access tokens in seconds
     pub access_token_ttl: u64,
+
+    /// Lifetime of refresh tokens in seconds
     pub refresh_token_ttl: u64,
+
+    /// Secret key used to sign and verify tokens with HMAC-SHA256
     pub secret_key: String,
+
+    /// Whether automatic cleanup of expired revoked tokens is enabled
     pub auto_cleanup: bool,
+
+    /// Interval between revoked-token cleanup operations in seconds
     pub cleanup_interval: u64,
 }
 
+/// Pair of access and refresh tokens returned after authentication.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenPair {
+    /// Signed access token
     pub access_token: String,
+
+    /// Signed refresh token
     pub refresh_token: String,
+
+    /// Access token lifetime in seconds
     pub expires_in: u64,
 }
 
+/// Manages JWT generation, verification, refresh, and revocation.
 #[derive(Clone)]
 pub struct TokenManager {
     config: Arc<RwLock<TokenConfig>>,
@@ -47,6 +81,7 @@ pub struct TokenManager {
 }
 
 impl TokenConfig {
+    /// Creates a configuration using the supplied signing secret.
     pub fn with_secret(secret: impl Into<String>) -> Self {
         Self {
             secret_key: secret.into(),
@@ -54,6 +89,7 @@ impl TokenConfig {
         }
     }
 
+    /// Sets the access token lifetime in seconds.
     #[must_use]
     pub const fn access_ttl(
         mut self,
@@ -63,6 +99,7 @@ impl TokenConfig {
         self
     }
 
+    /// Sets the refresh token lifetime in seconds.
     #[must_use]
     pub const fn refresh_ttl(
         mut self,
@@ -72,6 +109,7 @@ impl TokenConfig {
         self
     }
 
+    /// Generates a random signing secret encoded as Base64.
     fn generate_secret() -> String {
         use rand::Rng;
 
@@ -83,7 +121,11 @@ impl TokenConfig {
 
 impl TokenManager {
     #[allow(clippy::needless_pass_by_value)]
+    /// Creates a token manager with the supplied configuration.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the HMAC signing key cannot be initialized.
     pub fn new(config: TokenConfig) -> ZumicResult<Self> {
         let key = Hmac::<Sha256>::new_from_slice(config.secret_key.as_bytes()).map_err(|_| {
             AuthError::InvalidKey {
@@ -107,7 +149,11 @@ impl TokenManager {
         Ok(manager)
     }
 
+    /// Generates a new access and refresh token pair for a user.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if either token cannot be signed.
     pub async fn generate_token_pair(
         &self,
         username: &str,
@@ -154,7 +200,12 @@ impl TokenManager {
         })
     }
 
+    /// Verifies a token's signature, expiration, and revocation status.
+    ///
     /// # Errors
+    ///
+    /// - Returns an authentication error if the token is invalid, expired, or
+    ///   has been revoked.
     pub async fn verify_token(
         &self,
         token: &str,
@@ -183,7 +234,12 @@ impl TokenManager {
         Ok(claims)
     }
 
+    /// Issues a new token pair using a valid refresh token.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the refresh token is invalid, expired, revoked, or
+    ///   is not a refresh token, or if the new tokens cannot be signed.
     pub async fn refresh_access_token(
         &self,
         refresh_token: &str,
@@ -201,6 +257,7 @@ impl TokenManager {
         self.generate_token_pair(&claims.sub, &permissions).await
     }
 
+    /// Marks a token identifier as revoked until its expiration timestamp.
     pub fn revoke_token(
         &self,
         jti: &str,
@@ -209,7 +266,12 @@ impl TokenManager {
         self.revoked_tokens.insert(jti.to_string(), exp);
     }
 
+    /// Revokes a token after verifying its claims.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the token cannot be verified or has already been
+    ///   revoked.
     pub async fn revoke_token_claims(
         &self,
         token: &str,
@@ -221,6 +283,7 @@ impl TokenManager {
         Ok(())
     }
 
+    /// Checks whether a token identifier has been revoked.
     #[must_use]
     pub fn is_revoked(
         &self,
@@ -229,12 +292,17 @@ impl TokenManager {
         self.revoked_tokens.contains_key(jti)
     }
 
+    /// Returns the number of currently stored revoked token identifiers.
     #[must_use]
     pub fn revoked_count(&self) -> usize {
         self.revoked_tokens.len()
     }
 
+    /// Returns the verified claims contained in a token.
+    ///
     /// # Errors
+    ///
+    /// - Returns an error if the token is invalid, expired, or revoked.
     pub async fn introspect(
         &self,
         token: &str,
@@ -242,6 +310,7 @@ impl TokenManager {
         self.verify_token(token).await
     }
 
+    /// Removes expired entries from the revoked-token registry.
     #[must_use]
     pub fn cleanup_expired(&self) -> usize {
         let now = Self::current_timestamp();
@@ -258,6 +327,7 @@ impl TokenManager {
         removed
     }
 
+    /// Runs periodic cleanup of expired revoked tokens.
     async fn cleanup_loop(&self) {
         let interval = {
             let config = self.config.read().await;
@@ -276,6 +346,7 @@ impl TokenManager {
         }
     }
 
+    /// Returns the current Unix timestamp in seconds.
     fn current_timestamp() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
