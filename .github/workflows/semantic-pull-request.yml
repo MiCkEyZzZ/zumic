@@ -1,13 +1,12 @@
 name: "Semantic Pull Request"
 
 on:
-  # Используем pull_request_target — workflow запускается в контексте репозитория-приёмника,
-  # что безопаснее для выполнения проверок (не запускает код из PR).
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - reopened
       - edited
+      - synchronize
 
 permissions:
   contents: read
