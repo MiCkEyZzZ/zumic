@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added Criterion benchmarks in
     `benches/benches/sds_benchmark/sds_numeric_bench.rs`.
   - Added module-level documentation for the SDS modules.
+  - Added byte-oriented search and pattern-matching operations for `Sds`
+    (`src/database/sds/search.rs`):
+    - `starts_with`, `ends_with`, `contains`, `find`, and `rfind` for raw-byte
+      lookups (binary-safe, no UTF-8 assumptions).
+    - `split_at` / `split_at_checked` and iterator-based `split` / owned
+      `splitn` for splitting by byte separators.
+    - Documented empty-needle/empty-separator semantics and added unit tests
+      for edge cases (overlaps, binary data, inline/heap boundaries).
 
 - **database/dict**
   - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):

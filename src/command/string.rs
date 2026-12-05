@@ -64,6 +64,7 @@ impl CommandExecute for GetCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let result = store.get(&Sds::from_str(self.key.as_str()));
+
         match result {
             Ok(Some(value)) => Ok(value),
             Ok(None) => Ok(Value::Null),
@@ -121,15 +122,18 @@ impl CommandExecute for MSetCommand {
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
         let mut keys: Vec<Sds> = Vec::with_capacity(self.entries.len());
+
         for (k, _) in &self.entries {
             keys.push(Sds::from_str(k));
         }
+
         let converted: Vec<(&Sds, Value)> = keys
             .iter()
             .zip(self.entries.iter().map(|(_, v)| v.clone()))
             .collect();
 
         store.mset(converted)?;
+
         Ok(Value::Null)
     }
 
@@ -162,6 +166,7 @@ impl CommandExecute for MGetCommand {
             })
             .collect::<Result<_, _>>()?;
         let mut list = QuickList::new(64);
+
         for item in vec {
             list.push_back(item);
         }
@@ -297,10 +302,8 @@ impl CommandExecute for GetRangeCommand {
                     self.end
                 };
                 let len = i64::try_from(s.len()).map_err(|_| StoreError::InvalidType)?;
-
                 let start =
                     usize::try_from(start.clamp(0, len)).map_err(|_| StoreError::InvalidType)?;
-
                 let end = usize::try_from(end.clamp(i64::try_from(start).unwrap_or(len), len))
                     .map_err(|_| StoreError::InvalidType)?;
                 let result = &s[start..end];
