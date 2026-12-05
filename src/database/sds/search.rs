@@ -1039,12 +1039,12 @@ mod tests {
         assert_eq!(parts.len(), 51);
         assert_eq!(parts[0], b"item0");
         assert_eq!(parts[49], b"item49");
-        assert!(parts[50].is_empty());
+        assert_eq!(parts[50], b"");
     }
 
     #[test]
     fn test_splitn_zero_yields_nothing() {
-        assert!(sds("a,b").splitn(0, b",").is_empty());
+        assert_eq!(sds("a,b").splitn(0, b","), [] as [Sds; 0]);
     }
 
     #[test]
