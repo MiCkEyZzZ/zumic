@@ -126,6 +126,7 @@ mod tests {
         time::Duration,
     };
 
+    use serial_test::serial;
     use tracing::{info_span, Instrument};
     use tracing_subscriber::{layer::SubscriberExt, Registry};
 
@@ -159,6 +160,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_fast_query_not_logged() {
         let _guard = setup_test(100, 1.0);
         let subscriber = setup_test_subscriber();
@@ -183,6 +185,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_slow_query_is_logged() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
@@ -204,6 +207,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_non_command_spans_ignored() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
@@ -228,6 +232,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_sampling_reduces_logged_queries() {
         let _guard = setup_test(10, 0.0);
         let subscriber = setup_test_subscriber();
@@ -263,6 +268,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_different_commands_tracked_separately() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
@@ -293,6 +299,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_concurrent_spans() {
         let _guard = setup_test(10, 1.0);
         let subscriber = Arc::new(setup_test_subscriber());
@@ -328,6 +335,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_nested_spans() {
         let _guard = setup_test(10, 1.0);
         let subscriber = setup_test_subscriber();
@@ -362,6 +370,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_zero_threshold() {
         let _guard = setup_test(0, 1.0);
         let subscriber = setup_test_subscriber();
@@ -392,6 +401,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn test_async_spans() {
         // Run async work in a blocking context while holding the guard.
         let result = tokio::task::spawn_blocking(|| {

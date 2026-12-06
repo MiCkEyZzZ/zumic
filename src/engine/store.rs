@@ -441,6 +441,16 @@ impl StorageEngine {
         }
     }
 
+    /// Returns an approximate number of bytes used by stored data.
+    #[must_use]
+    pub fn used_memory(&self) -> usize {
+        match self {
+            StorageEngine::Memory(store) => Storage::used_memory(store),
+            StorageEngine::Cluster(store) => Storage::used_memory(store),
+            StorageEngine::Persistent(store) => Storage::used_memory(store),
+        }
+    }
+
     /// Persists the store state to disk (for persistent backends).
     ///
     /// # Errors

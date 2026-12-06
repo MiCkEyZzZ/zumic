@@ -5,7 +5,7 @@
 //! [`SlowQueryEntry`].
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, LazyLock,
@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use rand::Rng;
 use serde::Serialize;
 use tracing::{span, Level, Span};
@@ -41,8 +42,82 @@ pub static SLOW_LOG_CONFIG: LazyLock<parking_lot::RwLock<SlowLogConfig>> =
 pub static SLOW_LOG_METRICS: LazyLock<Arc<SlowLogMetrics>> =
     LazyLock::new(|| Arc::new(SlowLogMetrics::new()));
 
+/// Global bounded history of the most recent slow queries.
+pub static SLOW_LOG_HISTORY: LazyLock<Mutex<SlowLogHistory>> =
+    LazyLock::new(|| Mutex::new(SlowLogHistory::new()));
+
+/// Bounded ring buffer of the most recent slow-query entries.
+#[derive(Debug, Default)]
+pub struct SlowLogHistory {
+    entries: VecDeque<SlowQueryEntry>,
+    next_id: u64,
+}
+
+impl SlowLogHistory {
+    /// Creates an empty history.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            entries: VecDeque::new(),
+            next_id: 0,
+        }
+    }
+
+    /// Appends `entry`, assigning it the next identifier and trimming the
+    /// buffer to `max_len` entries.
+    ///
+    /// Returns the entry with its assigned identifier. When `max_len` is zero
+    /// the entry is assigned an identifier but not retained.
+    pub fn push(
+        &mut self,
+        mut entry: SlowQueryEntry,
+        max_len: usize,
+    ) -> SlowQueryEntry {
+        entry.id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+
+        if max_len > 0 {
+            self.entries.push_back(entry.clone());
+            while self.entries.len() > max_len {
+                self.entries.pop_front();
+            }
+        }
+
+        entry
+    }
+
+    /// Returns up to `count` entries, newest first.
+    #[must_use]
+    pub fn get(
+        &self,
+        count: usize,
+    ) -> Vec<SlowQueryEntry> {
+        self.entries.iter().rev().take(count).cloned().collect()
+    }
+
+    /// Returns the number of retained entries.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` when no entries are retained.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Removes all retained entries.
+    ///
+    /// The identifier counter is not reset, so identifiers remain unique
+    /// across resets.
+    pub fn reset(&mut self) {
+        self.entries.clear();
+    }
+}
+
 /// Outcome of a tracked query.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum QueryResult {
     /// Query completed successfully.
@@ -71,6 +146,12 @@ pub struct SlowLogConfig {
 
     /// Maximum logged argument length.
     pub max_args_len: usize,
+
+    /// Maximum number of entries retained in the in-memory slow log.
+    ///
+    /// A value of `0` disables the in-memory history while still emitting
+    /// structured log entries.
+    pub max_len: usize,
 }
 
 /// Slow query metrics.
@@ -118,8 +199,10 @@ pub struct SlowQueryTracker {
 }
 
 /// Structured slow query entry for detailed logging.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SlowQueryEntry {
+    /// Monotonic identifier assigned by the in-memory history.
+    pub id: u64,
     /// Unix timestamp in seconds.
     pub timestamp: i64,
     /// Command name.
@@ -128,6 +211,8 @@ pub struct SlowQueryEntry {
     pub args: Vec<String>,
     /// Execution duration in milliseconds.
     pub duration_ms: u64,
+    /// Execution duration in microseconds.
+    pub duration_us: u64,
     /// Client address.
     pub client_addr: Option<String>,
     /// Affected key.
@@ -231,58 +316,66 @@ impl SlowQueryTracker {
         self
     }
 
-    /// Finishes tracking and logs the query if it is slow.
+    /// Finishes tracking and records the query if it is slow.
     pub fn finish(self) {
         let elapsed = self.start.elapsed();
-        let config = SLOW_LOG_CONFIG.read();
 
-        // Check the threshold (global or per-command).
-        let threshold = config
-            .command_thresholds
-            .get(&self.command)
-            .copied()
-            .unwrap_or(config.threshold);
+        // Copy the values needed after the lock is released so that building
+        // the entry does not re-enter the configuration lock.
+        let (threshold, sample_rate, max_len) = {
+            let config = SLOW_LOG_CONFIG.read();
+            let threshold = config
+                .command_thresholds
+                .get(&self.command)
+                .copied()
+                .unwrap_or(config.threshold);
+            (threshold, config.sample_rate, config.max_len)
+        };
 
-        if elapsed > threshold {
-            // Sampling check
-            if config.sample_rate < 1.0 {
-                let should_log = if config.sample_rate <= 0.0 {
-                    false
-                } else {
-                    rand::thread_rng().gen::<f64>() < config.sample_rate
-                };
-
-                if !should_log {
-                    SLOW_LOG_METRICS.record_sampled();
-
-                    return;
-                }
-            }
-
-            // Update the metrics.
-            SLOW_LOG_METRICS.record_slow_query(&self.command);
-
-            // Emit the slow query entry.
-            let mut entry = SlowQueryEntry::new(self.command.clone(), elapsed);
-            if !self.args.is_empty() {
-                entry = entry.with_args(self.args);
-            }
-            if let Some(addr) = self.client_addr {
-                entry = entry.with_client_addr(addr);
-            }
-            if let Some(k) = self.key {
-                entry = entry.with_key(k);
-            }
-            if let Some(sid) = self.slot_id {
-                entry = entry.with_slot_id(sid);
-            }
-            if let QueryResult::Error { message } = self.result {
-                entry = entry.with_error(message);
-            }
-
-            // Use SlowQueryEntry::log which serializes to JSON and emits a tracing::warn
-            entry.log();
+        if elapsed <= threshold {
+            return;
         }
+
+        // Sampling check.
+        if sample_rate < 1.0 {
+            let should_log = if sample_rate <= 0.0 {
+                false
+            } else {
+                rand::thread_rng().gen::<f64>() < sample_rate
+            };
+
+            if !should_log {
+                SLOW_LOG_METRICS.record_sampled();
+
+                return;
+            }
+        }
+
+        // Update the metrics.
+        SLOW_LOG_METRICS.record_slow_query(&self.command);
+
+        // Build, retain, and emit the slow query entry.
+        let mut entry = SlowQueryEntry::new(self.command.clone(), elapsed);
+        if !self.args.is_empty() {
+            entry = entry.with_args(self.args);
+        }
+        if let Some(addr) = self.client_addr {
+            entry = entry.with_client_addr(addr);
+        }
+        if let Some(k) = self.key {
+            entry = entry.with_key(k);
+        }
+        if let Some(sid) = self.slot_id {
+            entry = entry.with_slot_id(sid);
+        }
+        if let QueryResult::Error { message } = self.result {
+            entry = entry.with_error(message);
+        }
+
+        let entry = SLOW_LOG_HISTORY.lock().push(entry, max_len);
+
+        // Use SlowQueryEntry::log which serializes to JSON and emits a tracing::warn
+        entry.log();
     }
 }
 
@@ -294,15 +387,77 @@ impl SlowQueryEntry {
         duration: Duration,
     ) -> Self {
         Self {
+            id: 0,
             timestamp: chrono::Utc::now().timestamp(),
             command,
             args: Vec::new(),
-            duration_ms: duration.as_millis() as u64,
+            duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+            duration_us: u64::try_from(duration.as_micros()).unwrap_or(u64::MAX),
             client_addr: None,
             key: None,
             slot_id: None,
             result: QueryResult::Success,
         }
+    }
+
+    /// Returns the historical identifier assigned to this entry.
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Returns the command name.
+    #[must_use]
+    pub fn command(&self) -> &str {
+        &self.command
+    }
+
+    /// Returns the command arguments.
+    #[must_use]
+    pub fn args(&self) -> &[String] {
+        &self.args
+    }
+
+    /// Returns the Unix timestamp in seconds.
+    #[must_use]
+    pub const fn timestamp(&self) -> i64 {
+        self.timestamp
+    }
+
+    /// Returns the execution duration in milliseconds.
+    #[must_use]
+    pub const fn duration_ms(&self) -> u64 {
+        self.duration_ms
+    }
+
+    /// Returns the execution duration in microseconds.
+    #[must_use]
+    pub const fn duration_us(&self) -> u64 {
+        self.duration_us
+    }
+
+    /// Returns the client address, if one was recorded.
+    #[must_use]
+    pub fn client_addr(&self) -> Option<&str> {
+        self.client_addr.as_deref()
+    }
+
+    /// Returns the affected key, if one was recorded.
+    #[must_use]
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// Returns the cluster slot id, if one was recorded.
+    #[must_use]
+    pub const fn slot_id(&self) -> Option<u16> {
+        self.slot_id
+    }
+
+    /// Returns the query result.
+    #[must_use]
+    pub const fn result(&self) -> &QueryResult {
+        &self.result
     }
 
     /// Sets the command arguments, truncating overlong values.
@@ -313,16 +468,10 @@ impl SlowQueryEntry {
     ) -> Self {
         let config = SLOW_LOG_CONFIG.read();
 
-        // Truncate arguments that are too long.
+        // Truncate arguments that are too long on a UTF-8 character boundary.
         self.args = args
             .into_iter()
-            .map(|arg| {
-                if arg.len() > config.max_args_len {
-                    format!("{}...", &arg[..config.max_args_len])
-                } else {
-                    arg
-                }
-            })
+            .map(|arg| truncate_arg(arg, config.max_args_len))
             .collect();
         self
     }
@@ -388,8 +537,28 @@ impl Default for SlowLogConfig {
             command_thresholds: std::collections::HashMap::new(),
             enable_backtrace: false,
             max_args_len: 256,
+            max_len: 128,
         }
     }
+}
+
+/// Truncates `arg` to at most `max_len` bytes without splitting a UTF-8
+/// character, appending an ellipsis when truncation occurs.
+fn truncate_arg(
+    arg: String,
+    max_len: usize,
+) -> String {
+    if arg.len() <= max_len {
+        return arg;
+    }
+
+    // Keep at most `max_len` bytes without splitting a character.
+    let mut end = max_len;
+    while end > 0 && !arg.is_char_boundary(end) {
+        end -= 1;
+    }
+
+    format!("{}...", &arg[..end])
 }
 
 /// Replaces the global slow-query configuration.
@@ -419,6 +588,29 @@ pub fn set_command_threshold(
     config.command_thresholds.insert(command.into(), threshold);
 }
 
+/// Default number of entries returned by `SLOWLOG GET` when no count is given.
+pub const DEFAULT_SLOWLOG_GET_COUNT: usize = 10;
+
+/// Returns up to `count` slow-log entries, newest first.
+///
+/// When `count` is `None`, [`DEFAULT_SLOWLOG_GET_COUNT`] entries are returned.
+#[must_use]
+pub fn slowlog_get(count: Option<usize>) -> Vec<SlowQueryEntry> {
+    let count = count.unwrap_or(DEFAULT_SLOWLOG_GET_COUNT);
+    SLOW_LOG_HISTORY.lock().get(count)
+}
+
+/// Returns the number of entries retained in the slow log.
+#[must_use]
+pub fn slowlog_len() -> usize {
+    SLOW_LOG_HISTORY.lock().len()
+}
+
+/// Removes all entries from the slow log.
+pub fn slowlog_reset() {
+    SLOW_LOG_HISTORY.lock().reset();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Tests
 ////////////////////////////////////////////////////////////////////////////////
@@ -426,6 +618,8 @@ pub fn set_command_threshold(
 #[cfg(test)]
 mod tests {
     use std::{thread, time::Duration};
+
+    use serial_test::serial;
 
     use super::*;
 
@@ -443,9 +637,13 @@ mod tests {
         let mut counters = SLOW_LOG_METRICS.command_counters.lock();
 
         counters.clear();
+
+        // Reset the in-memory history.
+        *SLOW_LOG_HISTORY.lock() = SlowLogHistory::new();
     }
 
     #[test]
+    #[serial]
     fn test_slow_query_detection() {
         reset_globals();
 
@@ -475,6 +673,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_per_command_threshold() {
         reset_globals();
 
@@ -489,6 +688,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_slow_query_entry() {
         reset_globals();
 
@@ -505,6 +705,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_metrics_recording_and_command_counter() {
         reset_globals();
 
@@ -520,6 +721,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_slow_query_entry_error_and_truncation() {
         reset_globals();
 
@@ -543,6 +745,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_with_field_does_not_panic() {
         reset_globals();
 
@@ -554,5 +757,79 @@ mod tests {
 
         // Only check that nothing panics; metrics depend on `sample_rate`.
         let _ = get_metrics();
+    }
+
+    #[test]
+    #[serial]
+    fn test_history_is_bounded_and_newest_first() {
+        reset_globals();
+
+        let mut history = SlowLogHistory::new();
+        for i in 0..5 {
+            let entry = SlowQueryEntry::new(format!("CMD{i}"), Duration::from_millis(1));
+            history.push(entry, 3);
+        }
+
+        assert_eq!(history.len(), 3);
+        let entries = history.get(10);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].command(), "CMD4");
+        assert_eq!(entries[1].command(), "CMD3");
+        assert_eq!(entries[2].command(), "CMD2");
+        assert_eq!(entries[0].id(), 4);
+    }
+
+    #[test]
+    #[serial]
+    fn test_history_zero_max_len_keeps_nothing() {
+        let mut history = SlowLogHistory::new();
+
+        history.push(
+            SlowQueryEntry::new("NOPE".to_string(), Duration::from_millis(1)),
+            0,
+        );
+
+        assert!(history.is_empty());
+    }
+
+    #[test]
+    #[serial]
+    fn test_slowlog_global_get_len_reset() {
+        reset_globals();
+
+        let config = SlowLogConfig {
+            threshold: Duration::from_millis(1),
+            max_len: 2,
+            ..Default::default()
+        };
+        update_config(config);
+
+        for _ in 0..3 {
+            let tracker = SlowQueryTracker::new("SLOWLOG_TEST");
+            thread::sleep(Duration::from_millis(3));
+            tracker.finish();
+        }
+
+        assert_eq!(slowlog_len(), 2);
+        let entries = slowlog_get(Some(1));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].command(), "SLOWLOG_TEST");
+
+        slowlog_reset();
+        assert_eq!(slowlog_len(), 0);
+    }
+
+    #[test]
+    #[serial]
+    fn test_truncate_arg_is_char_boundary_safe() {
+        let truncated = truncate_arg("привет".to_string(), 3);
+
+        // The byte budget lands inside a two-byte character, so the function
+        // backs off to the previous boundary (one character, two bytes).
+        assert_eq!(truncated, "п...");
+        assert!(truncated.is_char_boundary(truncated.len()));
+
+        assert_eq!(truncate_arg("hello".to_string(), 2), "he...");
+        assert_eq!(truncate_arg("hi".to_string(), 2), "hi");
     }
 }

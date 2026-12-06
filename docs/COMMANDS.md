@@ -424,6 +424,44 @@ QUIT
 # connection closed
 ```
 
+### INFO
+
+Returns server, memory, and stats sections as a bulk string. Pass a section
+name (`server`, `memory`, `stats`) to limit the output. The `stats` section
+reports `total_commands_processed` since startup, and `memory` reports an
+approximate `used_memory`/`used_memory_human`.
+
+```zsh
+# nc
+INFO stats
+$...
+# Stats
+total_keys:1
+total_commands_processed:42
+```
+
+### SLOWLOG
+
+Inspects the bounded in-memory slow-query log. `GET` returns the most recent
+entries (newest first), `LEN` returns the number of retained entries, and
+`RESET` clears the log. `GET` accepts an optional count (default `10`).
+
+```zsh
+# nc
+SLOWLOG LEN
+:0
+
+SLOWLOG GET 10
+*0
+
+SLOWLOG RESET
++OK
+```
+
+Slow queries are recorded when their duration exceeds the
+`slowlog-log-slower-than` threshold (microseconds). At most `slowlog-max-len`
+entries are retained.
+
 ---
 
 ## Wire vs CLI output

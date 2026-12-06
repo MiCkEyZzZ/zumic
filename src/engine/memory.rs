@@ -65,6 +65,19 @@ impl InMemoryStore {
     }
 }
 
+/// Returns a cheap, approximate in-memory size of `value` in bytes.
+fn value_size(value: &Value) -> usize {
+    match value {
+        Value::Str(s) => s.len(),
+        Value::Int(_) | Value::Float(_) => std::mem::size_of::<i64>(),
+        Value::Bool(_) => 1,
+        Value::Null => 0,
+        Value::Array(items) => items.iter().map(|item| value_size(item) + 8).sum(),
+        Value::Set(members) => members.iter().map(|member| member.len() + 8).sum(),
+        other => std::mem::size_of_val(other),
+    }
+}
+
 impl Storage for InMemoryStore {
     fn set(
         &self,
@@ -526,6 +539,13 @@ impl Storage for InMemoryStore {
 
     fn dbsize(&self) -> StoreResult<usize> {
         Ok(self.data.len())
+    }
+
+    fn used_memory(&self) -> usize {
+        self.data
+            .iter()
+            .map(|entry| entry.key().len().saturating_add(value_size(entry.value())))
+            .sum()
     }
 
     fn save(&self) -> StoreResult<()> {

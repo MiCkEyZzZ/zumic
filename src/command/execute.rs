@@ -4,8 +4,6 @@
 //! [`Command`] as an enum containing the supported command implementations.
 //! Together, they provide a common interface for dispatching client requests.
 
-use std::time::Instant;
-
 use super::{
     pubsub::{PSubscribeCommand, PUnsubscribeCommand},
     AppendCommand, AuthCommand, BitCountCommand, BitOpCommand, BitPosCommand, DecrByCommand,
@@ -26,9 +24,9 @@ use super::{
 use crate::{
     command::{
         pubsub::{PubSubCommand, PublishCommand, SubscribeCommand, UnsubscribeCommand},
-        BgSaveCommand, DbSizeCommand, EchoCommand, InfoCommand, PingCommand, SaveCommand,
-        SelectCommand, ShutdownCommand, TimeCommand, TsAddCommand, TsCreateCommand, TsDelCommand,
-        TsGetCommand, TsRangeCommand,
+        record_command_processed, BgSaveCommand, DbSizeCommand, EchoCommand, InfoCommand,
+        PingCommand, SaveCommand, SelectCommand, ShutdownCommand, SlowLogCommand, TimeCommand,
+        TsAddCommand, TsCreateCommand, TsDelCommand, TsGetCommand, TsRangeCommand,
     },
     logging::slow_log::SlowQueryTracker,
     StorageEngine, StoreError, Value,
@@ -240,6 +238,8 @@ pub enum Command {
     DbSize(DbSizeCommand),
     /// Returns server information.
     Info(InfoCommand),
+    /// Inspects and resets the slow query log.
+    SlowLog(SlowLogCommand),
     /// Returns the server time.
     Time(TimeCommand),
     /// Selects a database.
@@ -370,6 +370,7 @@ impl Command {
             Command::Echo(_) => "ECHO",
             Command::DbSize(_) => "DBSIZE",
             Command::Info(_) => "INFO",
+            Command::SlowLog(_) => "SLOWLOG",
             Command::Time(_) => "TIME",
             Command::Select(_) => "SELECT",
             Command::Save(_) => "SAVE",
@@ -483,6 +484,7 @@ impl Command {
             Command::Echo(_) => None,
             Command::DbSize(_) => None,
             Command::Info(_) => None,
+            Command::SlowLog(_) => None,
             Command::Time(_) => None,
             Command::Select(_) => None,
             Command::Save(_) => None,
@@ -506,29 +508,20 @@ impl Command {
     }
 }
 
-impl CommandExecute for Command {
+impl Command {
     #[allow(clippy::too_many_lines)]
     #[allow(clippy::redundant_closure_for_method_calls)]
     #[allow(clippy::match_same_arms)]
-    /// Dispatches the command to its concrete implementation and tracks
-    /// execution time.
+    /// Dispatches the command to its concrete implementation without tracking.
     ///
     /// # Errors
     ///
     /// - Returns the error produced by the selected command implementation.
-    fn execute(
+    fn dispatch(
         &self,
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
-        let start = Instant::now();
-        let command_name = self.name();
-        let mut tracker = SlowQueryTracker::new(command_name);
-
-        if let Some(key) = self.key() {
-            tracker.with_field("key", String::from_utf8_lossy(key));
-        }
-
-        let result = match self {
+        match self {
             Command::Set(cmd) => cmd.execute(store),
             Command::Get(cmd) => cmd.execute(store),
             Command::Del(cmd) => cmd.execute(store),
@@ -613,6 +606,7 @@ impl CommandExecute for Command {
             Command::Echo(cmd) => cmd.execute(store),
             Command::DbSize(cmd) => cmd.execute(store),
             Command::Info(cmd) => cmd.execute(store),
+            Command::SlowLog(cmd) => cmd.execute(store),
             Command::Time(cmd) => cmd.execute(store),
             Command::Select(cmd) => cmd.execute(store),
             Command::Save(cmd) => cmd.execute(store),
@@ -632,21 +626,48 @@ impl CommandExecute for Command {
             Command::TsGet(cmd) => cmd.execute(store),
             Command::TsRange(cmd) => cmd.execute(store),
             Command::TsDel(cmd) => cmd.execute(store),
-        };
+        }
+    }
+}
 
-        match &result {
-            Ok(_) => {
-                tracker.with_field("result", "success");
-            }
-            Err(err) => {
-                tracker.with_field("result", "error");
-                tracker.with_field("error", format!("{err:?}"));
-            }
+/// Records the outcome of a command on `tracker`.
+fn record_tracker_result(
+    tracker: &mut SlowQueryTracker,
+    result: &Result<Value, StoreError>,
+) {
+    match result {
+        Ok(_) => {
+            tracker.with_field("result", "success");
+        }
+        Err(err) => {
+            tracker.with_field("result", "error");
+            tracker.with_field("error", format!("{err:?}"));
+        }
+    }
+}
+
+impl CommandExecute for Command {
+    /// Dispatches the command and records its execution in the slow query log.
+    ///
+    /// # Errors
+    ///
+    /// - Returns the error produced by the selected command implementation.
+    fn execute(
+        &self,
+        store: &mut StorageEngine,
+    ) -> Result<Value, StoreError> {
+        record_command_processed();
+
+        let mut tracker = SlowQueryTracker::new(self.name());
+
+        if let Some(key) = self.key() {
+            tracker.with_field("key", String::from_utf8_lossy(key));
         }
 
-        let elapsed_ms = start.elapsed().as_millis();
+        let result = self.dispatch(store);
 
-        tracker.with_field("duration_ms", format!("{elapsed_ms}"));
+        record_tracker_result(&mut tracker, &result);
+        tracker.finish();
 
         result
     }
@@ -702,9 +723,9 @@ impl CommandExecutor {
         command: &Command,
         store: &mut StorageEngine,
     ) -> Result<Value, StoreError> {
-        let start = Instant::now();
-        let command_name = command.name();
-        let mut tracker = SlowQueryTracker::new(command_name);
+        record_command_processed();
+
+        let mut tracker = SlowQueryTracker::new(command.name());
 
         if let Some(ref addr) = self.client_addr {
             tracker.with_field("client_addr", addr);
@@ -718,21 +739,9 @@ impl CommandExecutor {
             tracker.with_field("key", String::from_utf8_lossy(key));
         }
 
-        let result = command.execute(store);
-
-        match result {
-            Ok(_) => {
-                tracker.with_field("result", "success");
-            }
-            Err(ref e) => {
-                tracker.with_field("result", "error");
-                tracker.with_field("error", format!("{e:?}"));
-            }
-        }
-
-        let elapsed_ms = start.elapsed().as_millis();
-
-        tracker.with_field("duration_ms", format!("{elapsed_ms}"));
+        let result = command.dispatch(store);
+        record_tracker_result(&mut tracker, &result);
+        tracker.finish();
 
         result
     }

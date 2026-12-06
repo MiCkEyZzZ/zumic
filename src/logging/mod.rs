@@ -105,6 +105,7 @@ fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error
             .collect(),
         enable_backtrace: config.slow_log.enable_backtrace,
         max_args_len: config.slow_log.max_args_len,
+        max_len: config.slow_log.max_len,
     };
 
     slow_log::update_config(slow_config);

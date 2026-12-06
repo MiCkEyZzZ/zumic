@@ -107,6 +107,16 @@ const fn default_log_level_str() -> &'static str {
     "info"
 }
 
+/// Порог записи медленных команд по умолчанию, в микросекундах.
+const fn default_slowlog_log_slower_than() -> u64 {
+    100_000
+}
+
+/// Максимальный размер slow log по умолчанию.
+const fn default_slowlog_max_len() -> usize {
+    128
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Настройки
 ////////////////////////////////////////////////////////////////////////////////
@@ -176,6 +186,19 @@ pub struct Settings {
     /// ⚠️ **DEPRECATED**: используйте `logging.level`.
     #[serde(default = "default_log_level")]
     pub log_level: String,
+
+    /// Порог записи медленных команд в микросекундах (Redis-совместимое имя).
+    ///
+    /// Команды, выполняющиеся дольше этого порога, попадают в slow log.
+    #[serde(
+        rename = "slowlog-log-slower-than",
+        default = "default_slowlog_log_slower_than"
+    )]
+    pub slowlog_log_slower_than: u64,
+
+    /// Максимальное число записей, хранимых в slow log.
+    #[serde(rename = "slowlog-max-len", default = "default_slowlog_max_len")]
+    pub slowlog_max_len: usize,
 
     /// Количество потоков в пуле для асинхронных задач.
     #[serde(default = "num_cpus::get")]

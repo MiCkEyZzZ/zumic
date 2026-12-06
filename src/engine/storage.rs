@@ -120,6 +120,14 @@ pub trait Storage {
     /// # Errors
     fn dbsize(&self) -> StoreResult<usize>;
 
+    /// Returns an approximate number of bytes used by stored data.
+    ///
+    /// The default implementation reports zero; backends that can cheaply
+    /// estimate their footprint should override it.
+    fn used_memory(&self) -> usize {
+        0
+    }
+
     /// Persists the store state to disk (for persistent backends).
     ///
     /// # Errors
