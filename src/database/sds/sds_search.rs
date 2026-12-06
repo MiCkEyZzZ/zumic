@@ -1,58 +1,26 @@
-//! Поиск и разбиение [`Sds`].
+//! Byte-oriented search and splitting for [`Sds`].
 //!
-//! Все операции работают с сырыми байтами и не требуют валидного UTF-8, поэтому
-//! корректны и для бинарных данных.
+//! All operations work on raw bytes and do not require valid UTF-8. `find` and
+//! `rfind` return byte offsets, and an empty needle matches at offset `0` and
+//! `len` respectively. `split` and `splitn` never treat an empty separator as
+//! a match.
 //!
-//! # Пустой шаблон
-//!
-//! Семантика совпадает с `str::find` / `str::rfind` из стандартной
-//! библиотеки:
-//!
-//! | Вызов              | Результат   |
-//! |--------------------|-------------|
-//! | `starts_with(b"")` | `true`      |
-//! | `ends_with(b"")`   | `true`      |
-//! | `contains(b"")`    | `true`      |
-//! | `find(b"")`        | `Some(0)`   |
-//! | `rfind(b"")`       | `Some(len)` |
-//!
-//! Исключение — [`Sds::split`] и [`Sds::splitn`]: пустой разделитель никогда
-//! не срабатывает, строка возвращается целиком.
-//!
-//! # Затенение методов среза
-//!
-//! `Sds` реализует `Deref<Target = [u8]>`, а inherent-методы приоритетнее
-//! методов `[u8]`. Поэтому `contains`, `split`, `splitn` и `split_at` здесь
-//! затеняют одноимённые методы среза, у которых другие сигнатуры:
-//! `contains(&u8)`, `split(предикат)`, `split_at -> (&[u8], &[u8])`.
-//! Срезовые версии по-прежнему доступны через [`Sds::as_slice`].
-//!
-//! # Сложность
-//!
-//! Поиск подстроки использует фильтр по первому и последнему байту шаблона
-//! и `memcmp` для проверки кандидата: O(n) на типичных данных и O(n·m) в
-//! худшем случае (`n` — длина строки, `m` — длина шаблона). Только `std`,
-//! без внешних зависимостей; чтобы получить SIMD и линейную гарантию,
-//! достаточно заменить тела `find_bytes` / `rfind_bytes` на
-//! `memchr::memmem`.
+//! Inherent methods shadow their `[u8]` counterparts exposed through `Deref`;
+//! use [`Sds::as_slice`] to reach the slice versions. Substring search runs in
+//! O(n) on typical input and O(n·m) in the worst case.
 
 use std::iter::FusedIterator;
 
 use crate::Sds;
 
-/// Кол-во элементов `splitn` резервирует заранее. `n` приходит из ввода
-/// пользователя и может быть сколько угодно большим, поэтому ему нельзя
-/// доверять при выделении памяти.
-const SPLITIN_PREAALLOC: usize = 8;
+/// Number of parts `splitn` reserves up front; `n` is user-controlled and may
+/// be arbitrarily large.
+const SPLITN_PREAALLOC: usize = 8;
 
-/// Итератор по сегментам строки, разделённым заданным разделителем.
+/// An iterator over subsections of a string separated by a byte pattern.
 ///
-/// Создаётся методом [`Sds::split`]. Данные не копируются и ищутся слева
-/// направо.
-///
-/// Это именованный тип, а не `impl Iterator`: итератор заимствует и строку
-/// (`'a`), и разделитель (`'b`), a `impl Trait` в edition 2021 не захватывает
-/// безымянное время жизни аргумента.
+/// Created by [`Sds::split`]. The iterator borrows both the string (`'a`) and
+/// the separator (`'b`) and yields slices without copying.
 #[derive(Debug, Clone)]
 pub struct SdsSplit<'a, 'b> {
     rest: Option<&'a [u8]>,
@@ -94,20 +62,9 @@ impl<'a> Iterator for SdsSplit<'a, '_> {
 }
 
 impl Sds {
-    /// Проверяет, начинается ли строка с `prefix`.
+    /// Returns `true` if the string starts with `prefix`.
     ///
-    /// Пустой префикс подходит любой строке.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("hello world");
-    /// assert!(s.starts_with(b"hello"));
-    /// assert!(s.starts_with(b""));
-    /// assert!(!s.starts_with(b"world"));
-    /// ```
+    /// An empty prefix matches every string.
     #[must_use]
     pub fn starts_with(
         &self,
@@ -116,20 +73,9 @@ impl Sds {
         self.as_slice().starts_with(prefix)
     }
 
-    /// Проверяет, заканчивается ли строка на `suffix`.
+    /// Returns `true` if the string ends with `suffix`.
     ///
-    /// Пустой суффикс подходит любой строке.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("hello world");
-    /// assert!(s.ends_with(b"world"));
-    /// assert!(s.ends_with(b""));
-    /// assert!(!s.ends_with(b"hello"));
-    /// ```
+    /// An empty suffix matches every string.
     #[must_use]
     pub fn ends_with(
         &self,
@@ -138,22 +84,11 @@ impl Sds {
         self.as_slice().ends_with(suffix)
     }
 
-    /// Проверяет, содержит ли строка `needle` как подстроку.
+    /// Returns `true` if the string contains `needle`.
     ///
-    /// Пустой шаблон содержится в любой строке. Затеняет
-    /// `<[u8]>::contains(&u8)` — для поиска одного байта используйте
-    /// `needle = &[byte]` или `as_slice().contains(&byte)`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("hello world");
-    /// assert!(s.contains(b"lo wo"));
-    /// assert!(s.contains(b""));
-    /// assert!(!s.contains(b"xyz"));
-    /// ```
+    /// An empty needle matches every string. This shadows
+    /// `<[u8]>::contains(&u8)`; use `needle = &[byte]` or [`Sds::as_slice`] to
+    /// search for a single byte.
     #[must_use]
     pub fn contains(
         &self,
@@ -162,20 +97,9 @@ impl Sds {
         find_bytes(self.as_slice(), needle).is_some()
     }
 
-    /// Возвращает позицию первого вхождения `needle`.
+    /// Returns the byte offset of the first occurrence of `needle`.
     ///
-    /// Для пустого шаблона возвращает `Some(0)`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("abcabc");
-    /// assert_eq!(s.find(b"bc"), Some(1));
-    /// assert_eq!(s.find(b"xyz"), None);
-    /// assert_eq!(s.find(b""), Some(0));
-    /// ```
+    /// An empty needle returns `Some(0)`.
     #[must_use]
     pub fn find(
         &self,
@@ -184,20 +108,10 @@ impl Sds {
         find_bytes(self.as_slice(), needle)
     }
 
-    /// Возвращает позицию начала последнего вхождения `needle`.
+    /// Returns the byte offset of the last occurrence of `needle`.
     ///
-    /// Для пустого шаблона возвращает `Some(len)`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("abcabc");
-    /// assert_eq!(s.rfind(b"bc"), Some(4));
-    /// assert_eq!(s.rfind(b""), Some(6));
-    /// assert_eq!(Sds::from_str("aaaa").rfind(b"aa"), Some(2));
-    /// ```
+    /// An empty needle returns `Some(len)`. The returned offset is the start
+    /// of the match.
     #[must_use]
     pub fn rfind(
         &self,
@@ -206,26 +120,15 @@ impl Sds {
         rfind_bytes(self.as_slice(), needle)
     }
 
-    /// Разбивает строку на две по индексу `mid`: `[0, mid]` и `[mid, len]`.
+    /// Splits the string at `mid` into two owned values.
     ///
-    /// Обе половины — новые `Sds` (inline, если помещаются). Затеняет
-    /// `<[u8]>::split_at`, который возвращает срезы.
+    /// The returned halves are new [`Sds`] values; they do not share storage
+    /// with the original.
     ///
     /// # Panics
     ///
-    /// Паникует, если `mid > len()`. Для неподконтрольного ввода используйте
-    /// [`split_at_checked`](Sds::split_at_checked).
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("hello world");
-    /// let (head, tail) = s.split_at(5);
-    /// assert_eq!(head.as_slice(), b"hello");
-    /// assert_eq!(tail.as_slice(), b" world");
-    /// ```
+    /// Panics if `mid > self.len()`. Use [`Sds::split_at_checked`] for
+    /// untrusted input.
     #[must_use]
     pub fn split_at(
         &self,
@@ -237,18 +140,10 @@ impl Sds {
         }
     }
 
-    /// Как [`split_at`](Sds::split_at), но возвращает `None` вместо паники,
-    /// если `mid > len()`.
+    /// Splits the string at `mid`, returning `None` if `mid > self.len()`.
     ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("abc");
-    /// assert!(s.split_at_checked(3).is_some());
-    /// assert!(s.split_at_checked(4).is_none());
-    /// ```
+    /// The returned halves are new [`Sds`] values; they do not share storage
+    /// with the original.
     #[must_use]
     pub fn split_at_checked(
         &self,
@@ -263,27 +158,12 @@ impl Sds {
         Some((Sds::from_bytes(head), Sds::from_bytes(tail)))
     }
 
-    /// Ленивый итератор по сегментам, разделённым `sep`.
+    /// Returns an iterator over subsections separated by `sep`.
     ///
-    /// Семантика как у `str::split`: результат всегда содержит хотя бы один
-    /// сегмент; подряд идущие, ведущие и замыкающие разделители дают пустые
-    /// сегменты; разделители не пересекаются (`"aaa"` по `"aa"` →
-    /// `["", "a"]`). Пустой `sep` не срабатывает — возвращается вся строка.
-    ///
-    /// В отличие от Redis `sdssplitlen`, пустая строка даёт один пустой
-    /// сегмент, а не ноль токенов.
-    ///
-    /// Затеняет `<[u8]>::split(предикат)`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("a,b,,c");
-    /// let parts: Vec<&[u8]> = s.split(b",").collect();
-    /// assert_eq!(parts, [&b"a"[..], &b"b"[..], &b""[..], &b"c"[..]]);
-    /// ```
+    /// Adjacent, leading, and trailing separators produce empty subsections;
+    /// separators do not overlap. An empty `sep` yields the whole string, and
+    /// an empty string yields one empty subsection. This shadows
+    /// `<[u8]>::split(predicate)`.
     #[must_use]
     #[inline]
     pub fn split<'a, 'b>(
@@ -296,29 +176,11 @@ impl Sds {
         }
     }
 
-    /// Разбирает строку не более чем на `n` частей по `sep`.
+    /// Splits the string into at most `n` parts separated by `sep`.
     ///
-    /// Семантика как у `str::splitn`: выполняется не более `n - 1` разрезов,
-    /// а нерассечённый остаток становится последней частью.
-    ///
-    /// * `n == 0` — пустой `Vec`;
-    /// * `n == 1` — вся строка целиком;
-    /// * пустой `sep` не срабатывает — вся строка целиком.
-    ///
-    /// Каждая часть — новый `Sds` (inline, если помещается).
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use zumic::Sds;
-    ///
-    /// let s = Sds::from_str("a:b:c:d");
-    /// let parts = s.splitn(3, b":");
-    /// assert_eq!(parts.len(), 3);
-    /// assert_eq!(parts[0].as_slice(), b"a");
-    /// assert_eq!(parts[1].as_slice(), b"b");
-    /// assert_eq!(parts[2].as_slice(), b"c:d");
-    /// ```
+    /// At most `n - 1` splits are performed, and the unsplit remainder becomes
+    /// the last part. `n == 0` returns an empty vector; `n == 1` or an empty
+    /// `sep` returns the whole string. Each part is a new [`Sds`] value.
     #[must_use]
     pub fn splitn(
         &self,
@@ -329,7 +191,7 @@ impl Sds {
             return Vec::new();
         }
 
-        let mut parts = Vec::with_capacity(n.min(SPLITIN_PREAALLOC));
+        let mut parts = Vec::with_capacity(n.min(SPLITN_PREAALLOC));
         let mut rest = self.as_slice();
 
         // Не более `n - 1` разрезов, остаток всегда становится последней частью
@@ -351,11 +213,12 @@ impl Sds {
 
 impl FusedIterator for SdsSplit<'_, '_> {}
 
-/// Позиция первого (самого левого) вхождения `needle` в `haystack`.
+/// Returns the byte offset of the first occurrence of `needle` in `haystack`.
 ///
-/// Пустой шаблон находится в позиции `0`, шаблон длиннее строки не находится
-/// никогда. Вхождения могут пересекаться.
-fn find_bytes(
+/// An empty needle matches at offset `0`; a needle longer than the haystack
+/// never matches. Matches may overlap.
+#[must_use]
+pub fn find_bytes(
     haystack: &[u8],
     needle: &[u8],
 ) -> Option<usize> {
@@ -393,10 +256,10 @@ fn find_bytes(
     None
 }
 
-/// Позиция последнего (самого правого) вхождения `needle` в `haystack`.
+/// Returns the byte offset of the last occurrence of `needle` in `haystack`.
 ///
-/// Пустой шаблон находится в позиции `haystack.len()`, шаблон длиннее строки не
-/// находится никогда. Возвращается позиция *начала* вхождения.
+/// An empty needle matches at `haystack.len()`; a needle longer than the
+/// haystack never matches. The returned offset is the start of the match.
 fn rfind_bytes(
     haystack: &[u8],
     needle: &[u8],
@@ -429,7 +292,8 @@ fn rfind_bytes(
     None
 }
 
-/// Поиск разделителя: пустой разделитель не находится никогда.
+/// Returns the first occurrence of `sep`, treating an empty separator as no
+/// match.
 #[inline]
 fn find_sep(
     haystack: &[u8],
@@ -454,7 +318,8 @@ mod tests {
         Sds::from_str(s)
     }
 
-    /// Строка из `n` одинаковых байт (heap, если `n > INLINE_CAP`).
+    /// Returns a string of `n` copies of `byte`, stored on the heap when
+    /// `n > INLINE_CAP`.
     fn filled(
         byte: u8,
         n: usize,
@@ -493,7 +358,7 @@ mod tests {
         all
     }
 
-    /// Детерминированный ГПЧС (xorshift64*), чтобы не тянуть `rand`.
+    /// Deterministic xorshift64* generator, avoiding a dependency on `rand`.
     struct XorShift(u64);
 
     impl XorShift {
@@ -514,7 +379,7 @@ mod tests {
         }
     }
 
-    /// Сегменты `split` как `Vec<Vec<u8>>` — так их удобно сравнивать.
+    /// Returns `split` segments as `Vec<Vec<u8>>` for convenient comparison.
     fn split_vec(
         s: &Sds,
         sep: &[u8],

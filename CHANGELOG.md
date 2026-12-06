@@ -34,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `splitn` for splitting by byte separators.
     - Documented empty-needle/empty-separator semantics and added unit tests
       for edge cases (overlaps, binary data, inline/heap boundaries).
+  - Added transformation and manipulation operations for `Sds`
+    (`src/database/sds/sds_transform.rs`):
+    - `to_uppercase` / `to_lowercase` return copies with ASCII case conversion;
+      `make_uppercase` / `make_lowercase` perform in-place ASCII case changes
+      without allocations.
+    - `trim`, `trim_start`, and `trim_end` return copies with C-locale
+      whitespace removed (`space`, `\t`, `\n`, `\v`, `\f`, `\r`).
+    - `replace` performs non-overlapping left-to-right byte replacement,
+      precomputes result length (single allocation, or inline when it fits),
+      and returns a copy when `from` is empty.
+    - `set_range` writes bytes at an offset, filling gaps with zero bytes when
+      writing past the end.
+    - `get_range` returns a copy of a Redis-style `[start, end]` range with
+      negative-index support.
 
 - **database/dict**
   - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):
