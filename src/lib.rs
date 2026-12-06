@@ -74,10 +74,10 @@ pub use command::{
     RenameCommand, RenameNxCommand, SAddCommand, SCardCommand, SDiffCommand, SInterCommand,
     SIsMemberCommand, SMembersCommand, SPopCommand, SRandMemberCommand, SRemCommand, SUnionCommand,
     SaveCommand, SelectCommand, SetBitCommand, SetCommand, SetFloatCommand, SetNxCommand,
-    ShutdownCommand, StrLenCommand, TimeCommand, XAckCommand, XAddCommand, XDelCommand,
-    XGroupCreateCommand, XLenCommand, XRangeCommand, XReadCommand, XRevRangeCommand, XTrimCommand,
-    ZAddCommand, ZCardCommand, ZCountCommand, ZIncrByCommand, ZRangeCommand, ZRankCommand,
-    ZRemCommand, ZRevRangeCommand, ZRevRankCommand, ZScoreCommand,
+    ShutdownCommand, SlowLogCommand, SlowLogSubcommand, StrLenCommand, TimeCommand, XAckCommand,
+    XAddCommand, XDelCommand, XGroupCreateCommand, XLenCommand, XRangeCommand, XReadCommand,
+    XRevRangeCommand, XTrimCommand, ZAddCommand, ZCardCommand, ZCountCommand, ZIncrByCommand,
+    ZRangeCommand, ZRankCommand, ZRemCommand, ZRevRangeCommand, ZRevRankCommand, ZScoreCommand,
 };
 pub use config::settings::{Settings, StorageConfig, StorageType};
 pub use database::{

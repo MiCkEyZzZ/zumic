@@ -26,6 +26,8 @@ use tokio::{
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
+    command::server::record_command_processed,
+    logging::slow_log::SlowQueryTracker,
     network::{
         connection_registry::ConnectionRegistry,
         connection_state::{ConnectionInfo, ConnectionState},
@@ -636,31 +638,35 @@ impl ConnectionHandler {
         use crate::network::zsp::protocol::parser::parse_command;
 
         match parse_command(frame) {
-            Ok(store_cmd) => match execute_store_command(engine, store_cmd) {
-                Ok(resp_frame) => {
-                    let encoded = ZspEncoder::encode(&resp_frame)
-                        .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
-                    let bytes_sent = encoded.len() as u64;
+            Ok(store_cmd) => {
+                record_command_processed();
 
-                    timeout(config.write_timeout, writer.write_all(&encoded))
-                        .await
-                        .context("Write timeout")??;
-                    timeout(config.write_timeout, writer.flush())
-                        .await
-                        .context("Write timeout")??;
+                match execute_store_command(engine, store_cmd) {
+                    Ok(resp_frame) => {
+                        let encoded = ZspEncoder::encode(&resp_frame)
+                            .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
+                        let bytes_sent = encoded.len() as u64;
 
-                    connection_info.record_command(0, bytes_sent);
+                        timeout(config.write_timeout, writer.write_all(&encoded))
+                            .await
+                            .context("Write timeout")??;
+                        timeout(config.write_timeout, writer.flush())
+                            .await
+                            .context("Write timeout")??;
+
+                        connection_info.record_command(0, bytes_sent);
+                    }
+                    Err(e) => {
+                        connection_info.record_error();
+                        let err_frame = ZspFrame::FrameError(format!("ERR exec: {e}"));
+                        let enc = ZspEncoder::encode(&err_frame)
+                            .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
+                        timeout(config.write_timeout, writer.write_all(&enc))
+                            .await
+                            .context("Write timeout")??;
+                    }
                 }
-                Err(e) => {
-                    connection_info.record_error();
-                    let err_frame = ZspFrame::FrameError(format!("ERR exec: {e}"));
-                    let enc = ZspEncoder::encode(&err_frame)
-                        .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
-                    timeout(config.write_timeout, writer.write_all(&enc))
-                        .await
-                        .context("Write timeout")??;
-                }
-            },
+            }
             Err(e) => {
                 connection_info.record_error();
                 let err_frame = ZspFrame::FrameError(format!("ERR parse: {e}"));
@@ -734,6 +740,46 @@ fn execute_store_command(
     engine: &Arc<StorageEngine>,
     cmd: crate::StoreCommand,
 ) -> Result<ZspFrame<'static>, String> {
+    let mut tracker = SlowQueryTracker::new(cmd.name());
+
+    if let Some(key) = cmd.key() {
+        tracker.with_field("key", String::from_utf8_lossy(key));
+    }
+
+    let result = dispatch_store_command(engine, cmd);
+
+    match &result {
+        Ok(_) => {
+            tracker.with_field("result", "success");
+        }
+        Err(err) => {
+            tracker.with_field("result", "error");
+            tracker.with_field("error", err);
+        }
+    }
+
+    tracker.finish();
+
+    result
+}
+
+/// Converts an optional stored [`Value`] into a reply frame.
+fn optional_value_to_frame(value: Option<Value>) -> Result<ZspFrame<'static>, String> {
+    match value {
+        Some(Value::Str(s)) => Ok(ZspFrame::BulkString(Some(s.to_vec()))),
+        Some(Value::Int(i)) => Ok(ZspFrame::Integer(i)),
+        Some(Value::Float(f)) => Ok(ZspFrame::Float(f)),
+        Some(Value::Bool(b)) => Ok(ZspFrame::Bool(b)),
+        Some(_) => Err("ERR unsupported value type for GET".into()),
+        None => Ok(ZspFrame::BulkString(None)),
+    }
+}
+
+/// Dispatches a parsed store command to the storage engine.
+fn dispatch_store_command(
+    engine: &Arc<StorageEngine>,
+    cmd: crate::StoreCommand,
+) -> Result<ZspFrame<'static>, String> {
     match cmd {
         crate::StoreCommand::Set(c) => engine
             .set(&Sds::from(c.key.as_bytes()), c.value)
@@ -741,17 +787,10 @@ fn execute_store_command(
             .map_err(|e| e.to_string()),
 
         crate::StoreCommand::Get(c) => {
-            match engine
+            let value = engine
                 .get(&Sds::from(c.key.as_bytes()))
-                .map_err(|e| e.to_string())?
-            {
-                Some(Value::Str(s)) => Ok(ZspFrame::BulkString(Some(s.to_vec()))),
-                Some(Value::Int(i)) => Ok(ZspFrame::Integer(i)),
-                Some(Value::Float(f)) => Ok(ZspFrame::Float(f)),
-                Some(Value::Bool(b)) => Ok(ZspFrame::Bool(b)),
-                Some(_) => Err("ERR unsupported value type for GET".into()),
-                None => Ok(ZspFrame::BulkString(None)),
-            }
+                .map_err(|e| e.to_string())?;
+            optional_value_to_frame(value)
         }
 
         crate::StoreCommand::Del(c) => engine
@@ -829,6 +868,13 @@ fn execute_store_command(
             // TODO: implement auth
             Ok(ZspFrame::SimpleString(Cow::Owned("OK".into())))
         }
+
+        crate::StoreCommand::Info(c) => {
+            let value = c.render(engine).map_err(|e| e.to_string())?;
+            ZspFrame::try_from(value)
+        }
+
+        crate::StoreCommand::SlowLog(c) => ZspFrame::try_from(c.render()),
 
         _ => Ok(ZspFrame::FrameError("ERR unsupported command".into())),
     }

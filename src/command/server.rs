@@ -25,10 +25,17 @@
 
 use std::{
     fmt::Write as _,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{CommandExecute, Sds, StorageEngine, StoreError, Value};
+use crate::{
+    logging::slow_log::{slowlog_get, slowlog_len, slowlog_reset, SlowQueryEntry},
+    CommandExecute, Sds, StorageEngine, StoreError, Value,
+};
+
+/// Total number of commands processed since the process started.
+static TOTAL_COMMANDS_PROCESSED: AtomicU64 = AtomicU64::new(0);
 
 /// Checks the server connection and optionally returns a custom response.
 #[derive(Debug)]
@@ -103,45 +110,197 @@ pub struct InfoCommand {
     pub section: Option<String>,
 }
 
-impl CommandExecute for InfoCommand {
-    fn execute(
+impl InfoCommand {
+    /// Renders the requested information section against `store`.
+    ///
+    /// # Errors
+    ///
+    /// - `StoreError::InvalidArgument` if an unknown section is requested.
+    pub fn render(
         &self,
-        store: &mut crate::StorageEngine,
-    ) -> Result<crate::Value, crate::StoreError> {
+        store: &StorageEngine,
+    ) -> Result<Value, StoreError> {
         let mut info = String::new();
 
         match self.section.as_deref() {
-            Some("server") | None => {
-                info.push_str("# Server\r\n");
-                info.push_str("zumic_version:0.4.0\r\n");
-                info.push_str("zumic_mode:standalone\r\n");
-                info.push_str("os:Linux\r\n");
-                info.push_str("arch_bits:64\r\n");
-            }
-            Some("memory") => {
-                info.push_str("# Memory\r\n");
-                info.push_str("used_memory:0\r\n");
-                info.push_str("used_memory_human:0B\r\n");
-            }
-            Some("stats") => {
-                info.push_str("# Stats\r\n");
-
-                let dbsize = store.dbsize().unwrap_or(0);
-
-                writeln!(info, "total_keys:{dbsize}\r").expect("writing to String cannot fail");
-                info.push_str("total_commands_processed:0\r\n");
-            }
+            Some("server") => Self::push_server(&mut info),
+            Some("memory") => Self::push_memory(&mut info, store),
+            Some("stats") => Self::push_stats(&mut info, store),
             Some(section) => {
                 return Err(StoreError::InvalidArgument(format!(
                     "Unknown section: {section}"
                 )));
             }
+            None => {
+                Self::push_server(&mut info);
+                Self::push_memory(&mut info, store);
+                Self::push_stats(&mut info, store);
+            }
         }
+
         Ok(Value::Str(Sds::from_str(&info)))
+    }
+
+    /// Appends the `Server` section.
+    fn push_server(info: &mut String) {
+        info.push_str("# Server\r\n");
+        writeln!(info, "zumic_version:{}", env!("CARGO_PKG_VERSION"))
+            .expect("writing to String cannot fail");
+        info.push_str("zumic_mode:standalone\r\n");
+        writeln!(info, "os:{}", std::env::consts::OS).expect("writing to String cannot fail");
+        writeln!(info, "arch_bits:{}", usize::BITS).expect("writing to String cannot fail");
+    }
+
+    /// Appends the `Memory` section.
+    fn push_memory(
+        info: &mut String,
+        store: &StorageEngine,
+    ) {
+        let used_memory = store.used_memory();
+
+        info.push_str("# Memory\r\n");
+        writeln!(info, "used_memory:{used_memory}").expect("writing to String cannot fail");
+        writeln!(info, "used_memory_human:{}", format_bytes(used_memory))
+            .expect("writing to String cannot fail");
+    }
+
+    /// Appends the `Stats` section.
+    fn push_stats(
+        info: &mut String,
+        store: &StorageEngine,
+    ) {
+        let dbsize = store.dbsize().unwrap_or(0);
+
+        info.push_str("# Stats\r\n");
+        writeln!(info, "total_keys:{dbsize}").expect("writing to String cannot fail");
+        writeln!(
+            info,
+            "total_commands_processed:{}",
+            total_commands_processed()
+        )
+        .expect("writing to String cannot fail");
+    }
+}
+
+impl CommandExecute for InfoCommand {
+    fn execute(
+        &self,
+        store: &mut crate::StorageEngine,
+    ) -> Result<crate::Value, crate::StoreError> {
+        self.render(store)
     }
 
     fn command_name(&self) -> &'static str {
         "INFO"
+    }
+}
+
+/// Subcommand accepted by [`SlowLogCommand`].
+#[derive(Debug)]
+pub enum SlowLogSubcommand {
+    /// Returns the most recent entries, optionally limited by a count.
+    Get(Option<usize>),
+
+    /// Returns the number of retained entries.
+    Len,
+
+    /// Removes all retained entries.
+    Reset,
+}
+
+/// Inspects and resets the in-memory slow query log.
+#[derive(Debug)]
+pub struct SlowLogCommand {
+    /// Operation to perform.
+    pub subcommand: SlowLogSubcommand,
+}
+
+impl SlowLogCommand {
+    /// Renders the subcommand result as a [`Value`].
+    #[must_use]
+    pub fn render(&self) -> Value {
+        match self.subcommand {
+            SlowLogSubcommand::Get(count) => Value::Array(
+                slowlog_get(count)
+                    .iter()
+                    .map(slowlog_entry_to_value)
+                    .collect(),
+            ),
+            SlowLogSubcommand::Len => Value::Int(i64::try_from(slowlog_len()).unwrap_or(i64::MAX)),
+            SlowLogSubcommand::Reset => {
+                slowlog_reset();
+                Value::Str(Sds::from_str("OK"))
+            }
+        }
+    }
+}
+
+impl CommandExecute for SlowLogCommand {
+    fn execute(
+        &self,
+        _store: &mut StorageEngine,
+    ) -> Result<Value, StoreError> {
+        Ok(self.render())
+    }
+
+    fn command_name(&self) -> &'static str {
+        "SLOWLOG"
+    }
+}
+
+/// Converts a slow-log entry into the Redis-compatible reply shape:
+/// `[id, timestamp, duration_us, [command, args...], client_addr, key]`.
+fn slowlog_entry_to_value(entry: &SlowQueryEntry) -> Value {
+    let mut args = Vec::with_capacity(entry.args().len() + 1);
+    args.push(Value::Str(Sds::from_str(entry.command())));
+    args.extend(
+        entry
+            .args()
+            .iter()
+            .map(|arg| Value::Str(Sds::from_str(arg))),
+    );
+
+    Value::Array(vec![
+        Value::Int(i64::try_from(entry.id()).unwrap_or(i64::MAX)),
+        Value::Int(entry.timestamp()),
+        Value::Int(i64::try_from(entry.duration_us()).unwrap_or(i64::MAX)),
+        Value::Array(args),
+        entry
+            .client_addr()
+            .map_or(Value::Null, |addr| Value::Str(Sds::from_str(addr))),
+        entry
+            .key()
+            .map_or(Value::Null, |key| Value::Str(Sds::from_str(key))),
+    ])
+}
+
+/// Records that one more command has been processed.
+pub fn record_command_processed() {
+    TOTAL_COMMANDS_PROCESSED.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Returns the total number of commands processed since startup.
+#[must_use]
+pub fn total_commands_processed() -> u64 {
+    TOTAL_COMMANDS_PROCESSED.load(Ordering::Relaxed)
+}
+
+/// Formats a byte count using binary units.
+fn format_bytes(bytes: usize) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+
+    let bytes_f = bytes as f64;
+
+    if bytes_f >= GIB {
+        format!("{:.2}G", bytes_f / GIB)
+    } else if bytes_f >= MIB {
+        format!("{:.2}M", bytes_f / MIB)
+    } else if bytes_f >= KIB {
+        format!("{:.2}K", bytes_f / KIB)
+    } else {
+        format!("{bytes}B")
     }
 }
 
@@ -261,5 +420,137 @@ impl CommandExecute for ShutdownCommand {
 
     fn command_name(&self) -> &'static str {
         "SHUTDOWN"
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use serial_test::serial;
+
+    use super::*;
+    use crate::{
+        logging::slow_log::{slowlog_reset, SlowQueryEntry, SLOW_LOG_HISTORY},
+        InMemoryStore,
+    };
+
+    fn info_text(cmd: &InfoCommand) -> String {
+        let store = StorageEngine::Memory(InMemoryStore::new());
+
+        match cmd.render(&store).unwrap() {
+            Value::Str(s) => s.as_str().unwrap().to_string(),
+            other => panic!("expected a string reply, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_info_reports_real_version_and_stats() {
+        let text = info_text(&InfoCommand { section: None });
+
+        assert!(text.contains(&format!("zumic_version:{}", env!("CARGO_PKG_VERSION"))));
+        assert!(text.contains("# Memory\r\n"));
+        assert!(text.contains("used_memory:"));
+        assert!(text.contains("total_commands_processed:"));
+        assert!(!text.contains("zumic_version:0.4.0"));
+    }
+
+    #[test]
+    fn test_info_memory_reflects_stored_data() {
+        let store = StorageEngine::Memory(InMemoryStore::new());
+        store
+            .set(&Sds::from_str("key"), Value::Str(Sds::from_str("value")))
+            .unwrap();
+
+        assert!(store.used_memory() > 0);
+
+        let cmd = InfoCommand {
+            section: Some("memory".to_string()),
+        };
+        let text = match cmd.render(&store).unwrap() {
+            Value::Str(s) => s.as_str().unwrap().to_string(),
+            other => panic!("expected a string reply, got {other:?}"),
+        };
+
+        assert!(text.contains("# Memory\r\n"));
+        assert!(!text.contains("# Stats\r\n"));
+    }
+
+    #[test]
+    fn test_info_unknown_section_is_rejected() {
+        let store = StorageEngine::Memory(InMemoryStore::new());
+        let cmd = InfoCommand {
+            section: Some("bogus".to_string()),
+        };
+
+        assert!(matches!(
+            cmd.render(&store),
+            Err(StoreError::InvalidArgument(_))
+        ));
+    }
+
+    #[test]
+    #[serial]
+    fn test_slowlog_len_and_reset() {
+        slowlog_reset();
+
+        assert_eq!(
+            SlowLogCommand {
+                subcommand: SlowLogSubcommand::Len
+            }
+            .render(),
+            Value::Int(0)
+        );
+
+        let entry = SlowQueryEntry::new("GET".to_string(), Duration::from_millis(5));
+        SLOW_LOG_HISTORY.lock().push(entry, 10);
+
+        assert_eq!(
+            SlowLogCommand {
+                subcommand: SlowLogSubcommand::Len
+            }
+            .render(),
+            Value::Int(1)
+        );
+
+        assert_eq!(
+            SlowLogCommand {
+                subcommand: SlowLogSubcommand::Reset
+            }
+            .render(),
+            Value::Str(Sds::from_str("OK"))
+        );
+        assert_eq!(
+            SlowLogCommand {
+                subcommand: SlowLogSubcommand::Len
+            }
+            .render(),
+            Value::Int(0)
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn test_slowlog_get_returns_entries() {
+        slowlog_reset();
+
+        let entry = SlowQueryEntry::new("GET".to_string(), Duration::from_millis(5));
+        SLOW_LOG_HISTORY.lock().push(entry, 10);
+
+        let reply = SlowLogCommand {
+            subcommand: SlowLogSubcommand::Get(Some(10)),
+        }
+        .render();
+
+        match reply {
+            Value::Array(entries) => assert_eq!(entries.len(), 1),
+            other => panic!("expected an array reply, got {other:?}"),
+        }
+
+        slowlog_reset();
     }
 }

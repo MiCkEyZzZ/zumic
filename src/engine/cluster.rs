@@ -623,6 +623,14 @@ impl Storage for InClusterStore {
         Ok(total)
     }
 
+    /// Returns the total approximate memory used across all shards.
+    fn used_memory(&self) -> usize {
+        self.shards
+            .iter()
+            .map(|shard| shard.used_memory())
+            .fold(0usize, usize::saturating_add)
+    }
+
     /// Saves all shards to persistence.
     fn save(&self) -> StoreResult<()> {
         let mut any_saved = false;

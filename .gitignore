@@ -36,6 +36,7 @@ zumic.conf
 *.zdb
 *.aof
 *.rdb
+*.txt
 
 # Misc
 debug/

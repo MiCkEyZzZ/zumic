@@ -33,6 +33,14 @@ async fn run_server() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("Failed to initialize logging: {e}"))?
         .with_flush_timeout(Duration::from_secs(10));
 
+    // Apply the Redis-compatible top-level slow-log keys. These take
+    // precedence over the legacy `[logging.slow_log]` threshold.
+    let mut slow_log_config = logging::slow_log::get_config();
+
+    slow_log_config.threshold = Duration::from_micros(settings.slowlog_log_slower_than);
+    slow_log_config.max_len = settings.slowlog_max_len;
+    logging::slow_log::update_config(slow_log_config);
+
     let storage_type_str = match settings.storage_type {
         StorageType::Memory => "in-memory",
         StorageType::Persistent => "persistent",

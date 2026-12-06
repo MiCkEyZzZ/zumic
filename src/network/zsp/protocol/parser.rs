@@ -3,8 +3,8 @@
 use crate::{
     zsp::{command::Command as ZSPCommand, zsp_types::ZspFrame, PubSubMessage},
     AuthCommand, DecrByCommand, DecrCommand, DelCommand, GetCommand, IncrByCommand, IncrCommand,
-    MGetCommand, MSetCommand, ParseError, RenameCommand, RenameNxCommand, Sds, SetCommand,
-    SetNxCommand, StoreCommand, Value,
+    InfoCommand, MGetCommand, MSetCommand, ParseError, RenameCommand, RenameNxCommand, Sds,
+    SetCommand, SetNxCommand, SlowLogCommand, SlowLogSubcommand, StoreCommand, Value,
 };
 
 /// [`RawCommand`] → [`ExeCommand`]
@@ -42,6 +42,17 @@ impl IntoExecutable for ZSPCommand {
                 user: user.unwrap(),
                 pass,
             })),
+            ZSPCommand::Info { section } => Ok(StoreCommand::Info(InfoCommand { section })),
+            ZSPCommand::SlowLog { subcommand, count } => {
+                let subcommand = match subcommand.as_str() {
+                    "get" => SlowLogSubcommand::Get(count),
+                    "len" => SlowLogSubcommand::Len,
+                    "reset" => SlowLogSubcommand::Reset,
+                    _ => return Err(ParseError::UnknownCommand),
+                };
+
+                Ok(StoreCommand::SlowLog(SlowLogCommand { subcommand }))
+            }
 
             // Pub/Sub placeholders.
             ZSPCommand::Publish { .. } => Err(ParseError::UnknownCommand),
@@ -235,6 +246,42 @@ fn parse_from_str_command(
                 _ => Err(ParseError::WrongArgCount("AUTH", 1)),
             }
         }
+        "info" => {
+            let section = match items.get(1) {
+                Some(frame) => Some(parse_key(frame, "INFO")?),
+                None => None,
+            };
+
+            if items.len() > 2 {
+                return Err(ParseError::WrongArgCount("INFO", 1));
+            }
+
+            Ok(ZSPCommand::Info { section })
+        }
+        "slowlog" => {
+            let subcommand = parse_key(
+                items
+                    .get(1)
+                    .ok_or(ParseError::WrongArgCount("SLOWLOG", 1))?,
+                "SLOWLOG",
+            )?
+            .to_ascii_lowercase();
+
+            let count = match (subcommand.as_str(), items.get(2)) {
+                ("get", Some(frame)) => Some(parse_usize(frame, "SLOWLOG")?),
+                ("get" | "len" | "reset", None) => None,
+                ("len" | "reset", Some(_)) => {
+                    return Err(ParseError::WrongArgCount("SLOWLOG", 1));
+                }
+                _ => return Err(ParseError::UnknownCommand),
+            };
+
+            if items.len() > 3 {
+                return Err(ParseError::WrongArgCount("SLOWLOG", 2));
+            }
+
+            Ok(ZSPCommand::SlowLog { subcommand, count })
+        }
         "subscribe" => {
             if items.len() < 2 {
                 return Err(ParseError::WrongArgCount("SUBSCRIBE", 1));
@@ -337,6 +384,25 @@ fn parse_string_data(
         }
         _ => Err(ParseError::InvalidValueType(cmd)),
     }
+}
+
+fn parse_usize(
+    frame: &ZspFrame,
+    cmd: &'static str,
+) -> Result<usize, ParseError> {
+    let parsed = match frame {
+        ZspFrame::Integer(n) => u64::try_from(*n).map_err(|_| ParseError::InvalidValueType(cmd))?,
+        ZspFrame::SimpleString(s) => s
+            .parse::<u64>()
+            .map_err(|_| ParseError::InvalidValueType(cmd))?,
+        ZspFrame::BulkString(Some(bytes)) => String::from_utf8(bytes.clone())
+            .map_err(|_| ParseError::InvalidUtf8)?
+            .parse::<u64>()
+            .map_err(|_| ParseError::InvalidValueType(cmd))?,
+        _ => return Err(ParseError::InvalidValueType(cmd)),
+    };
+
+    usize::try_from(parsed).map_err(|_| ParseError::InvalidValueType(cmd))
 }
 
 fn parse_key(
@@ -531,5 +597,84 @@ mod tests {
             }
             _ => panic!("Expected SetCommand"),
         }
+    }
+
+    #[test]
+    fn test_parse_info_without_section() {
+        let frame = ZspFrame::Array(vec![ZspFrame::SimpleString(Cow::Borrowed("INFO"))]);
+
+        let cmd = parse_command(frame).unwrap();
+
+        match cmd {
+            StoreCommand::Info(info) => assert!(info.section.is_none()),
+            _ => panic!("Expected InfoCommand"),
+        }
+    }
+
+    #[test]
+    fn test_parse_info_with_section() {
+        let frame = ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("INFO")),
+            ZspFrame::SimpleString(Cow::Borrowed("stats")),
+        ]);
+
+        let cmd = parse_command(frame).unwrap();
+
+        match cmd {
+            StoreCommand::Info(info) => assert_eq!(info.section.as_deref(), Some("stats")),
+            _ => panic!("Expected InfoCommand"),
+        }
+    }
+
+    #[test]
+    fn test_parse_slowlog_get_with_count() {
+        let frame = ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("SLOWLOG")),
+            ZspFrame::SimpleString(Cow::Borrowed("GET")),
+            ZspFrame::Integer(5),
+        ]);
+
+        let cmd = parse_command(frame).unwrap();
+
+        match cmd {
+            StoreCommand::SlowLog(slow) => match slow.subcommand {
+                SlowLogSubcommand::Get(count) => assert_eq!(count, Some(5)),
+                _ => panic!("Expected SLOWLOG GET"),
+            },
+            _ => panic!("Expected SlowLogCommand"),
+        }
+    }
+
+    #[test]
+    fn test_parse_slowlog_len_and_reset() {
+        for name in ["LEN", "RESET"] {
+            let frame = ZspFrame::Array(vec![
+                ZspFrame::SimpleString(Cow::Borrowed("SLOWLOG")),
+                ZspFrame::SimpleString(Cow::Borrowed(name)),
+            ]);
+
+            let cmd = parse_command(frame).unwrap();
+
+            match cmd {
+                StoreCommand::SlowLog(slow) => match (name, slow.subcommand) {
+                    ("LEN", SlowLogSubcommand::Len) | ("RESET", SlowLogSubcommand::Reset) => {}
+                    _ => panic!("Unexpected SLOWLOG subcommand for {name}"),
+                },
+                _ => panic!("Expected SlowLogCommand"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_parse_slowlog_unknown_subcommand() {
+        let frame = ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("SLOWLOG")),
+            ZspFrame::SimpleString(Cow::Borrowed("NOPE")),
+        ]);
+
+        assert!(matches!(
+            parse_command(frame),
+            Err(ParseError::UnknownCommand)
+        ));
     }
 }

@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **observability/slowlog**
+  - Added a bounded in-memory slow query history (`SlowLogHistory`) with
+    monotonic IDs and a global ring buffer.
+  - Added `SLOWLOG GET [count]`, `SLOWLOG LEN`, and `SLOWLOG RESET` command
+    support (command dispatcher and ZSP protocol/parser paths).
+  - Added Redis-compatible config keys `slowlog-log-slower-than`
+    (microseconds) and `slowlog-max-len`, applied at startup to slow log
+    configuration.
+- **observability/info**
+  - `INFO server` now reports the crate version from `CARGO_PKG_VERSION`.
+  - `INFO stats` now reports a real global `total_commands_processed`
+    counter.
+  - `INFO memory` now reports real `used_memory` and `used_memory_human`
+    values from the storage engine.
+
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
     - `Sds::from_i64` and `Sds::from_u64` format integers directly into
@@ -51,6 +66,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added unit tests for transform/range operations (case conversion
       parity, embedded `\0` binary safety, `get_range` edge cases, and
       inline/heap representation coverage).
+
+### Changed
+
+- **config/logging**
+  - Extended slow log configuration with in-memory history size (`max_len`)
+    and startup wiring for slowlog settings.
+- **docs**
+  - Updated command documentation for `INFO` and `SLOWLOG`.
+
+### Fixed
+
+- **observability/slowlog**
+  - Fixed slow query tracking so command execution records processed commands
+    and invokes `SlowQueryTracker::finish()` on command dispatcher and
+    ZSP/network execution paths, allowing slow queries to be recorded.
+  - Added unit tests covering slow log history/ring buffer behavior,
+    `SLOWLOG` subcommands, and `INFO` output.
 
 - **database/dict**
   - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):

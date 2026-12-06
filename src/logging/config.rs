@@ -195,6 +195,9 @@ pub struct SlowLogConfig {
     /// Maximum logged argument length.
     #[serde(default = "default_max_args")]
     pub max_args_len: usize,
+    /// Maximum number of entries retained in the in-memory slow log.
+    #[serde(default = "default_slow_max_len")]
+    pub max_len: usize,
 }
 
 impl LoggingConfig {
@@ -431,6 +434,7 @@ impl Default for SlowLogConfig {
             command_thresholds: HashMap::new(),
             enable_backtrace: false,
             max_args_len: 256,
+            max_len: 128,
         }
     }
 }
@@ -499,6 +503,11 @@ const fn default_sample_rate() -> f64 {
 /// Returns the default maximum logged argument length.
 const fn default_max_args() -> usize {
     256
+}
+
+/// Returns the default maximum number of retained slow-log entries.
+const fn default_slow_max_len() -> usize {
+    128
 }
 
 ////////////////////////////////////////////////////////////////////////////////

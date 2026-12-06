@@ -130,6 +130,21 @@ pub enum Command {
         /// Message payload and its representation.
         message: PubSubMessage,
     },
+
+    /// Returns server information, optionally for a single section.
+    Info {
+        /// Section to return, or `None` for all sections.
+        section: Option<String>,
+    },
+
+    /// Inspects or resets the slow query log.
+    SlowLog {
+        /// Subcommand name: `get`, `len`, or `reset`.
+        subcommand: String,
+
+        /// Optional count for `get`.
+        count: Option<usize>,
+    },
 }
 
 /// Represents the payload of a publish/subscribe message.
@@ -178,6 +193,9 @@ impl Command {
             Command::Subscribe { .. } => "subscribe",
             Command::Unsubscribe { .. } => "unsubscribe",
             Command::Publish { .. } => "publish",
+            // Introspection commands.
+            Command::Info { .. } => "info",
+            Command::SlowLog { .. } => "slowlog",
         }
     }
 }
