@@ -254,7 +254,7 @@ fn replace_segments<F: FnMut(&[u8])>(
     to: &[u8],
     mut sink: F,
 ) {
-    debug_assert_ne!(from, []);
+    debug_assert_ne!(from, &[] as &[u8]);
 
     let mut rest = haystack;
 
