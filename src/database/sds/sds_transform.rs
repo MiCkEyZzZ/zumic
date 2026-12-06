@@ -1207,4 +1207,136 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn test_case_conversion_parity_in_place_and_copy_inline_and_heap() {
+        let inputs = [
+            Sds::from_bytes(b"MiXeD Case 123"),
+            Sds::from_bytes(b""),
+            Sds::from_bytes([0x00u8, b'a', 0xFF, b'Z', b'\0', b'm']),
+            filled(b'a', Sds::INLINE_CAP - 1),
+            filled(b'Z', Sds::INLINE_CAP),
+            filled(b'm', Sds::INLINE_CAP + 16),
+        ];
+
+        for s in inputs {
+            let up_copy = s.to_uppercase();
+            let mut up_in_place = s.clone();
+
+            up_in_place.make_uppercase();
+
+            assert_eq!(up_in_place, up_copy);
+            assert_eq!(up_in_place.len(), s.len());
+
+            assert_canonical(&up_in_place);
+            assert_canonical(&up_copy);
+
+            let low_copy = s.to_lowercase();
+            let mut low_in_place = s.clone();
+
+            low_in_place.make_lowercase();
+
+            assert_eq!(low_in_place, low_copy);
+            assert_eq!(low_in_place.len(), s.len());
+
+            assert_canonical(&low_in_place);
+            assert_canonical(&low_copy);
+        }
+    }
+
+    #[test]
+    fn test_embedded_nul_is_binary_safe() {
+        let s = Sds::from_bytes([b'A', 0x00, b'b', b'C', 0x00]);
+
+        assert_eq!(s.to_uppercase().as_slice(), &[b'A', 0x00, b'B', b'C', 0x00]);
+
+        let mut in_place = s.clone();
+
+        in_place.make_lowercase();
+
+        assert_eq!(in_place.as_slice(), &[b'a', 0x00, b'b', b'c', 0x00]);
+        assert_eq!(sds(" \0a\0 ").trim().as_slice(), b"\0a\0");
+        assert_eq!(
+            Sds::from_bytes([b'a', 0x00, b'a'])
+                .replace(b"a", b"BB")
+                .as_slice(),
+            &[b'B', b'B', 0x00, b'B', b'B']
+        );
+
+        let ranged = Sds::from_bytes([b'x', 0x00, b'y', b'z']);
+
+        assert_eq!(ranged.get_range(1, 2).as_slice(), &[0x00, b'y']);
+
+        let mut with_gap = Sds::from_bytes([b'A', 0x00, b'B']);
+
+        with_gap.set_range(1, &[0xFF, 0x00]);
+
+        assert_eq!(with_gap.as_slice(), &[b'A', 0xFF, 0x00]);
+    }
+
+    #[test]
+    fn test_get_range_single_byte_and_full_range() {
+        let one = sds("X");
+
+        assert_eq!(one.get_range(0, 0).as_slice(), b"X");
+        assert_eq!(one.get_range(-1, -1).as_slice(), b"X");
+        assert_eq!(one.get_range(0, -1).as_slice(), b"X");
+        assert!(one.get_range(1, 1).is_empty());
+
+        let s = sds("Hello");
+
+        assert_eq!(s.get_range(0, -1).as_slice(), b"Hello");
+    }
+
+    #[test]
+    fn test_transform_operations_cover_inline_and_heap_representations() {
+        let inputs = [
+            sds("  MiXeD  "),
+            Sds::from_bytes(b" \tinner\t "),
+            filled(b'a', Sds::INLINE_CAP - 2),
+            filled(b'b', Sds::INLINE_CAP + 8),
+        ];
+
+        for input in inputs {
+            let up = input.to_uppercase();
+            let low = input.to_lowercase();
+            let trimmed = input.trim();
+            let replaced = input.replace(b"a", b"XY");
+            let range = input.get_range(0, -1);
+
+            for out in [&up, &low, &trimmed, &replaced, &range] {
+                assert_canonical(out);
+            }
+
+            assert_eq!(range, input);
+
+            let mut in_place = input.clone();
+            let ptr_before = in_place.as_slice().as_ptr();
+            let was_inline = in_place.is_inline();
+
+            in_place.make_uppercase();
+
+            assert_eq!(in_place.as_slice().as_ptr(), ptr_before);
+            assert_eq!(in_place.is_inline(), was_inline);
+
+            assert_canonical(&in_place);
+
+            let mut ranged = input.clone();
+
+            ranged.set_range(input.len(), b"!");
+
+            assert_eq!(&ranged.as_slice()[..input.len()], input.as_slice());
+            assert_eq!(ranged.as_slice()[input.len()], b'!');
+
+            assert_canonical(&ranged);
+
+            let mut gap = Sds::default();
+
+            gap.set_range(2, b"Z");
+
+            assert_eq!(gap.as_slice(), &[0, 0, b'Z']);
+
+            assert_canonical(&gap);
+        }
+    }
 }

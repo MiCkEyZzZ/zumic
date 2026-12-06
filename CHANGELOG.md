@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       writing past the end.
     - `get_range` returns a copy of a Redis-style `[start, end]` range with
       negative-index support.
+    - Added unit tests for transform/range operations (case conversion
+      parity, embedded `\0` binary safety, `get_range` edge cases, and
+      inline/heap representation coverage).
 
 - **database/dict**
   - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):
