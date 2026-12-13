@@ -4,7 +4,10 @@ use super::{
     decoder::{MAX_ARRAY_DEPTH, MAX_BULK_LENGTH},
     zsp_types::ZspFrame,
 };
-use crate::ZspEncodeError;
+use crate::{
+    zsp::version::{Features, ProtocolContext},
+    ZspEncodeError,
+};
 
 /// Encodes [`ZspFrame`] values into the ZSP wire format.
 pub struct ZspEncoder;
@@ -24,12 +27,24 @@ impl ZspEncoder {
     ///   exceeds a supported size or nesting limit, or otherwise cannot be
     ///   represented by this encoder.
     pub fn encode(frame: &ZspFrame) -> Result<Vec<u8>, ZspEncodeError> {
-        Self::encode_frame(frame, 0)
+        Self::encode_with(frame, ProtocolContext::LEGACY)
     }
 
+    /// Encodes a frame for a connection with the given negotiated context.
+    ///
+    /// # Errors
+    pub fn encode_with(
+        frame: &ZspFrame,
+        ctx: ProtocolContext,
+    ) -> Result<Vec<u8>, ZspEncodeError> {
+        Self::encode_frame(frame, ctx, 0)
+    }
+
+    #[allow(clippy::too_many_lines)]
     /// Encodes a frame while tracking its current nesting depth.
     fn encode_frame(
         frame: &ZspFrame,
+        ctx: ProtocolContext,
         current_depth: usize,
     ) -> Result<Vec<u8>, ZspEncodeError> {
         if current_depth > MAX_ARRAY_DEPTH {
@@ -59,6 +74,8 @@ impl ZspEncoder {
                     } else {
                         Ok(b",-inf\r\n".to_vec())
                     }
+                } else if ctx.supports(Features::LOSSLESS_FLOAT) {
+                    Ok(format!(",{f}\r\n").into_bytes())
                 } else {
                     Ok(format!(",{f:.5}\r\n").into_bytes())
                 }
@@ -91,7 +108,7 @@ impl ZspEncoder {
             ZspFrame::Array(ref elements) => {
                 let mut out = format!("*{}\r\n", elements.len()).into_bytes();
                 for e in elements {
-                    out.extend(Self::encode_frame(e, current_depth + 1)?);
+                    out.extend(Self::encode_frame(e, ctx, current_depth + 1)?);
                 }
                 Ok(out)
             }
@@ -107,10 +124,12 @@ impl ZspEncoder {
                 for (key, value) in items {
                     let key_bytes = key.as_bytes();
                     out.extend(format!("${}\r\n", key_bytes.len()).into_bytes());
+
                     out.extend(key_bytes);
                     out.extend(b"\r\n");
-                    out.extend(Self::encode_frame(value, current_depth + 1)?);
+                    out.extend(Self::encode_frame(value, ctx, current_depth + 1)?);
                 }
+
                 Ok(out)
             }
             // ZSP: Set - ~3\r\n+member1\r\n+member2\r\n+member3\r\n
@@ -121,7 +140,7 @@ impl ZspEncoder {
 
                 let mut out = format!("~{}\r\n", members.len()).into_bytes();
                 for member in members {
-                    out.extend(Self::encode_frame(member, current_depth + 1)?);
+                    out.extend(Self::encode_frame(member, ctx, current_depth + 1)?);
                 }
                 Ok(out)
             }
@@ -129,13 +148,20 @@ impl ZspEncoder {
             ZspFrame::Push(elements) => {
                 let mut out = format!(">{}\r\n", elements.len()).into_bytes();
                 for e in elements {
-                    out.extend(Self::encode_frame(e, current_depth + 1)?);
+                    out.extend(Self::encode_frame(e, ctx, current_depth + 1)?);
                 }
                 Ok(out)
             }
             // ZSP: ZSet - ^2\r\n+member1\r\n,1.5\r\n+member2\r\n,2.5\r\n
             ZspFrame::ZSet(entries) => {
+                if !ctx.supports(Features::ZSET) {
+                    return Err(ZspEncodeError::InvalidData(
+                        "ZSet frame requires the ZSET feature".into(),
+                    ));
+                }
+
                 let mut out = format!("^{}\r\n", entries.len()).into_bytes();
+
                 for (member, score) in entries {
                     // Encode the member as a bulk string, which is safer than a simple string.
                     let member_bytes = member.as_bytes();
@@ -146,6 +172,7 @@ impl ZspEncoder {
                     // Encode the score as a double.
                     out.extend(format!(",{score}\r\n").into_bytes());
                 }
+
                 Ok(out)
             }
             // ZSP: Null - _\r\n

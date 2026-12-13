@@ -9,7 +9,10 @@ use bytes::Buf;
 use memchr::memchr;
 
 use super::zsp_types::ZspFrame;
-use crate::ZspDecodeError;
+use crate::{
+    zsp::version::{Features, ProtocolContext},
+    ZspDecodeError,
+};
 
 /// Maximum length of a line in the ZSP protocol (1 MiB).
 pub const MAX_LINE_LENGTH: usize = 1024 * 1024;
@@ -106,15 +109,37 @@ pub enum ZspDecodeState<'a> {
 pub struct ZspDecoder<'a> {
     /// Current incremental decoding state.
     state: ZspDecodeState<'a>,
+    ctx: ProtocolContext,
 }
 
 impl<'a> ZspDecoder<'a> {
     /// Creates a decoder with no pending input.
     #[must_use]
     pub const fn new() -> Self {
+        Self::with_context(ProtocolContext::LEGACY)
+    }
+
+    /// Creates a decoder for an already negotiated connection.
+    #[must_use]
+    pub const fn with_context(ctx: ProtocolContext) -> Self {
         Self {
             state: ZspDecodeState::Initial,
+            ctx,
         }
+    }
+
+    /// Returns the active protocol context.
+    #[must_use]
+    pub const fn context(&self) -> &ProtocolContext {
+        &self.ctx
+    }
+
+    /// Switch context, e.g. right after the handshake completes.
+    pub const fn set_context(
+        &mut self,
+        ctx: ProtocolContext,
+    ) {
+        self.ctx = ctx;
     }
 
     #[allow(clippy::too_many_lines)]
@@ -254,7 +279,15 @@ impl<'a> ZspDecoder<'a> {
             b'%' => self.parse_dictionary(slice),
             b'~' => self.parse_set(slice),
             b'>' => self.parse_push(slice),
-            b'^' => self.parse_zset(slice),
+            b'^' => {
+                if !self.ctx.supports(Features::ZSET) {
+                    return Err(ZspDecodeError::InvalidData(
+                        "ZSet frame requires the ZSET feature".to_string(),
+                    ));
+                }
+
+                self.parse_zset(slice)
+            }
             _ => Err(ZspDecodeError::InvalidData(
                 "Unknown ZSP/RESP3 type".to_string(),
             )),
