@@ -136,6 +136,7 @@ impl InPersistentStore {
     /// # Panics
     pub fn get_recovery_metrics(&self) -> RecoveryMetrics {
         let recovery_guard = self.recovery_manager.lock().unwrap();
+
         recovery_guard.recovery_metrics()
     }
 
@@ -187,6 +188,7 @@ impl InPersistentStore {
     /// # Panics
     pub fn get_aof_metrics(&self) -> AofMetrics {
         let aof_guard = self.aof.lock().unwrap();
+
         aof_guard.metrics()
     }
 
@@ -194,17 +196,17 @@ impl InPersistentStore {
     ///
     /// # Panics
     pub fn shutdown(&self) -> StoreResult<()> {
-        // Финальный flush AOF
+        // Synchronize the AOF before shutting down background services.
         {
-            let _aof_guard = self.aof.lock().unwrap();
-            // Убеждаемся что все данные записаны
-            // Note: AofLog не имеет публичного flush метода, но drop сделает
-            // это автоматически
+            let mut aof_guard = self.aof.lock().unwrap();
+
+            aof_guard.sync().map_err(StoreError::Io)?;
         }
 
         // Останавливаем компактирование
         {
             let mut recovery_guard = self.recovery_manager.lock().unwrap();
+
             recovery_guard.shutdown()?;
         }
 
@@ -223,6 +225,7 @@ impl InPersistentStore {
         // Инициализируем менеджер восстановления
         {
             let mut recovery_guard = self.recovery_manager.lock().unwrap();
+
             recovery_guard.initialize(
                 std::sync::Arc::new(self.index.clone()),
                 self.config.compaction.clone(),
@@ -255,7 +258,9 @@ impl InPersistentStore {
                     AofOp::Set => {
                         if let Some(value) = val {
                             let was_new = !data.contains_key(&key);
+
                             data.insert(key, value);
+
                             // Обновляем метрики только для новых ключей
                             if was_new {
                                 if let Some(metrics) = shard.metrics.as_ref() {
@@ -294,7 +299,6 @@ impl InPersistentStore {
         let (first_id, second_id) = if a <= b { (a, b) } else { (b, a) };
         let first = &shards[first_id];
         let second = &shards[second_id];
-
         // Берём write guard один раз для каждого шарда
         let mut g1 = first.data.write().unwrap();
         let mut g2 = second.data.write().unwrap();
@@ -319,13 +323,16 @@ impl Storage for InPersistentStore {
         // Логируем в AOF (синхронно для консистентности)
         {
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_set(key_b, &val_b)?;
         }
 
         // Записываем в соответствующий шард
         let shard = self.index.get_shard(key_b);
+
         shard.write(|data| {
             let was_new = !data.contains_key(key_b);
+
             data.insert(key_b.to_vec(), val_b);
 
             if was_new {
@@ -365,6 +372,7 @@ impl Storage for InPersistentStore {
                 if let Some(metrics) = shard.metrics.as_ref() {
                     metrics.decrement_key_count();
                 }
+
                 true
             } else {
                 false
@@ -408,11 +416,10 @@ impl Storage for InPersistentStore {
             };
 
             let next = current.checked_add(delta).ok_or(StoreError::InvalidType)?;
-
             let val = Value::Int(next);
             let bytes = val.to_bytes();
-
             let was_new = !data.contains_key(key_b);
+
             data.insert(key_b.to_vec(), bytes.clone());
 
             if was_new {
@@ -426,6 +433,7 @@ impl Storage for InPersistentStore {
 
         {
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_set(key_b, &val_bytes)?;
         }
 
@@ -461,11 +469,10 @@ impl Storage for InPersistentStore {
             };
 
             let next = current.checked_sub(delta).ok_or(StoreError::InvalidType)?;
-
             let val = Value::Int(next);
             let bytes = val.to_bytes();
-
             let was_new = !data.contains_key(key_b);
+
             data.insert(key_b.to_vec(), bytes.clone());
 
             if was_new {
@@ -479,6 +486,7 @@ impl Storage for InPersistentStore {
 
         {
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_set(key_b, &val_bytes)?;
         }
 
@@ -490,6 +498,7 @@ impl Storage for InPersistentStore {
         entries: Vec<(&Sds, Value)>,
     ) -> StoreResult<()> {
         let mut kv_lookup: HashMap<Vec<u8>, Vec<u8>> = HashMap::with_capacity(entries.len());
+
         for (k, v) in &entries {
             kv_lookup.insert(k.as_bytes().to_vec(), v.to_bytes());
         }
@@ -500,6 +509,7 @@ impl Storage for InPersistentStore {
         // WAL: логируем все операции
         {
             let mut aof = self.aof.lock().unwrap();
+
             for (k, v) in &kv_lookup {
                 aof.append_set(k.as_slice(), v)?;
             }
@@ -508,12 +518,16 @@ impl Storage for InPersistentStore {
         // применяем изменения по шардам
         for (shard_id, shard_keys) in groups {
             let shard = &self.index.all_shards()[shard_id];
+
             shard.write(|data| {
                 let mut new_keys = 0u64;
+
                 for key_bytes in shard_keys {
                     if let Some(val_b) = kv_lookup.get(key_bytes) {
                         let was_new = !data.contains_key(key_bytes);
+
                         data.insert(key_bytes.to_vec(), val_b.clone());
+
                         if was_new {
                             new_keys += 1;
                         }
@@ -537,20 +551,22 @@ impl Storage for InPersistentStore {
         keys: &[&Sds],
     ) -> StoreResult<Vec<Option<Value>>> {
         let mut groups: HashMap<usize, Vec<(usize, &[u8])>> = HashMap::new();
+
         for (i, k) in keys.iter().enumerate() {
             let kb = k.as_bytes();
             let sid = self.index.shard_for_key(kb);
+
             groups.entry(sid).or_default().push((i, kb));
         }
 
         let mut result = vec![None; keys.len()];
         let mut shard_ids: Vec<usize> = groups.keys().copied().collect();
+
         shard_ids.sort_unstable();
 
         for sid in shard_ids {
             let items = groups.remove(&sid).unwrap();
             let shard = &self.index.all_shards()[sid];
-
             let shard_results: Vec<Option<Value>> = shard.read(|data| {
                 items
                     .iter()
@@ -577,7 +593,6 @@ impl Storage for InPersistentStore {
     ) -> StoreResult<()> {
         let from_b = from.as_bytes();
         let to_b = to.as_bytes();
-
         let from_shard_id = self.index.shard_for_key(from_b);
         let to_shard_id = self.index.shard_for_key(to_b);
 
@@ -604,8 +619,10 @@ impl Storage for InPersistentStore {
 
             if let Some(val) = value {
                 let mut aof = self.aof.lock().unwrap();
+
                 aof.append_del(from_b)?;
                 aof.append_set(to_b, &val)?;
+
                 Ok(())
             } else {
                 Err(StoreError::KeyNotFound)
@@ -616,14 +633,17 @@ impl Storage for InPersistentStore {
                     if !from_map.contains_key(from_b) {
                         return Err(StoreError::KeyNotFound);
                     }
+
                     let val = from_map.remove(from_b).unwrap();
                     let to_was_new = !to_map.contains_key(to_b);
+
                     to_map.insert(to_b.to_vec(), val.clone());
 
                     // Здесь тоже берём ссылки на метрики (as_ref), чтобы не перемещать их
                     if let Some(m) = self.index.all_shards()[from_shard_id].metrics.as_ref() {
                         m.decrement_key_count();
                     }
+
                     if to_was_new {
                         if let Some(m) = self.index.all_shards()[to_shard_id].metrics.as_ref() {
                             m.increment_key_count();
@@ -634,8 +654,8 @@ impl Storage for InPersistentStore {
                 });
 
             let value = val_res?;
-
             let mut aof = self.aof.lock().unwrap();
+
             aof.append_del(from_b)?;
             aof.append_set(to_b, &value)?;
 
@@ -650,7 +670,6 @@ impl Storage for InPersistentStore {
     ) -> StoreResult<bool> {
         let from_b = from.as_bytes();
         let to_b = to.as_bytes();
-
         let from_shard_id = self.index.shard_for_key(from_b);
         let to_shard_id = self.index.shard_for_key(to_b);
 
@@ -667,6 +686,7 @@ impl Storage for InPersistentStore {
 
                 if let Some(val) = data.remove(from_b) {
                     data.insert(to_b.to_vec(), val.clone());
+
                     Ok(true)
                 } else {
                     Ok(false)
@@ -675,6 +695,7 @@ impl Storage for InPersistentStore {
 
             if result {
                 let mut aof = self.aof.lock().unwrap();
+
                 aof.append_del(from_b)?;
                 aof.append_set(to_b, shard.data.read().unwrap().get(to_b).unwrap())?;
             }
@@ -686,12 +707,14 @@ impl Storage for InPersistentStore {
                     if !from_map.contains_key(from_b) {
                         return Err(StoreError::KeyNotFound);
                     }
+
                     if to_map.contains_key(to_b) {
                         return Ok(false);
                     }
 
                     let val = from_map.remove(from_b).unwrap();
                     let to_was_new = !to_map.contains_key(to_b);
+
                     to_map.insert(to_b.to_vec(), val.clone());
 
                     if let Some(ref m) = self.index.all_shards()[from_shard_id].metrics {
@@ -711,9 +734,11 @@ impl Storage for InPersistentStore {
             if performed {
                 let value = {
                     let shard = &self.index.all_shards()[to_shard_id];
+
                     shard.read(|data| data.get(to_b).cloned().unwrap())
                 };
                 let mut aof = self.aof.lock().unwrap();
+
                 aof.append_del(from_b)?;
                 aof.append_set(to_b, &value)?;
             }
@@ -727,6 +752,7 @@ impl Storage for InPersistentStore {
         for shard in self.index.all_shards() {
             shard.write(|data| {
                 let old_count = data.len() as u64;
+
                 data.clear();
 
                 // Берём ссылку на metrics, чтобы не перемещать Option<ShardMetrics>
@@ -755,10 +781,12 @@ impl Storage for InPersistentStore {
                 let mut rdr = StreamReader::new(Cursor::new(raw.as_slice()))
                     .map_err(|e| StoreError::Io(e.into()))?;
                 let mut tmp = GeoSet::new();
+
                 while let Some(Ok((m_sds, val))) = rdr.next() {
                     if let Value::Array(arr) = val {
                         if let [Value::Float(lon0), Value::Float(lat0)] = &arr[..] {
                             let m = m_sds.as_str()?;
+
                             tmp.add(m.to_string(), *lon0, *lat0);
                         }
                     }
@@ -770,7 +798,9 @@ impl Storage for InPersistentStore {
 
             // Добавляем/обновляем member
             let existed = gs.get(member.as_str()?).is_some();
+
             gs.add(member.to_string(), lon, lat);
+
             let added = !existed;
 
             // Сериализуем все записи через итератор (gs.iter()), для детерминированности
@@ -834,10 +864,12 @@ impl Storage for InPersistentStore {
             let mut gs = GeoSet::new();
             let mut rdr = StreamReader::new(Cursor::new(raw.as_slice()))
                 .map_err(|e| StoreError::Io(e.into()))?;
+
             while let Some(Ok((m_sds, val))) = rdr.next() {
                 if let Value::Array(arr) = val {
                     if let [Value::Float(lon0), Value::Float(lat0)] = &arr[..] {
                         let m = m_sds.as_str()?;
+
                         gs.add(m.to_string(), *lon0, *lat0);
                     }
                 }
@@ -871,6 +903,7 @@ impl Storage for InPersistentStore {
 
             let mut rdr = StreamReader::new(Cursor::new(raw.as_slice()))
                 .map_err(|e| StoreError::Io(e.into()))?;
+
             while let Some(Ok((m_sds, val))) = rdr.next() {
                 if m_sds.as_str()? == member.as_str()? {
                     if let Value::Array(arr) = val {
@@ -906,10 +939,12 @@ impl Storage for InPersistentStore {
             let mut gs = GeoSet::new();
             let mut rdr = StreamReader::new(Cursor::new(raw.as_slice()))
                 .map_err(|e| StoreError::Io(e.into()))?;
+
             while let Some(Ok((m_sds, val))) = rdr.next() {
                 if let Value::Array(arr) = val {
                     if let [Value::Float(lon0), Value::Float(lat0)] = &arr[..] {
                         let m = m_sds.as_str()?;
+
                         gs.add(m.to_string(), *lon0, *lat0);
                     }
                 }
@@ -923,6 +958,7 @@ impl Storage for InPersistentStore {
             };
 
             let mut out = Vec::new();
+
             for (m, dist_m) in gs.radius(lon, lat, r_m) {
                 let dist = match unit {
                     "km" => dist_m / 1000.0,
@@ -931,6 +967,7 @@ impl Storage for InPersistentStore {
                     _ => dist_m,
                 };
                 let pt = gs.get(&m).unwrap();
+
                 out.push((m, dist, pt));
             }
             Ok(out)
@@ -977,7 +1014,9 @@ impl Storage for InPersistentStore {
                                 added += 1;
                             }
                         }
+
                         let bytes = val.to_bytes();
+
                         data.insert(key_b.to_vec(), bytes.clone());
                         new_buf_opt = Some(bytes);
                     }
@@ -1113,7 +1152,9 @@ impl Storage for InPersistentStore {
                             remove_key = true;
                         } else {
                             let bytes = val.to_bytes();
+
                             data.insert(key_b.to_vec(), bytes.clone());
+
                             new_buf_opt = Some(bytes);
                         }
                     }
@@ -1267,11 +1308,9 @@ impl Storage for InPersistentStore {
     fn save(&self) -> StoreResult<()> {
         // 1. Сначала делаем fsync AOF файла
         {
-            let aof_guard = self.aof.lock().unwrap();
+            let mut aof_guard = self.aof.lock().unwrap();
 
-            // AOF автоматически синхронизируется при drop guard'а
-            // но мы можем явно вызвать sync, если есть такой метод
-            drop(aof_guard);
+            aof_guard.flush().map_err(StoreError::Io)?;
         }
 
         // 2. Создаём снапшот, если включено
@@ -1519,6 +1558,64 @@ mod tests {
         let d_km = d.unwrap();
 
         assert!(d_km > 0.0);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_save_keeps_everysec_background_flusher_running() -> StoreResult<()> {
+        let temp_file = NamedTempFile::new()?;
+        let compaction = CompactionConfig {
+            enable_snapshots: false,
+            ..CompactionConfig::default()
+        };
+        let config = PersistentStoreConfig {
+            sharding: ShardingConfig {
+                num_shards: 2,
+                enable_metrics: true,
+                slow_operation_threshold_us: 1000,
+            },
+            sync_policy: SyncPolicy::EverySec,
+            corruption_policy: CorruptionPolicy::Log,
+            enable_operation_logging: false,
+            compaction,
+            recovery_strategy: RecoveryStrategy::Auto,
+        };
+        let store = InPersistentStore::new(temp_file.path(), config)?;
+        let first_key = Sds::from_str("before_save");
+        let first_value = Value::Str(Sds::from_str("first_value"));
+
+        store.set(&first_key, first_value)?;
+
+        // SAVE must flush the AOF without stopping the background worker.
+        store.save()?;
+
+        let metrics_after_save = store.get_aof_metrics();
+
+        assert!(metrics_after_save.flush_count > 0);
+        assert_eq!(metrics_after_save.flush_errors, 0);
+
+        let second_key = Sds::from_str("after_save");
+        let second_value = Value::Str(Sds::from_str("second_value"));
+
+        store.set(&second_key, second_value)?;
+
+        // Wait for the background worker to synchronize the new record.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+
+        while store.get_aof_metrics().flush_count <= metrics_after_save.flush_count
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let final_metrics = store.get_aof_metrics();
+
+        assert!(
+            final_metrics.flush_count > metrics_after_save.flush_count,
+            "background flusher stopped after SAVE"
+        );
+        assert_eq!(final_metrics.flush_errors, 0);
 
         Ok(())
     }
