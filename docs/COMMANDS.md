@@ -4,7 +4,11 @@ Each command is shown in three forms:
 
 - **nc** — raw wire interaction (ZSP protocol frames as-is)
 - **CLI pretty** — parsed human-readable output (default)
-- **CLI raw / json** — protocol frames or JSON output
+- **CLI raw / json** — CLI output format (`raw` = CLI-formatted frame string,
+  `json` = JSON value)
+
+> Status note: this doc mixes currently exposed commands and command examples.
+> Set/Geo sections are kept as-is for now (not part of the current cleanup slice).
 
 ---
 
@@ -33,9 +37,10 @@ cargo run --bin zumic-cli -- --output json SET foo bar
 ### GET
 
 ```zsh
-# nc
+# nc (raw wire)
 GET foo
-+bar
+$3
+bar
 
 GET missing
 $-1
@@ -47,7 +52,7 @@ bar
 cargo run --bin zumic-cli -- GET missing
 (nil)
 
-# CLI raw
+# CLI raw (CLI formatter output)
 cargo run --bin zumic-cli -- --output raw GET foo
 +bar
 
@@ -434,10 +439,19 @@ approximate `used_memory`/`used_memory_human`.
 ```zsh
 # nc
 INFO stats
-$...
+
 # Stats
 total_keys:1
 total_commands_processed:42
+
+# CLI
+cargo run --bin zumic-cli -- INFO stats
+
+# Stats
+total_keys:6
+total_commands_processed:49
+...
+
 ```
 
 ### SLOWLOG
@@ -451,11 +465,23 @@ entries (newest first), `LEN` returns the number of retained entries, and
 SLOWLOG LEN
 :0
 
+# CLI
+cargo run --bin zumic-cli -- SLOWLOG LEN
+0
+
 SLOWLOG GET 10
 *0
 
+# CLI
+cargo run --bin zumic-cli -- SLOWLOG GET 10
+[]
+
 SLOWLOG RESET
 +OK
+
+# CLI
+cargo run --bin zumic-cli -- SLOWLOG RESET
+OK
 ```
 
 Slow queries are recorded when their duration exceeds the

@@ -5,6 +5,13 @@
 //! outside this module, converted into command-specific types, and executed
 //! through the [`CommandExecute`] trait.
 //!
+//! # Role in architecture
+//!
+//! This module is the **canonical command/semantics layer** for the server.
+//! Protocol adapters (ZSP/text/CLI) should map input into these command types
+//! (or `StoreCommand`) and return mapped results/errors, without duplicating
+//! business logic.
+//!
 //! Functional groups:
 //!
 //! - [`auth`] — authentication and access control.

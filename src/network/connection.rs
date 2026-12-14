@@ -517,34 +517,10 @@ impl ConnectionHandler {
 
         ctx.connection_info.set_state(ConnectionState::Processing);
 
-        // Special cases that bypass `parse_command`: handle PING and QUIT
-        // directly here.
-        match trimmed.to_uppercase().as_str() {
-            "PING" => {
-                Self::send_response(writer, "+PONG\r\n", ctx.config.write_timeout).await?;
-                ctx.connection_info.record_command(bytes_received, 7);
-                ctx.connection_info.set_state(ConnectionState::Idle);
-                return Ok(());
-            }
-            s if s.starts_with("PING ") => {
-                let msg = &trimmed[5..];
-                let resp = format!("+{msg}\r\n");
-                let len = resp.len() as u64;
-                Self::send_response(writer, &resp, ctx.config.write_timeout).await?;
-                ctx.connection_info.record_command(bytes_received, len);
-                ctx.connection_info.set_state(ConnectionState::Idle);
-                return Ok(());
-            }
-            "QUIT" => {
-                Self::send_response(writer, "+OK\r\n", ctx.config.write_timeout).await?;
-                ctx.connection_info.set_state(ConnectionState::Closing);
-                return Err(anyhow!("Client quit"));
-            }
-            "" => {
-                ctx.connection_info.set_state(ConnectionState::Idle);
-                return Ok(());
-            }
-            _ => {}
+        // Empty line is a transport no-op.
+        if trimmed.is_empty() {
+            ctx.connection_info.set_state(ConnectionState::Idle);
+            return Ok(());
         }
 
         // Convert all other commands to a ZspFrame and run them through the
@@ -557,6 +533,7 @@ impl ConnectionHandler {
                 ctx.config,
                 ctx.connection_info,
                 proto,
+                bytes_received,
             )
             .await
             {
@@ -567,7 +544,9 @@ impl ConnectionHandler {
                 ctx.connection_info.record_error();
             }
 
-            ctx.connection_info.record_command(bytes_received, 0);
+            if proto.should_close {
+                return Ok(());
+            }
         } else {
             Self::send_response(writer, "-ERR Unknown command\r\n", ctx.config.write_timeout)
                 .await?;
@@ -625,6 +604,7 @@ impl ConnectionHandler {
                     ctx.config,
                     ctx.connection_info,
                     proto,
+                    bytes_received,
                 )
                 .await
                 {
@@ -636,7 +616,6 @@ impl ConnectionHandler {
                 }
 
                 if !proto.should_close {
-                    ctx.connection_info.record_command(bytes_received, 0);
                     ctx.connection_info.set_state(ConnectionState::Idle);
                 }
             }
@@ -668,11 +647,37 @@ impl ConnectionHandler {
         config: &ConnectionConfig,
         connection_info: &Arc<ConnectionInfo>,
         proto: &mut ProtocolState,
+        bytes_received: u64,
     ) -> Result<()> {
         use crate::network::zsp::protocol::parser::parse_command;
 
         if is_hello_frame(&frame) {
-            return Self::handle_hello(&frame, writer, config, connection_info, proto).await;
+            return Self::handle_hello(
+                &frame,
+                writer,
+                config,
+                connection_info,
+                proto,
+                bytes_received,
+            )
+            .await;
+        }
+
+        if Self::is_quit_frame(&frame) {
+            proto.hello_allowed = false;
+
+            let bytes_sent = Self::send_zsp_frame(
+                writer,
+                config,
+                &ZspFrame::SimpleString(Cow::Borrowed("OK")),
+                proto.ctx,
+            )
+            .await?;
+
+            connection_info.record_command(bytes_received, bytes_sent);
+            proto.should_close = true;
+
+            return Ok(());
         }
 
         proto.hello_allowed = false;
@@ -685,19 +690,23 @@ impl ConnectionHandler {
                     Ok(resp_frame) => {
                         let bytes_sent =
                             Self::send_zsp_frame(writer, config, &resp_frame, proto.ctx).await?;
-                        connection_info.record_command(0, bytes_sent);
+                        connection_info.record_command(bytes_received, bytes_sent);
                     }
                     Err(e) => {
                         connection_info.record_error();
                         let err_frame = ZspFrame::FrameError(format!("ERR exec: {e}"));
-                        Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                        let bytes_sent =
+                            Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                        connection_info.record_command(bytes_received, bytes_sent);
                     }
                 }
             }
             Err(e) => {
                 connection_info.record_error();
                 let err_frame = ZspFrame::FrameError(format!("ERR parse: {e}"));
-                Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                let bytes_sent =
+                    Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                connection_info.record_command(bytes_received, bytes_sent);
             }
         }
 
@@ -715,6 +724,7 @@ impl ConnectionHandler {
         config: &ConnectionConfig,
         connection_info: &Arc<ConnectionInfo>,
         proto: &mut ProtocolState,
+        bytes_received: u64,
     ) -> Result<()> {
         if !proto.hello_allowed {
             connection_info.record_error();
@@ -752,7 +762,7 @@ impl ConnectionHandler {
         let bytes_sent =
             Self::send_zsp_frame(writer, config, &negotiated.to_reply_frame(), negotiated).await?;
 
-        connection_info.record_command(0, bytes_sent);
+        connection_info.record_command(bytes_received, bytes_sent);
 
         Ok(())
     }
@@ -820,6 +830,18 @@ impl ConnectionHandler {
         }
         debug!("Connection {} closed gracefully", connection_id);
         Ok(())
+    }
+}
+
+impl ConnectionHandler {
+    fn is_quit_frame(frame: &ZspFrame<'_>) -> bool {
+        matches!(
+            frame,
+            ZspFrame::Array(items)
+                if items.len() == 1
+                    && (matches!(items.first(), Some(ZspFrame::SimpleString(cmd)) if cmd.eq_ignore_ascii_case("QUIT"))
+                        || matches!(items.first(), Some(ZspFrame::BulkString(Some(cmd))) if cmd.eq_ignore_ascii_case(b"QUIT")))
+        )
     }
 }
 
@@ -943,12 +965,14 @@ fn dispatch_store_command(
                     None => ZspFrame::BulkString(None),
                 })
                 .collect();
+
             Ok(ZspFrame::Array(frames))
         }
 
         crate::StoreCommand::SetNx(c) => {
             let key = Sds::from(c.key.as_bytes());
             let exists = engine.get(&key).map_err(|e| e.to_string())?.is_some();
+
             if exists {
                 Ok(ZspFrame::Integer(0))
             } else {
@@ -972,8 +996,17 @@ fn dispatch_store_command(
             Ok(ZspFrame::SimpleString(Cow::Owned("OK".into())))
         }
 
+        crate::StoreCommand::Ping(c) => {
+            let message = c.message.unwrap_or_else(|| "PONG".to_string());
+
+            Ok(ZspFrame::SimpleString(Cow::Owned(message)))
+        }
+
+        crate::StoreCommand::Echo(c) => Ok(ZspFrame::BulkString(Some(c.message.into_bytes()))),
+
         crate::StoreCommand::Info(c) => {
             let value = c.render(engine).map_err(|e| e.to_string())?;
+
             ZspFrame::try_from(value)
         }
 

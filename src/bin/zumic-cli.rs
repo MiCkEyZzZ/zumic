@@ -538,9 +538,170 @@ async fn execute_command(
                 OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
             }
         }
+        "ECHO" => {
+            if args.len() != 2 {
+                anyhow::bail!("Usage: ECHO <message>");
+            }
+
+            let msg = client.echo(&args[1]).await?;
+
+            match config.output_format {
+                OutputFormat::Pretty => println!("{msg}"),
+                OutputFormat::Raw => print!("${}\r\n{}\r\n", msg.len(), msg),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(msg))?),
+            }
+        }
+        "MSET" => {
+            if args.len() < 3 || !(args.len() - 1).is_multiple_of(2) {
+                anyhow::bail!("Usage: MSET <key> <value> [key value ...]");
+            }
+
+            let mut entries = Vec::new();
+
+            for pair in args[1..].chunks(2) {
+                entries.push((
+                    pair[0].clone(),
+                    zumic::Value::Str(zumic::Sds::from_str(&pair[1])),
+                ));
+            }
+
+            client.mset(entries).await?;
+
+            match config.output_format {
+                OutputFormat::Pretty => println!("OK"),
+                OutputFormat::Raw => print!("+OK\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!("OK"))?),
+            }
+        }
+        "MGET" => {
+            if args.len() < 2 {
+                anyhow::bail!("Usage: MGET <key> [key ...]");
+            }
+
+            let values = client.mget(args[1..].to_vec()).await?;
+
+            match config.output_format {
+                OutputFormat::Pretty => {
+                    for v in values {
+                        match v {
+                            Some(v) => println!("{}", format_value_for_cli(&v)),
+                            None => println!("(nil)"),
+                        }
+                    }
+                }
+                OutputFormat::Raw => {
+                    print!("*{}\r\n", values.len());
+                    for v in values {
+                        match v {
+                            Some(v) => print!("{}", format_value_raw(&v)),
+                            None => print!("$-1\r\n"),
+                        }
+                    }
+                }
+                OutputFormat::Json => {
+                    let json_values: Vec<_> = values
+                        .iter()
+                        .map(|v| {
+                            v.as_ref()
+                                .map(to_json_value)
+                                .unwrap_or(serde_json::Value::Null)
+                        })
+                        .collect();
+                    println!("{}", serde_json::to_string(&json_values)?);
+                }
+            }
+        }
+        "RENAME" => {
+            if args.len() != 3 {
+                anyhow::bail!("Usage: RENAME <from> <to>");
+            }
+
+            client.rename(&args[1], &args[2]).await?;
+
+            match config.output_format {
+                OutputFormat::Pretty => println!("OK"),
+                OutputFormat::Raw => print!("+OK\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!("OK"))?),
+            }
+        }
+        "RENAMENX" => {
+            if args.len() != 3 {
+                anyhow::bail!("Usage: RENAMENX <from> <to>");
+            }
+
+            let n = client.renamenx(&args[1], &args[2]).await?;
+            let n = if n { 1 } else { 0 };
+
+            match config.output_format {
+                OutputFormat::Pretty => println!("{n}"),
+                OutputFormat::Raw => print!(":{n}\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
+            }
+        }
+        "SETNX" => {
+            if args.len() != 3 {
+                anyhow::bail!("Usage: SETNX <key> <value>");
+            }
+
+            let value = zumic::Value::Str(zumic::Sds::from_str(&args[2]));
+            let n = client.setnx(&args[1], value).await?;
+            let n = if n { 1 } else { 0 };
+
+            match config.output_format {
+                OutputFormat::Pretty => println!("{n}"),
+                OutputFormat::Raw => print!(":{n}\r\n"),
+                OutputFormat::Json => println!("{}", serde_json::to_string(&json!(n))?),
+            }
+        }
+        "INFO" => {
+            if args.len() > 2 {
+                anyhow::bail!("Usage: INFO [section]");
+            }
+            let section = args.get(1).cloned();
+            let value = client.info(section).await?;
+            match config.output_format {
+                OutputFormat::Pretty => println!("{}", format_value_for_cli(&value)),
+                OutputFormat::Raw => print!("{}", format_value_raw(&value)),
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string(&to_json_value(&value))?)
+                }
+            }
+        }
+        "SLOWLOG" => {
+            if args.len() < 2 {
+                anyhow::bail!("Usage: SLOWLOG <GET|LEN|RESET> [count]");
+            }
+
+            let sub = args[1].to_ascii_lowercase();
+            let count = if sub == "get" {
+                if args.len() > 3 {
+                    anyhow::bail!("Usage: SLOWLOG GET [count]");
+                }
+
+                args.get(2)
+                    .map(|v| v.parse::<usize>())
+                    .transpose()
+                    .context("SLOWLOG GET count must be an integer")?
+            } else {
+                if args.len() != 2 {
+                    anyhow::bail!("Usage: SLOWLOG <LEN|RESET>");
+                }
+
+                None
+            };
+            let value = client.slowlog(sub, count).await?;
+
+            match config.output_format {
+                OutputFormat::Pretty => println!("{}", format_value_for_cli(&value)),
+                OutputFormat::Raw => print!("{}", format_value_raw(&value)),
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string(&to_json_value(&value))?)
+                }
+            }
+        }
         _ => {
             anyhow::bail!(
-                "Unknown command: {cmd}. Supported: PING, GET, SET, DEL, INCR, INCRBY, DECR, DECRBY"
+                "Unknown command: {cmd}. Supported: PING, ECHO, GET, SET, DEL, MSET, MGET, RENAME, RENAMENX, SETNX, INCR, INCRBY, DECR, DECRBY, INFO, SLOWLOG"
             );
         }
     }
@@ -561,7 +722,6 @@ async fn ping_server(
     let mut client = ZumicClient::connect(config.server_addr, config.client_config.clone())
         .await
         .context("Failed to connect to the server")?;
-
     let mut successful = 0;
     let mut total_time = Duration::ZERO;
 
