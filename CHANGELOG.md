@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `VersionError` (`src/network/zsp/error.rs`) and unit tests for
     negotiation matrix/failures, HELLO round-trip, context switching,
     transcode, and float encoding.
+  - Added ZSP version matrix tests (`tests/zsp_version_matrix.rs`) and golden
+    wire-format fixtures (`tests/fixtures/zsp/v1`, `tests/fixtures/zsp/v2`)
+    covering per-version codec round-trips, negotiation, malformed/unknown
+    versions, truncated handshakes, legacy (no-HELLO) behavior, and feature
+    gating.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
