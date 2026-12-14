@@ -2,9 +2,10 @@
 
 use crate::{
     zsp::{command::Command as ZSPCommand, zsp_types::ZspFrame, PubSubMessage},
-    AuthCommand, DecrByCommand, DecrCommand, DelCommand, GetCommand, IncrByCommand, IncrCommand,
-    InfoCommand, MGetCommand, MSetCommand, ParseError, RenameCommand, RenameNxCommand, Sds,
-    SetCommand, SetNxCommand, SlowLogCommand, SlowLogSubcommand, StoreCommand, Value,
+    AuthCommand, DecrByCommand, DecrCommand, DelCommand, EchoCommand, GetCommand, IncrByCommand,
+    IncrCommand, InfoCommand, MGetCommand, MSetCommand, ParseError, PingCommand, RenameCommand,
+    RenameNxCommand, Sds, SetCommand, SetNxCommand, SlowLogCommand, SlowLogSubcommand,
+    StoreCommand, Value,
 };
 
 /// [`RawCommand`] → [`ExeCommand`]
@@ -59,8 +60,8 @@ impl IntoExecutable for ZSPCommand {
             ZSPCommand::Subscribe { .. } => Err(ParseError::UnknownCommand),
             ZSPCommand::Unsubscribe { .. } => Err(ParseError::UnknownCommand),
 
-            ZSPCommand::Ping => Err(ParseError::UnknownCommand),
-            ZSPCommand::Echo(_) => Err(ParseError::UnknownCommand),
+            ZSPCommand::Ping { message } => Ok(StoreCommand::Ping(PingCommand { message })),
+            ZSPCommand::Echo(msg) => Ok(StoreCommand::Echo(EchoCommand { message: msg })),
         }
     }
 }
@@ -101,7 +102,27 @@ fn parse_from_str_command(
     items: &[ZspFrame],
 ) -> Result<ZSPCommand, ParseError> {
     match cmd.to_ascii_lowercase().as_str() {
-        "ping" => Ok(ZSPCommand::Ping),
+        "ping" => {
+            if items.len() > 2 {
+                return Err(ParseError::WrongArgCount("PING", 1));
+            }
+
+            let message = match items.get(1) {
+                Some(frame) => Some(parse_key(frame, "PING")?),
+                None => None,
+            };
+
+            Ok(ZSPCommand::Ping { message })
+        }
+        "echo" => {
+            if items.len() != 2 {
+                return Err(ParseError::WrongArgCount("ECHO", 1));
+            }
+
+            let message = parse_key(&items[1], "ECHO")?;
+
+            Ok(ZSPCommand::Echo(message))
+        }
         "set" => {
             if items.len() != 3 {
                 return Err(ParseError::WrongArgCount("SET", 2));
@@ -109,6 +130,7 @@ fn parse_from_str_command(
 
             let key = parse_key(&items[1], "SET")?;
             let value = parse_value(&items[2], "SET")?;
+
             Ok(ZSPCommand::Set { key, value })
         }
         "get" => {
@@ -117,6 +139,7 @@ fn parse_from_str_command(
             }
 
             let key = parse_key(&items[1], "GET")?;
+
             Ok(ZSPCommand::Get { key })
         }
         "del" => {
@@ -125,6 +148,7 @@ fn parse_from_str_command(
             }
 
             let key = parse_key(&items[1], "DEL")?;
+
             Ok(ZSPCommand::Del { key })
         }
         "incr" => {
@@ -132,12 +156,14 @@ fn parse_from_str_command(
                 return Err(ParseError::WrongArgCount("INCR", 1));
             }
             let key = parse_key(&items[1], "INCR")?;
+
             Ok(ZSPCommand::Incr { key })
         }
         "incrby" => {
             if items.len() != 3 {
                 return Err(ParseError::WrongArgCount("INCRBY", 2));
             }
+
             let key = parse_key(&items[1], "INCRBY")?;
             let value = match &items[2] {
                 ZspFrame::Integer(n) => *n,
@@ -150,13 +176,16 @@ fn parse_from_str_command(
                     .map_err(|_| ParseError::InvalidValueType("INCRBY"))?,
                 _ => return Err(ParseError::InvalidValueType("INCRBY")),
             };
+
             Ok(ZSPCommand::IncrBy { key, value })
         }
         "decr" => {
             if items.len() != 2 {
                 return Err(ParseError::WrongArgCount("DECR", 1));
             }
+
             let key = parse_key(&items[1], "DECR")?;
+
             Ok(ZSPCommand::Decr { key })
         }
         "decrby" => {
@@ -175,6 +204,7 @@ fn parse_from_str_command(
                     .map_err(|_| ParseError::InvalidValueType("DECRBY"))?,
                 _ => return Err(ParseError::InvalidValueType("DECRBY")),
             };
+
             Ok(ZSPCommand::DecrBy { key, value })
         }
         "mset" => {
@@ -183,11 +213,13 @@ fn parse_from_str_command(
             }
 
             let mut parsed = Vec::new();
+
             for pair in items[1..].chunks(2) {
                 let key = parse_key(&pair[0], "MSET")?;
                 let value = parse_value(&pair[1], "MSET")?;
                 parsed.push((key, value));
             }
+
             Ok(ZSPCommand::MSet { entries: parsed })
         }
         "mget" => {

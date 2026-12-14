@@ -18,7 +18,7 @@ use zumic_error::{ClientError, ZumicResult as ClientResult};
 use crate::{
     client::ClientConnection,
     zsp::{Command, Response},
-    Value,
+    Sds, Value,
 };
 
 /// Configuration options for a [`ZumicClient`] instance.
@@ -128,7 +128,10 @@ impl ZumicClient {
     pub async fn ping(&mut self) -> ClientResult<bool> {
         debug!("Sending PING");
 
-        let response = self.connection.execute_command(&Command::Ping).await?;
+        let response = self
+            .connection
+            .execute_command(&Command::Ping { message: None })
+            .await?;
 
         match response {
             Response::Ok => Ok(true),
@@ -317,6 +320,203 @@ impl ZumicClient {
 
         match response {
             Response::Integer(n) => Ok(n),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Returns the supplied message from the server.
+    ///
+    /// # Errors
+    pub async fn echo(
+        &mut self,
+        message: &str,
+    ) -> ClientResult<String> {
+        debug!("ECHO {message}");
+
+        let response = self
+            .connection
+            .execute_command(&Command::Echo(message.to_string()))
+            .await?;
+
+        match response {
+            Response::String(s) => Ok(s),
+            Response::Value(Value::Str(s)) => Ok(String::from_utf8_lossy(s.as_bytes()).to_string()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Sets multiple key-value pairs.
+    ///
+    /// # Errors
+    pub async fn mset(
+        &mut self,
+        entries: Vec<(String, Value)>,
+    ) -> ClientResult<()> {
+        debug!("MSET {} entries", entries.len());
+
+        let response = self
+            .connection
+            .execute_command(&Command::MSet { entries })
+            .await?;
+
+        match response {
+            Response::Ok => Ok(()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Gets multiple keys.
+    ///
+    /// # Errors
+    pub async fn mget(
+        &mut self,
+        keys: Vec<String>,
+    ) -> ClientResult<Vec<Option<Value>>> {
+        debug!("MGET {} keys", keys.len());
+
+        let response = self
+            .connection
+            .execute_command(&Command::MGet { keys: keys.clone() })
+            .await?;
+
+        match response {
+            Response::Value(Value::Array(values)) => Ok(values
+                .into_iter()
+                .map(|v| {
+                    if matches!(v, Value::Null) {
+                        None
+                    } else {
+                        Some(v)
+                    }
+                })
+                .collect()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Renames a key.
+    ///
+    /// # Errors
+    pub async fn rename(
+        &mut self,
+        from: &str,
+        to: &str,
+    ) -> ClientResult<()> {
+        debug!("RENAME {from} {to}");
+
+        let response = self
+            .connection
+            .execute_command(&Command::Rename {
+                from: from.to_string(),
+                to: to.to_string(),
+            })
+            .await?;
+
+        match response {
+            Response::Ok | Response::String(_) => Ok(()),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Renames a key only if destination does not exist.
+    ///
+    /// # Errors
+    pub async fn renamenx(
+        &mut self,
+        from: &str,
+        to: &str,
+    ) -> ClientResult<bool> {
+        debug!("RENAMENX {from} {to}");
+
+        let response = self
+            .connection
+            .execute_command(&Command::RenameNx {
+                from: from.to_string(),
+                to: to.to_string(),
+            })
+            .await?;
+
+        match response {
+            Response::Integer(1) => Ok(true),
+            Response::Integer(0) => Ok(false),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Sets a key only if it does not exist.
+    ///
+    /// # Errors
+    pub async fn setnx(
+        &mut self,
+        key: &str,
+        value: Value,
+    ) -> ClientResult<bool> {
+        debug!("SETNX {key} = {value:?}");
+
+        let response = self
+            .connection
+            .execute_command(&Command::SetNx {
+                key: key.to_string(),
+                value,
+            })
+            .await?;
+
+        match response {
+            Response::Integer(1) => Ok(true),
+            Response::Integer(0) => Ok(false),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Returns server info.
+    ///
+    /// # Errors
+    pub async fn info(
+        &mut self,
+        section: Option<String>,
+    ) -> ClientResult<Value> {
+        debug!("INFO {section:?}");
+
+        let response = self
+            .connection
+            .execute_command(&Command::Info { section })
+            .await?;
+
+        match response {
+            Response::Value(v) => Ok(v),
+            Response::String(s) => Ok(Value::Str(Sds::from_str(&s))),
+            Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
+            _ => Err(ClientError::UnexpectedResponse.into()),
+        }
+    }
+
+    /// Runs SLOWLOG subcommand.
+    ///
+    /// # Errors
+    pub async fn slowlog(
+        &mut self,
+        subcommand: String,
+        count: Option<usize>,
+    ) -> ClientResult<Value> {
+        debug!("SLOWLOG {subcommand} {count:?}");
+
+        let response = self
+            .connection
+            .execute_command(&Command::SlowLog { subcommand, count })
+            .await?;
+
+        match response {
+            Response::Ok => Ok(Value::Str(Sds::from_str("OK"))),
+            Response::Value(v) => Ok(v),
+            Response::Integer(n) => Ok(Value::Int(n)),
+            Response::String(s) => Ok(Value::Str(Sds::from_str(&s))),
             Response::Error(msg) => Err(ClientError::ServerError { message: msg }.into()),
             _ => Err(ClientError::UnexpectedResponse.into()),
         }

@@ -227,14 +227,19 @@ impl ClientConnection {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 /// Converts a client command into its corresponding ZSP protocol frame.
 fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
     use std::borrow::Cow;
 
     match command {
-        ZspCommand::Ping => Ok(ZspFrame::Array(vec![ZspFrame::SimpleString(
-            Cow::Borrowed("PING"),
-        )])),
+        ZspCommand::Ping { message } => {
+            let mut frames = vec![ZspFrame::SimpleString(Cow::Borrowed("PING"))];
+            if let Some(msg) = message {
+                frames.push(ZspFrame::SimpleString(Cow::Owned(msg.clone())));
+            }
+            Ok(ZspFrame::Array(frames))
+        }
         ZspCommand::Echo(msg) => Ok(ZspFrame::Array(vec![
             ZspFrame::SimpleString(Cow::Borrowed("ECHO")),
             ZspFrame::SimpleString(Cow::Owned(msg.clone())),
@@ -245,6 +250,7 @@ fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
         ])),
         ZspCommand::Set { key, value } => {
             let value_frame = value_to_frame(value)?;
+
             Ok(ZspFrame::Array(vec![
                 ZspFrame::SimpleString(Cow::Borrowed("SET")),
                 ZspFrame::SimpleString(Cow::Owned(key.clone())),
@@ -273,12 +279,75 @@ fn command_to_frame(command: &ZspCommand) -> ClientResult<ZspFrame<'static>> {
             ZspFrame::SimpleString(Cow::Owned(key.clone())),
             ZspFrame::SimpleString(Cow::Owned(value.to_string())),
         ])),
+        ZspCommand::MSet { entries } => {
+            let mut frames = vec![ZspFrame::SimpleString(Cow::Borrowed("MSET"))];
+
+            for (key, value) in entries {
+                frames.push(ZspFrame::SimpleString(Cow::Owned(key.clone())));
+                frames.push(value_to_frame(value)?);
+            }
+
+            Ok(ZspFrame::Array(frames))
+        }
+        ZspCommand::MGet { keys } => {
+            let mut frames = vec![ZspFrame::SimpleString(Cow::Borrowed("MGET"))];
+
+            for key in keys {
+                frames.push(ZspFrame::SimpleString(Cow::Owned(key.clone())));
+            }
+
+            Ok(ZspFrame::Array(frames))
+        }
+        ZspCommand::SetNx { key, value } => {
+            let value_frame = value_to_frame(value)?;
+
+            Ok(ZspFrame::Array(vec![
+                ZspFrame::SimpleString(Cow::Borrowed("SETNX")),
+                ZspFrame::SimpleString(Cow::Owned(key.clone())),
+                value_frame,
+            ]))
+        }
+        ZspCommand::Rename { from, to } => Ok(ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("RENAME")),
+            ZspFrame::SimpleString(Cow::Owned(from.clone())),
+            ZspFrame::SimpleString(Cow::Owned(to.clone())),
+        ])),
+        ZspCommand::RenameNx { from, to } => Ok(ZspFrame::Array(vec![
+            ZspFrame::SimpleString(Cow::Borrowed("RENAMENX")),
+            ZspFrame::SimpleString(Cow::Owned(from.clone())),
+            ZspFrame::SimpleString(Cow::Owned(to.clone())),
+        ])),
+        ZspCommand::Info { section } => {
+            let mut frames = vec![ZspFrame::SimpleString(Cow::Borrowed("INFO"))];
+            if let Some(section) = section {
+                frames.push(ZspFrame::SimpleString(Cow::Owned(section.clone())));
+            }
+            Ok(ZspFrame::Array(frames))
+        }
+        ZspCommand::SlowLog { subcommand, count } => {
+            let mut frames = vec![
+                ZspFrame::SimpleString(Cow::Borrowed("SLOWLOG")),
+                ZspFrame::SimpleString(Cow::Owned(subcommand.clone())),
+            ];
+
+            if let Some(count) = count {
+                let count = i64::try_from(*count).map_err(|_| ClientError::Protocol {
+                    reason: "SLOWLOG count too large".to_string(),
+                })?;
+                frames.push(ZspFrame::Integer(count));
+            }
+
+            Ok(ZspFrame::Array(frames))
+        }
         ZspCommand::Auth { user, pass } => {
             let mut frames = vec![ZspFrame::SimpleString(Cow::Borrowed("AUTH"))];
+
             if let Some(u) = user {
                 frames.push(ZspFrame::SimpleString(Cow::Owned(u.clone())));
             }
+
             frames.push(ZspFrame::SimpleString(Cow::Owned(pass.clone())));
+
             Ok(ZspFrame::Array(frames))
         }
         _ => Err(ClientError::UnknownCommand {
@@ -325,6 +394,28 @@ fn frame_to_response(frame: ZspFrame) -> ClientResult<Response> {
             Ok(Response::Value(Value::Str(sds)))
         }
         ZspFrame::BulkString(None) => Ok(Response::NotFound),
+        ZspFrame::Array(items) => {
+            let mut values = Vec::with_capacity(items.len());
+            for item in items {
+                match frame_to_response(item)? {
+                    Response::Value(v) => values.push(v),
+                    Response::NotFound => values.push(Value::Null),
+                    Response::Integer(n) => values.push(Value::Int(n)),
+                    Response::Float(f) => values.push(Value::Float(f)),
+                    Response::Bool(b) => values.push(Value::Bool(b)),
+                    Response::String(s) => values.push(Value::Str(Sds::from_str(&s))),
+                    Response::Ok => values.push(Value::Str(Sds::from_str("OK"))),
+                    Response::Error(e) => values.push(Value::Str(Sds::from_str(&e))),
+                    other => {
+                        return Err(ClientError::Protocol {
+                            reason: format!("Unsupported nested response: {other:?}"),
+                        }
+                        .into())
+                    }
+                }
+            }
+            Ok(Response::Value(Value::Array(values)))
+        }
         _ => Err(ClientError::UnexpectedResponse.into()),
     }
 }

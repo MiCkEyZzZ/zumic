@@ -6,7 +6,10 @@ use crate::Value;
 #[derive(Debug, Clone)]
 pub enum Command {
     /// Checks whether the server is reachable
-    Ping,
+    Ping {
+        /// Optional message to echo back.
+        message: Option<String>,
+    },
 
     /// Returns the supplied string argument
     Echo(String),
@@ -174,7 +177,7 @@ impl Command {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
-            Command::Ping => "ping",
+            Command::Ping { .. } => "ping",
             Command::Echo(_) => "echo",
             Command::Set { .. } => "set",
             Command::Get { .. } => "get",

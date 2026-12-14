@@ -63,6 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     without updating `MATRIX_VERSIONS` and the per-version golden fixtures now
     fails the build.
 
+- **command/core cleanup**
+  - Added core client/CLI support for exposed commands: `ECHO`, `MSET`,
+    `MGET`, `RENAME`, `RENAMENX`, `SETNX`, `INFO`, and `SLOWLOG`.
+  - Added client-side ZSP encoding/decoding support for `INFO`, `SLOWLOG`,
+    `MSET/MGET/RENAME/RENAMENX/SETNX`, and `PING` with optional message.
+
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
     - `Sds::from_i64` and `Sds::from_u64` format integers directly into
@@ -466,6 +472,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **command/architecture**
+  - Clarified architecture roles in code docs: `src/command/*` is the
+    canonical server command/semantics layer; `src/db_context.rs` is an
+    embedding/programmatic API; `src/command_registry.rs` is a plugin/WASM
+    byte-handler registry (not the server command source of truth).
+
+- **network/connection**
+  - Unified text command handling to go through the common ZSP frame
+    pipeline instead of separate `PING/QUIT` text special-cases.
+  - `PING [message]` is now supported end-to-end in the ZSP parser/dispatch
+    path (including optional message).
+  - `QUIT` is now handled as a connection-level control command in the ZSP
+    path (returns `+OK` and closes the connection).
+
 - **network/zsp**
   - `ZspEncoder` and `ZspDecoder` now carry a `ProtocolContext`; `encode_with`
     accepts the negotiated context instead of always applying legacy rules.
@@ -616,6 +636,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **docs**
+  - Fixed wire-vs-CLI output confusion in `README.md` and `docs/COMMANDS.md`
+    (e.g. `GET` wire example now shows bulk string `$3\r\nbar\r\n`; CLI raw
+    output is documented as CLI-formatted output).
+- **network/zsp**
+  - Fixed `PING`/`ECHO` being rejected by the ZSP executable parser path
+    (`Unknown command`) despite being recognized/implemented.
+- **client/cli**
+  - Fixed `zumic-cli PING` failing against the server ZSP path.
+  - Fixed a clippy `cast_possible_wrap` warning when encoding `SLOWLOG GET`
+    count in the client.
 - **observability/slowlog**
   - Fixed slow query tracking so command execution records processed commands
     and invokes `SlowQueryTracker::finish()` on command dispatcher and

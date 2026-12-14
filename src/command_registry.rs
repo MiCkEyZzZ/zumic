@@ -4,6 +4,14 @@
 //! receive the current database context and raw command arguments, then return
 //! raw response bytes. This module also registers a small set of built-in
 //! commands for basic protocol-level testing.
+//!
+//! # Role in architecture
+//!
+//! This is a **plugin/embedding (WASM/module) command surface**, not the main
+//! server protocol pipeline. The canonical server command semantics live in
+//! `src/command/*` (`StoreCommand` / `CommandExecute`) and are exposed via
+//! network adapters (ZSP/text). Do not treat this registry as the source of
+//! truth for server-exposed commands.
 
 use std::collections::HashMap;
 

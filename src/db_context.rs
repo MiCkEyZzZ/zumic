@@ -3,6 +3,13 @@
 //! `DbContext` owns a [`StorageEngine`] and exposes a narrow set of commands
 //! through a simple API. It is useful for tests and embedders that need to work
 //! with an isolated in-memory database without going through the network layer.
+//!
+//! # Role in architecture
+//!
+//! `DbContext` is an **embedding/programmatic API** for direct engine access.
+//! It is not the network protocol layer and not the canonical server command
+//! parser. Server command semantics are defined in `src/command/*` and exposed
+//! by protocol adapters (ZSP/text).
 
 use crate::{InMemoryStore, Sds, StorageEngine, StoreResult, Value};
 

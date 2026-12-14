@@ -46,15 +46,19 @@ There are two common ways to interact with Zumic:
   value only (no protocol prefixes). This is human-friendly and is the CLI default.
 - **JSON** — is a machine-readable output, convenient for scripts and CI.
 
+> Note: `zumic-cli --output raw` prints a CLI-formatted frame string. It may differ
+> from the exact bytes shown by `nc` (for example, bulk strings appear as `$3\r\nbar\r\n`
+> on the wire, while current CLI raw may print `+bar`).
+
 Mapping examples:
 
-| Wire (ZSP)   | CLI (pretty)                                         |
-| ------------ | ---------------------------------------------------- |
-| `+OK`        | `OK`                                                 |
-| `+bar`       | `bar`                                                |
-| `:1`         | `1`                                                  |
-| `$-1`        | `(nil)`                                              |
-| `*3` / bulks | printed as list or one-per-line depending on command |
+| Wire (ZSP)      | CLI (pretty)                                         |
+| --------------- | ---------------------------------------------------- |
+| `+OK`           | `OK`                                                 |
+| `$3\r\nbar\r\n` | `bar`                                                |
+| `:1`            | `1`                                                  |
+| `$-1`           | `(nil)`                                              |
+| `*3` / bulks    | printed as list or one-per-line depending on command |
 
 ## Example Usage
 
@@ -94,7 +98,8 @@ $ nc 127.0.0.1 6174
 SET foo bar
 +OK
 GET foo
-+bar
+$3
+bar
 DEL foo
 :1
 ```
@@ -116,7 +121,7 @@ $ cargo run --bin zumic-cli -- DEL foo
 ### CLI — raw (show protocol frames)
 
 ```bash
-# instruct CLI to output raw protocol frames
+# instruct CLI to output raw protocol frames (CLI formatter output)
 $ cargo run --bin zumic-cli -- --output raw -- GET foo
 +bar
 ```
