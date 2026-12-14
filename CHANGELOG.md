@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     covering per-version codec round-trips, negotiation, malformed/unknown
     versions, truncated handshakes, legacy (no-HELLO) behavior, and feature
     gating.
+  - Added end-to-end ZSP handshake tests over a real TCP connection
+    (`tests/zsp_handshake_e2e.rs`) covering legacy clients without `HELLO`,
+    unknown future versions, malformed `HELLO`, duplicate/late `HELLO`, and
+    truncated `HELLO` handling.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
