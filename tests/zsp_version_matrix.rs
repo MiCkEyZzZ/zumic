@@ -14,19 +14,73 @@ use zumic::zsp::{
 const V1: ProtocolVersion = ProtocolVersion::V1;
 const V2: ProtocolVersion = ProtocolVersion::V2;
 
+/// Versions the test matrix is required to cover.
+///
+/// Adding a new [`ProtocolVersion`] without extending this list and adding
+/// matching fixtures under `tests/fixtures/zsp/vN` must fail CI.
+const MATRIX_VERSIONS: [ProtocolVersion; 2] = [V1, V2];
+
 /// A context that enables every feature available in `version`.
 fn context_for(version: ProtocolVersion) -> ProtocolContext {
     ProtocolContext::new(version, version.available_features())
+}
+
+fn fixtures_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zsp")
 }
 
 fn fixture_path(
     version: ProtocolVersion,
     name: &str,
 ) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/zsp")
+    fixtures_root()
         .join(format!("v{}", version.get()))
         .join(name)
+}
+
+/// Every version this build accepts, derived from the version constants.
+fn supported_versions() -> Vec<ProtocolVersion> {
+    (ProtocolVersion::MIN_SUPPORTED.get()..=ProtocolVersion::CURRENT.get())
+        .map(|raw| ProtocolVersion::new(raw).expect("every supported version must parse"))
+        .collect()
+}
+
+/// First version newer than this build, used for unknown-version tests.
+fn future_version() -> u16 {
+    ProtocolVersion::CURRENT
+        .get()
+        .checked_add(1)
+        .expect("CURRENT must leave room for a future version")
+}
+
+/// Server policies covering every supported min/max pair plus feature limits.
+fn server_matrix() -> Vec<ServerCaps> {
+    let mut servers = Vec::new();
+
+    for min in MATRIX_VERSIONS {
+        for max in MATRIX_VERSIONS {
+            if min <= max {
+                servers.push(ServerCaps {
+                    min,
+                    max,
+                    features: Features::ALL_KNOWN,
+                });
+            }
+        }
+    }
+
+    servers.push(ServerCaps {
+        min: V1,
+        max: ProtocolVersion::CURRENT,
+        features: Features::NONE,
+    });
+    servers.push(ServerCaps {
+        min: ProtocolVersion::CURRENT,
+        max: ProtocolVersion::CURRENT,
+        features: Features::ZSET,
+    });
+
+    servers
 }
 
 fn load_fixture(
@@ -77,8 +131,73 @@ fn golden_cases() -> Vec<(&'static str, ZspFrame<'static>)> {
 }
 
 #[test]
+fn test_version_matrix_matches_supported_versions() {
+    let supported = supported_versions();
+
+    assert_eq!(
+        supported,
+        MATRIX_VERSIONS.to_vec(),
+        "ZSP supports {supported:?} but the test matrix covers {MATRIX_VERSIONS:?}; \
+         add the new version to MATRIX_VERSIONS and add fixtures under tests/fixtures/zsp/vN"
+    );
+    assert_eq!(MATRIX_VERSIONS[0], ProtocolVersion::MIN_SUPPORTED);
+    assert_eq!(
+        *MATRIX_VERSIONS.last().expect("matrix is not empty"),
+        ProtocolVersion::CURRENT
+    );
+    assert_eq!(ServerCaps::default().min, ProtocolVersion::MIN_SUPPORTED);
+    assert_eq!(ServerCaps::default().max, ProtocolVersion::CURRENT);
+}
+
+#[test]
+fn test_every_supported_version_has_golden_fixtures() {
+    let supported = supported_versions();
+    let root = fixtures_root();
+
+    let mut expected_dirs: Vec<String> = supported
+        .iter()
+        .map(|version| format!("v{}", version.get()))
+        .collect();
+    expected_dirs.sort();
+
+    let mut actual_dirs: Vec<String> = fs::read_dir(&root)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", root.display()))
+        .map(|entry| entry.expect("fixture directory entry").path())
+        .filter(|path| path.is_dir())
+        .map(|path| {
+            path.file_name()
+                .expect("fixture directory name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    actual_dirs.sort();
+
+    assert_eq!(
+        actual_dirs,
+        expected_dirs,
+        "fixture directories under {} must match supported versions {supported:?}",
+        root.display()
+    );
+
+    for version in supported {
+        for (name, _) in golden_cases() {
+            let path = fixture_path(version, name);
+            let metadata = fs::metadata(&path)
+                .unwrap_or_else(|e| panic!("missing fixture {}: {e}", path.display()));
+
+            assert!(
+                metadata.is_file() && metadata.len() > 0,
+                "fixture {} must be a non-empty file",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
 fn test_golden_fixtures_match_encoder_and_decoder_for_every_version() {
-    for version in [V1, V2] {
+    for version in MATRIX_VERSIONS {
         let ctx = context_for(version);
 
         for (name, expected) in golden_cases() {
@@ -116,7 +235,7 @@ fn test_golden_fixtures_match_encoder_and_decoder_for_every_version() {
 
 #[test]
 fn test_codec_roundtrips_at_every_version() {
-    for version in [V1, V2] {
+    for version in MATRIX_VERSIONS {
         let ctx = context_for(version);
 
         for (_, frame) in golden_cases() {
@@ -169,37 +288,12 @@ fn test_media_type_feature_availability_is_consistent() {
 
 #[test]
 fn test_negotiation_matrix_covers_every_client_and_server_range() {
-    let servers = [
-        ServerCaps {
-            min: V1,
-            max: V1,
-            features: Features::ALL_KNOWN,
-        },
-        ServerCaps {
-            min: V1,
-            max: V2,
-            features: Features::ALL_KNOWN,
-        },
-        ServerCaps {
-            min: V2,
-            max: V2,
-            features: Features::ALL_KNOWN,
-        },
-        ServerCaps {
-            min: V2,
-            max: V2,
-            features: Features::ZSET,
-        },
-        ServerCaps {
-            min: V1,
-            max: V2,
-            features: Features::NONE,
-        },
-    ];
+    let servers = server_matrix();
+    let max_client = future_version();
 
     for server in servers {
-        for client_min in 0..=3u16 {
-            for client_max in 0..=3u16 {
+        for client_min in 0..=max_client {
+            for client_max in 0..=max_client {
                 let hello = Hello {
                     min: client_min,
                     max: client_max,
@@ -247,35 +341,37 @@ fn test_negotiation_matrix_covers_every_client_and_server_range() {
 
 #[test]
 fn test_unknown_future_versions_are_handled() {
-    let server = ServerCaps::default(); // V1..=V2
+    let server = ServerCaps::default();
+    let future = future_version();
+    let far_future = future + 1;
 
     // A completely future range has no overlap.
     assert!(matches!(
         server.negotiate(Hello {
-            min: 3,
-            max: 5,
+            min: future,
+            max: far_future,
             features: Features::ALL_KNOWN,
         }),
         Err(VersionError::NoCommonVersion {
-            client_min: 3,
-            client_max: 5,
+            client_min,
+            client_max,
             ..
-        })
+        }) if client_min == future && client_max == far_future
     ));
 
     // A wide range that includes a future version clamps to the current one.
     let ctx = server
         .negotiate(Hello {
-            min: 1,
-            max: 5,
+            min: ProtocolVersion::MIN_SUPPORTED.get(),
+            max: far_future,
             features: Features::ALL_KNOWN,
         })
         .expect("wide range must negotiate");
-    assert_eq!(ctx.version(), V2);
+    assert_eq!(ctx.version(), ProtocolVersion::CURRENT);
 
     // Zero and future versions are not valid protocol versions.
     assert_eq!(ProtocolVersion::new(0), None);
-    assert_eq!(ProtocolVersion::new(3), None);
+    assert_eq!(ProtocolVersion::new(future), None);
     assert_eq!(ProtocolVersion::new(u16::MAX), None);
 }
 
@@ -386,7 +482,7 @@ fn test_handshake_gate_allows_exactly_one_negotiation() {
         .expect("current HELLO must negotiate");
     state.hello_allowed = false;
 
-    assert_eq!(state.ctx.version(), V2);
+    assert_eq!(state.ctx.version(), ProtocolVersion::CURRENT);
     assert!(
         !state.hello_allowed,
         "a duplicate or late HELLO must see a closed gate"
@@ -476,21 +572,22 @@ fn test_hello_reply_roundtrips_and_rejects_unknown_versions() {
     );
 
     // A version that fits the wire type but is unknown to this build.
+    let future = future_version();
     let unknown = ZspFrame::Array(vec![
         ZspFrame::SimpleString("HELLO".into()),
-        ZspFrame::Integer(3),
+        ZspFrame::Integer(i64::from(future)),
         ZspFrame::Integer(0),
     ]);
     assert!(matches!(
         ProtocolContext::from_reply_frame(&unknown),
-        Err(VersionError::UnsupportedVersion(3))
+        Err(VersionError::UnsupportedVersion(v)) if v == future
     ));
 }
 
 proptest! {
     #[test]
     fn test_decoders_never_panic_on_arbitrary_bytes(bytes in proptest::collection::vec(any::<u8>(), 0..=512)) {
-        for version in [V1, V2] {
+        for version in MATRIX_VERSIONS {
             let mut decoder = ZspDecoder::with_context(context_for(version));
             let mut slice = bytes.as_slice();
             let _ = decoder.decode(&mut slice);

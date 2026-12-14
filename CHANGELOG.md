@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added ZSP versioning documentation (`docs/zsp/VERSIONING.md`) covering the
     negotiation flow, per-version changelog, handshake error codes, deprecation
     policy, and downgrade-protection rules.
+  - Added a ZSP version matrix CI gate: adding a supported protocol version
+    without updating `MATRIX_VERSIONS` and the per-version golden fixtures now
+    fails the build.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:

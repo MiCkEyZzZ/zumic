@@ -168,7 +168,7 @@ Policy for protocol versions/features:
   3. a deprecation window is announced (minimum: one minor release cycle, unless
   a security issue requires faster removal).
 - Removing a supported version requires updating `MIN_SUPPORTED`/`CURRENT`, negotiation
-  tests, golden fixtures, and this document.
+  tests, golden fixtures, this document, and passing the version matrix gate.
 - Security-sensitive downgrades should be disallowed by policy; versions with known
   security issues should be disabled rather than left negotiable.
 
@@ -197,3 +197,6 @@ Policy for protocol versions/features:
 - `fuzz/fuzz_targets/zsp_handshake.rs`,
   `fuzz/fuzz_targets/zsp_versioned_decode.rs` — fuzz coverage for handshake and
   version-selected decode paths.
+- CI gate: the `ZSP version matrix gate` job runs `tests/zsp_version_matrix.rs`.
+  Adding a supported version without updating `MATRIX_VERSIONS` and adding
+  `tests/fixtures/zsp/vN` fails the build.
