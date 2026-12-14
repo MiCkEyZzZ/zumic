@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added libFuzzer targets for ZSP (`fuzz/fuzz_targets/zsp_handshake.rs`,
     `fuzz/fuzz_targets/zsp_versioned_decode.rs`) covering HELLO parsing/
     negotiation and version-selected decoder paths under arbitrary input.
+  - Added ZSP versioning documentation (`docs/zsp/VERSIONING.md`) covering the
+    negotiation flow, per-version changelog, handshake error codes, deprecation
+    policy, and downgrade-protection rules.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
