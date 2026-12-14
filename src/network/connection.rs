@@ -533,6 +533,7 @@ impl ConnectionHandler {
                 ctx.config,
                 ctx.connection_info,
                 proto,
+                bytes_received,
             )
             .await
             {
@@ -546,8 +547,6 @@ impl ConnectionHandler {
             if proto.should_close {
                 return Ok(());
             }
-
-            ctx.connection_info.record_command(bytes_received, 0);
         } else {
             Self::send_response(writer, "-ERR Unknown command\r\n", ctx.config.write_timeout)
                 .await?;
@@ -605,6 +604,7 @@ impl ConnectionHandler {
                     ctx.config,
                     ctx.connection_info,
                     proto,
+                    bytes_received,
                 )
                 .await
                 {
@@ -616,7 +616,6 @@ impl ConnectionHandler {
                 }
 
                 if !proto.should_close {
-                    ctx.connection_info.record_command(bytes_received, 0);
                     ctx.connection_info.set_state(ConnectionState::Idle);
                 }
             }
@@ -648,11 +647,20 @@ impl ConnectionHandler {
         config: &ConnectionConfig,
         connection_info: &Arc<ConnectionInfo>,
         proto: &mut ProtocolState,
+        bytes_received: u64,
     ) -> Result<()> {
         use crate::network::zsp::protocol::parser::parse_command;
 
         if is_hello_frame(&frame) {
-            return Self::handle_hello(&frame, writer, config, connection_info, proto).await;
+            return Self::handle_hello(
+                &frame,
+                writer,
+                config,
+                connection_info,
+                proto,
+                bytes_received,
+            )
+            .await;
         }
 
         if Self::is_quit_frame(&frame) {
@@ -666,7 +674,7 @@ impl ConnectionHandler {
             )
             .await?;
 
-            connection_info.record_command(0, bytes_sent);
+            connection_info.record_command(bytes_received, bytes_sent);
             proto.should_close = true;
 
             return Ok(());
@@ -682,19 +690,23 @@ impl ConnectionHandler {
                     Ok(resp_frame) => {
                         let bytes_sent =
                             Self::send_zsp_frame(writer, config, &resp_frame, proto.ctx).await?;
-                        connection_info.record_command(0, bytes_sent);
+                        connection_info.record_command(bytes_received, bytes_sent);
                     }
                     Err(e) => {
                         connection_info.record_error();
                         let err_frame = ZspFrame::FrameError(format!("ERR exec: {e}"));
-                        Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                        let bytes_sent =
+                            Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                        connection_info.record_command(bytes_received, bytes_sent);
                     }
                 }
             }
             Err(e) => {
                 connection_info.record_error();
                 let err_frame = ZspFrame::FrameError(format!("ERR parse: {e}"));
-                Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                let bytes_sent =
+                    Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
+                connection_info.record_command(bytes_received, bytes_sent);
             }
         }
 
@@ -712,6 +724,7 @@ impl ConnectionHandler {
         config: &ConnectionConfig,
         connection_info: &Arc<ConnectionInfo>,
         proto: &mut ProtocolState,
+        bytes_received: u64,
     ) -> Result<()> {
         if !proto.hello_allowed {
             connection_info.record_error();
@@ -749,7 +762,7 @@ impl ConnectionHandler {
         let bytes_sent =
             Self::send_zsp_frame(writer, config, &negotiated.to_reply_frame(), negotiated).await?;
 
-        connection_info.record_command(0, bytes_sent);
+        connection_info.record_command(bytes_received, bytes_sent);
 
         Ok(())
     }
