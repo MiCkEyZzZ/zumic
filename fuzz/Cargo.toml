@@ -32,7 +32,21 @@ doc = false
 
 [[bin]]
 name = "encode_roundtrip"
-path = "encode_roundtrip.rs"
+path = "targets/encode_roundtrip.rs"
+test = false
+bench = false
+doc = false
+
+[[bin]]
+name = "zsp_handshake"
+path = "fuzz_targets/zsp_handshake.rs"
+test = false
+bench = false
+doc = false
+
+[[bin]]
+name = "zsp_versioned_decode"
+path = "fuzz_targets/zsp_versioned_decode.rs"
 test = false
 bench = false
 doc = false

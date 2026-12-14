@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`tests/zsp_handshake_e2e.rs`) covering legacy clients without `HELLO`,
     unknown future versions, malformed `HELLO`, duplicate/late `HELLO`, and
     truncated `HELLO` handling.
+  - Added libFuzzer targets for ZSP (`fuzz/fuzz_targets/zsp_handshake.rs`,
+    `fuzz/fuzz_targets/zsp_versioned_decode.rs`) covering HELLO parsing/
+    negotiation and version-selected decoder paths under arbitrary input.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
