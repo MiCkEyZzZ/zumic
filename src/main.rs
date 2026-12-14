@@ -102,6 +102,7 @@ async fn run_server() -> anyhow::Result<()> {
             read_timeout: Duration::from_secs(settings.read_timeout.unwrap_or(30)),
             write_timeout: Duration::from_secs(settings.write_timeout.unwrap_or(10)),
             read_buffer_size: settings.read_buffer_size.unwrap_or(8192),
+            ..ConnectionConfig::default()
         },
         shutdown_timeout: Duration::from_secs(settings.shutdown_timeout.unwrap_or(30)),
     };

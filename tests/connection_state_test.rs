@@ -30,6 +30,7 @@ async fn test_full_connection_lifecycle_with_admin() -> anyhow::Result<()> {
                 max_connections: 100,
                 max_connections_per_ip: 10,
                 read_buffer_size: 8192,
+                ..ConnectionConfig::default()
             };
 
             #[allow(clippy::arc_with_non_send_sync)]

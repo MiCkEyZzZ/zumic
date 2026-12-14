@@ -32,7 +32,11 @@ use crate::{
         connection_registry::ConnectionRegistry,
         connection_state::{ConnectionInfo, ConnectionState},
     },
-    zsp::{ZspDecoder, ZspEncoder, ZspFrame},
+    zsp::{
+        error::VersionError,
+        version::{is_hello_frame, Hello, ProtocolContext, ProtocolState, ServerCaps},
+        ZspDecoder, ZspEncoder, ZspFrame,
+    },
     Sds, StorageEngine, Value,
 };
 
@@ -56,6 +60,9 @@ pub struct ConnectionConfig {
 
     /// Read buffer size.
     pub read_buffer_size: usize,
+
+    /// Protocol version and features this server is willing to negotiate.
+    pub server_caps: ServerCaps,
 }
 
 /// Connection manager.
@@ -114,6 +121,8 @@ pub struct ConnectionHandler {
 
     /// Shared connection information.
     connection_info: Arc<ConnectionInfo>,
+
+    protocol: ProtocolState,
 }
 
 /// Per-connection processing context.
@@ -343,6 +352,7 @@ impl ConnectionHandler {
             decoder: ZspDecoder::new(),
             recv_buf: Vec::new(),
             connection_info,
+            protocol: ProtocolState::new(),
         }
     }
 
@@ -395,11 +405,24 @@ impl ConnectionHandler {
                                 &mut self.recv_buf,
                                 &mut self.decoder,
                                 &mut self.writer,
+                                &mut self.protocol,
                                 &ctx,
                                 n as u64,
                             ).await {
                                 error!("Connection {} ({}): Processing error: {}", connection_id, addr, e);
                                 ctx.connection_info.record_error();
+                                ctx.connection_info.set_state(ConnectionState::Closing);
+                                break;
+                            }
+
+                            // Apply a freshly negotiated protocol to the decoder.
+                            self.decoder.set_context(self.protocol.ctx);
+
+                            if self.protocol.should_close {
+                                debug!(
+                                    "Connection {} ({}): Closing after protocol negotiation failure",
+                                    connection_id, addr
+                                );
                                 ctx.connection_info.set_state(ConnectionState::Closing);
                                 break;
                             }
@@ -443,6 +466,7 @@ impl ConnectionHandler {
         recv_buf: &mut Vec<u8>,
         decoder: &mut ZspDecoder<'static>,
         writer: &mut OwnedWriteHalf,
+        proto: &mut ProtocolState,
         ctx: &ProcessContext<'_>,
         bytes_received: u64,
     ) -> Result<()> {
@@ -458,11 +482,11 @@ impl ConnectionHandler {
 
         if is_zsp {
             // ZSP protocol (CLI).
-            Self::process_zsp_frame(recv_buf, decoder, writer, ctx, bytes_received).await
+            Self::process_zsp_frame(recv_buf, decoder, writer, proto, ctx, bytes_received).await
         } else {
             // Text protocol (nc/telnet).
             // Convert the text to a ZspFrame and reuse the same pipeline.
-            Self::process_text_line(recv_buf, writer, ctx, bytes_received).await
+            Self::process_text_line(recv_buf, writer, proto, ctx, bytes_received).await
         }
     }
 
@@ -471,6 +495,7 @@ impl ConnectionHandler {
     async fn process_text_line(
         recv_buf: &mut Vec<u8>,
         writer: &mut OwnedWriteHalf,
+        proto: &mut ProtocolState,
         ctx: &ProcessContext<'_>,
         bytes_received: u64,
     ) -> Result<()> {
@@ -525,9 +550,15 @@ impl ConnectionHandler {
         // Convert all other commands to a ZspFrame and run them through the
         // same unified pipeline.
         if let Some(frame) = Self::text_to_zsp_frame(trimmed) {
-            if let Err(e) =
-                Self::handle_zsp_frame(ctx.engine, frame, writer, ctx.config, ctx.connection_info)
-                    .await
+            if let Err(e) = Self::handle_zsp_frame(
+                ctx.engine,
+                frame,
+                writer,
+                ctx.config,
+                ctx.connection_info,
+                proto,
+            )
+            .await
             {
                 error!(
                     "Connection {} ({}): text command error: {}",
@@ -571,6 +602,7 @@ impl ConnectionHandler {
         recv_buf: &mut Vec<u8>,
         decoder: &mut ZspDecoder<'static>,
         writer: &mut OwnedWriteHalf,
+        proto: &mut ProtocolState,
         ctx: &ProcessContext<'_>,
         bytes_received: u64,
     ) -> Result<()> {
@@ -582,8 +614,8 @@ impl ConnectionHandler {
         match decoder.decode(&mut slice) {
             Ok(Some(frame)) => {
                 let consumed = total - slice.len();
-                recv_buf.drain(..consumed);
 
+                recv_buf.drain(..consumed);
                 ctx.connection_info.set_state(ConnectionState::Processing);
 
                 if let Err(e) = Self::handle_zsp_frame(
@@ -592,6 +624,7 @@ impl ConnectionHandler {
                     writer,
                     ctx.config,
                     ctx.connection_info,
+                    proto,
                 )
                 .await
                 {
@@ -602,8 +635,10 @@ impl ConnectionHandler {
                     ctx.connection_info.record_error();
                 }
 
-                ctx.connection_info.record_command(bytes_received, 0);
-                ctx.connection_info.set_state(ConnectionState::Idle);
+                if !proto.should_close {
+                    ctx.connection_info.record_command(bytes_received, 0);
+                    ctx.connection_info.set_state(ConnectionState::Idle);
+                }
             }
             Ok(None) => {
                 // Incomplete frame; wait for more data.
@@ -613,13 +648,11 @@ impl ConnectionHandler {
                     "Connection {} ({}): ZSP decode error: {}",
                     ctx.connection_id, ctx.addr, e
                 );
+
                 ctx.connection_info.record_error();
+
                 let err_frame = ZspFrame::FrameError(format!("ERR zsp decode: {e}"));
-                let enc = ZspEncoder::encode(&err_frame)
-                    .map_err(|e| anyhow::anyhow!("Zsp encode failed: {e}"))?;
-                timeout(ctx.config.write_timeout, writer.write_all(&enc))
-                    .await
-                    .context("Write timeout")??;
+                Self::send_zsp_frame(writer, ctx.config, &err_frame, proto.ctx).await?;
             }
         }
 
@@ -634,8 +667,15 @@ impl ConnectionHandler {
         writer: &mut OwnedWriteHalf,
         config: &ConnectionConfig,
         connection_info: &Arc<ConnectionInfo>,
+        proto: &mut ProtocolState,
     ) -> Result<()> {
         use crate::network::zsp::protocol::parser::parse_command;
+
+        if is_hello_frame(&frame) {
+            return Self::handle_hello(&frame, writer, config, connection_info, proto).await;
+        }
+
+        proto.hello_allowed = false;
 
         match parse_command(frame) {
             Ok(store_cmd) => {
@@ -643,42 +683,104 @@ impl ConnectionHandler {
 
                 match execute_store_command(engine, store_cmd) {
                     Ok(resp_frame) => {
-                        let encoded = ZspEncoder::encode(&resp_frame)
-                            .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
-                        let bytes_sent = encoded.len() as u64;
-
-                        timeout(config.write_timeout, writer.write_all(&encoded))
-                            .await
-                            .context("Write timeout")??;
-                        timeout(config.write_timeout, writer.flush())
-                            .await
-                            .context("Write timeout")??;
-
+                        let bytes_sent =
+                            Self::send_zsp_frame(writer, config, &resp_frame, proto.ctx).await?;
                         connection_info.record_command(0, bytes_sent);
                     }
                     Err(e) => {
                         connection_info.record_error();
                         let err_frame = ZspFrame::FrameError(format!("ERR exec: {e}"));
-                        let enc = ZspEncoder::encode(&err_frame)
-                            .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
-                        timeout(config.write_timeout, writer.write_all(&enc))
-                            .await
-                            .context("Write timeout")??;
+                        Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
                     }
                 }
             }
             Err(e) => {
                 connection_info.record_error();
                 let err_frame = ZspFrame::FrameError(format!("ERR parse: {e}"));
-                let enc = ZspEncoder::encode(&err_frame)
-                    .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
-                timeout(config.write_timeout, writer.write_all(&enc))
-                    .await
-                    .context("Write timeout")??;
+                Self::send_zsp_frame(writer, config, &err_frame, proto.ctx).await?;
             }
         }
 
         Ok(())
+    }
+
+    /// Handles `HELLO <min> <max> [features]`.
+    ///
+    /// A connection may negotiate exactly once, before its first regular
+    /// command. A malformed, late or duplicate `HELLO` is answered with a
+    /// `NOPROTO` error and closes the connection.
+    async fn handle_hello(
+        frame: &ZspFrame<'static>,
+        writer: &mut OwnedWriteHalf,
+        config: &ConnectionConfig,
+        connection_info: &Arc<ConnectionInfo>,
+        proto: &mut ProtocolState,
+    ) -> Result<()> {
+        if !proto.hello_allowed {
+            connection_info.record_error();
+
+            let err = VersionError::Rejected(
+                "HELLO is only allowed once, before the first command".into(),
+            );
+            Self::send_zsp_frame(writer, config, &err.to_frame(), proto.ctx).await?;
+
+            proto.should_close = true;
+            return Ok(());
+        }
+
+        let negotiated =
+            match Hello::from_frame(frame).and_then(|hello| config.server_caps.negotiate(hello)) {
+                Ok(negotiated) => negotiated,
+                Err(e) => {
+                    connection_info.record_error();
+                    Self::send_zsp_frame(writer, config, &e.to_frame(), proto.ctx).await?;
+
+                    proto.should_close = true;
+                    return Ok(());
+                }
+            };
+
+        proto.ctx = negotiated;
+        proto.hello_allowed = false;
+
+        debug!(
+            "HELLO negotiated: version: {}, features {:#b}",
+            negotiated.version(),
+            negotiated.features().bits()
+        );
+
+        let bytes_sent =
+            Self::send_zsp_frame(writer, config, &negotiated.to_reply_frame(), negotiated).await?;
+
+        connection_info.record_command(0, bytes_sent);
+
+        Ok(())
+    }
+
+    /// Encodes `frame` for `ctx` and writes it with the configured timeout.
+    ///
+    /// # Errors
+    ///
+    /// - Returns an error if the frame cannot be encoded, the write times out,
+    ///   or the socket write fails.
+    async fn send_zsp_frame(
+        writer: &mut OwnedWriteHalf,
+        config: &ConnectionConfig,
+        frame: &ZspFrame<'_>,
+        ctx: ProtocolContext,
+    ) -> Result<u64> {
+        let encoded = ZspEncoder::encode_with(frame, ctx)
+            .map_err(|e| anyhow::anyhow!("Encode error: {e}"))?;
+        let bytes_sent = encoded.len() as u64;
+
+        timeout(config.write_timeout, writer.write_all(&encoded))
+            .await
+            .context("Write timeout")??;
+        timeout(config.write_timeout, writer.flush())
+            .await
+            .context("Write timeout")??;
+
+        Ok(bytes_sent)
     }
 
     /// Writes a raw response with the configured timeout.
@@ -731,6 +833,7 @@ impl Default for ConnectionConfig {
             read_timeout: Duration::from_secs(30),
             write_timeout: Duration::from_secs(10),
             read_buffer_size: 8192,
+            server_caps: ServerCaps::default(),
         }
     }
 }

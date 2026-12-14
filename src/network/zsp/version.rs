@@ -19,6 +19,18 @@ pub struct ProtocolContext {
     features: Features,
 }
 
+/// Per-connection protocol negotiation state.
+pub struct ProtocolState {
+    /// Negotiated version and features (legacy until `HELLO` succeeds).
+    pub ctx: ProtocolContext,
+
+    /// `HELLO` is accepted only once, before the first regular command.
+    pub hello_allowed: bool,
+
+    /// Set when the connection must close after the current frame.
+    pub should_close: bool,
+}
+
 /// The client's opening message: acceptable version range and wanted features.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hello {
@@ -306,6 +318,25 @@ impl ServerCaps {
     }
 }
 
+impl ProtocolState {
+    /// Creates the initial legacy state, where `HELLO` is still allowed.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            ctx: ProtocolContext::LEGACY,
+            hello_allowed: true,
+            should_close: false,
+        }
+    }
+}
+
+impl Default for ProtocolState {
+    /// Returns the initial legacy state.
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ops::BitOr for Features {
     type Output = Self;
 
@@ -372,6 +403,12 @@ pub fn transcode(
     }
 
     Ok(ZspEncoder::encode_with(&frame, to)?)
+}
+
+#[must_use]
+/// Returns `true` if `frame` is an array whose first element is `HELLO`.
+pub fn is_hello_frame(frame: &ZspFrame) -> bool {
+    matches!(frame, ZspFrame::Array(items) if items.first().is_some_and(is_hello))
 }
 
 fn is_hello(frame: &ZspFrame) -> bool {

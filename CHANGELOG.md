@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added the `HELLO <min> <max> [features]` handshake. The server selects the
     highest common version, intersects feature flags, and returns structured
     errors when the ranges do not overlap.
+  - Wired `HELLO` negotiation into live ZSP connections: the server negotiates
+    once before the first command, applies the negotiated context to the decoder
+    and encoded responses, and rejects malformed, unsupported, late, or
+    duplicate `HELLO` with `NOPROTO` before closing the connection.
+  - Added `ConnectionConfig.server_caps` to configure the protocol versions and
+    features offered by the server.
   - Added version-aware encoding and decoding: the negotiated context gates
     `ZSet` frames (`ZSET` feature) and float precision (`LOSSLESS_FLOAT`).
   - Added `transcode` for re-encoding one frame between protocol contexts.
