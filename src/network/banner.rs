@@ -89,7 +89,6 @@ pub fn print_banner(
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
     let cpus = num_cpus::get();
-
     // Compute memory usage. `sysinfo` reports bytes since 0.30.
     let mem_total_bytes = sys.total_memory();
     let mem_total_kb = mem_total_bytes as f64 / 1024.0;

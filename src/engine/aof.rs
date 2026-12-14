@@ -41,10 +41,13 @@ pub enum AofOp {
 /// AOF sync policy.
 #[derive(Debug, Clone, Copy)]
 pub enum SyncPolicy {
-    /// Discard the buffer after each command (maximum reliability, but slow).
+    /// Flush and synchronize the AOF file after every command.
+    ///
+    /// Provides the strongest durability guarantee at the cost of write
+    /// throughput.
     Always,
 
-    /// Flush to the background thread every second.
+    /// Flush buffered AOF data periodically in the background.
     EverySec,
 
     /// Never flush explicitly (rely on the OS and page cache).
@@ -118,12 +121,6 @@ pub struct AofLog {
     /// Validator used for integrity checks.
     validator: AofValidator,
 
-    /// Number of pending operations (until flush).
-    pending_ops: AtomicUsize,
-
-    /// Current batch size threshold (number of operations before flush).
-    batch_size: AtomicUsize,
-
     /// Time of the last activity (seconds since the Unix epoch).
     last_activity: AtomicU64,
 
@@ -137,13 +134,13 @@ pub struct AofLog {
     metrics_ops_del: AtomicUsize,
 
     /// Metrics: flush counter.
-    metrics_flush_count: AtomicUsize,
+    metrics_flush_count: Arc<AtomicUsize>,
 
     /// Metrics: flush errors counter.
-    metrics_flush_errors: AtomicUsize,
+    metrics_flush_errors: Arc<AtomicUsize>,
 
     /// Metrics: total flush time in nanoseconds.
-    metrics_flush_total_ns: AtomicU64,
+    metrics_flush_total_ns: Arc<AtomicU64>,
 
     /// Metrics: replay skipped counter.
     metrics_replay_skipped: AtomicUsize,
@@ -153,9 +150,6 @@ pub struct AofLog {
 }
 
 impl AofLog {
-    /// Initial batch size before flush in the `Always` mode.
-    const INITIAL_BATCH: usize = 32;
-
     /// Opens (or creates) an AOF file at the given path.
     ///
     /// # Errors
@@ -215,8 +209,6 @@ impl AofLog {
             validator: AofValidator::new(),
             flusher_stop_tx: None,
             flusher_handle: None,
-            pending_ops: AtomicUsize::new(0),
-            batch_size: AtomicUsize::new(Self::INITIAL_BATCH),
             last_activity: AtomicU64::new(
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -226,30 +218,43 @@ impl AofLog {
             metrics_ops_total: AtomicUsize::new(0),
             metrics_ops_set: AtomicUsize::new(0),
             metrics_ops_del: AtomicUsize::new(0),
-            metrics_flush_count: AtomicUsize::new(0),
-            metrics_flush_errors: AtomicUsize::new(0),
-            metrics_flush_total_ns: AtomicU64::new(0),
+            metrics_flush_count: Arc::new(AtomicUsize::new(0)),
+            metrics_flush_errors: Arc::new(AtomicUsize::new(0)),
+            metrics_flush_total_ns: Arc::new(AtomicU64::new(0)),
             metrics_replay_skipped: AtomicUsize::new(0),
             metrics_last_integrity_check: AtomicU64::new(0),
         };
 
-        // Если политика EverySec — запускаем фоновый флешер
+        // Start the background flusher for the EverySec policy.
         if let SyncPolicy::EverySec = policy {
             let (tx, rx): (Sender<()>, Receiver<()>) = mpsc::channel();
+
             log.flusher_stop_tx = Some(tx);
 
             let writer_clone = Arc::clone(&writer);
-            let handle = thread::spawn(move || {
-                loop {
-                    // ждем секунду или сигнал остановки
-                    if rx.recv_timeout(Duration::from_secs(1)).is_ok() {
-                        break;
-                    }
-                    if let Ok(mut guard) = writer_clone.lock() {
-                        let _ = guard.flush();
-                    }
+            let flush_count = Arc::clone(&log.metrics_flush_count);
+            let flush_errors = Arc::clone(&log.metrics_flush_errors);
+            let flush_total_ns = Arc::clone(&log.metrics_flush_total_ns);
+            let handle = thread::spawn(move || loop {
+                match rx.recv_timeout(Duration::from_secs(1)) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+
+                let start = Instant::now();
+                let result = match writer_clone.lock() {
+                    Ok(mut guard) => guard.flush().and_then(|()| guard.get_ref().sync_data()),
+                    Err(_) => Err(io::Error::other("AOF writer mutex poisened")),
+                };
+
+                flush_count.fetch_add(1, Ordering::Relaxed);
+                flush_total_ns.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+
+                if result.is_err() {
+                    flush_errors.fetch_add(1, Ordering::Relaxed);
                 }
             });
+
             log.flusher_handle = Some(handle);
         }
 
@@ -309,18 +314,7 @@ impl AofLog {
             .as_secs();
         self.last_activity.store(now_s, Ordering::Relaxed);
 
-        if let SyncPolicy::Always = self.policy {
-            let count = self.pending_ops.fetch_add(1, Ordering::Relaxed) + 1;
-            let threshold = self.batch_size.load(Ordering::Relaxed);
-            if count >= threshold {
-                self.flush_immediate()?;
-                self.pending_ops.store(0, Ordering::Relaxed);
-            }
-            self.adjust_batch_size();
-            Ok(())
-        } else {
-            self.maybe_flush()
-        }
+        self.maybe_flush()
     }
 
     /// Appends a `DEL` operation to the AOF journal with a key.
@@ -359,18 +353,7 @@ impl AofLog {
             .unwrap_or_default()
             .as_secs();
         self.last_activity.store(now_s, Ordering::Relaxed);
-        if let SyncPolicy::Always = self.policy {
-            let count = self.pending_ops.fetch_add(1, Ordering::Relaxed) + 1;
-            let threshold = self.batch_size.load(Ordering::Relaxed);
-            if count >= threshold {
-                self.flush_immediate()?;
-                self.pending_ops.store(0, Ordering::Relaxed);
-            }
-            self.adjust_batch_size();
-            Ok(())
-        } else {
-            self.maybe_flush()
-        }
+        self.maybe_flush()
     }
 
     /// Replays all operations from the AOF journal from the beginning.
@@ -591,6 +574,64 @@ impl AofLog {
         }
     }
 
+    /// Flushes buffered AOF data without stopping the background flusher.
+    ///
+    /// Applies the configured synchronization policy:
+    /// - `Always` and `EverySec` synchronize file data to stable storage.
+    /// - `No` flushes the userspace buffer without calling `sync_data`.
+    ///
+    /// # Errors
+    ///
+    /// - Returns an I/O error if flushing or synchronizing the AOF file fails.
+    pub fn flush(&mut self) -> io::Result<()> {
+        let start = Instant::now();
+        let sync_to_disk = !matches!(self.policy, SyncPolicy::No);
+        let result = {
+            let mut writer = self
+                .writer
+                .lock()
+                .map_err(|_| io::Error::other("AOF writer mutex poisoned"))?;
+
+            writer.flush().and_then(|()| {
+                if sync_to_disk {
+                    writer.get_ref().sync_data()
+                } else {
+                    Ok(())
+                }
+            })
+        };
+
+        self.metrics_flush_count.fetch_add(1, Ordering::Relaxed);
+        self.metrics_flush_total_ns
+            .fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+
+        if result.is_err() {
+            self.metrics_flush_errors.fetch_add(1, Ordering::Relaxed);
+        }
+
+        result
+    }
+
+    /// Stops the background flusher and synchronizes pending AOF data.
+    ///
+    /// # Errors
+    ///
+    /// - Return an I/O error if flushing or synchronizing the AOF file fails.
+    pub fn sync(&mut self) -> io::Result<()> {
+        // Stop the background worker before perfoming the final sync
+        if let Some(tx) = self.flusher_stop_tx.take() {
+            let _ = tx.send(());
+        }
+
+        if let Some(handle) = self.flusher_handle.take() {
+            handle
+                .join()
+                .map_err(|_| io::Error::other("AOF background flusher thread panicked"))?;
+        }
+
+        self.flush()
+    }
+
     /// Writes a `u32` in big-endian format.
     #[inline]
     fn write_32<W: Write>(
@@ -624,7 +665,7 @@ impl AofLog {
             SyncPolicy::Always => {
                 let start = Instant::now();
                 let mut buf = self.writer.lock().unwrap();
-                let res = buf.flush();
+                let res = buf.flush().and_then(|()| buf.get_ref().sync_data());
                 let dur = start.elapsed().as_nanos() as u64;
                 self.metrics_flush_count.fetch_add(1, Ordering::Relaxed);
                 self.metrics_flush_total_ns
@@ -636,37 +677,6 @@ impl AofLog {
                 res
             }
             SyncPolicy::EverySec | SyncPolicy::No => Ok(()),
-        }
-    }
-
-    /// Immediately flushes the buffer to disk.
-    fn flush_immediate(&self) -> io::Result<()> {
-        let start = Instant::now();
-        let mut buf = self.writer.lock().unwrap();
-        let res = buf.flush();
-        let dur = start.elapsed().as_nanos() as u64;
-        self.metrics_flush_count.fetch_add(1, Ordering::Relaxed);
-        self.metrics_flush_total_ns
-            .fetch_add(dur, Ordering::Relaxed);
-        if res.is_err() {
-            self.metrics_flush_errors.fetch_add(1, Ordering::Relaxed);
-        }
-
-        res
-    }
-
-    /// Adaptively adjusts the batch size for flush in the `Always` mode.
-    fn adjust_batch_size(&self) {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let last = self.last_activity.load(Ordering::Relaxed);
-        let mut cur = self.batch_size.load(Ordering::Relaxed);
-
-        if now.saturating_sub(last) > 5 && cur > 4 {
-            cur = (cur / 2).max(4);
-            self.batch_size.store(cur, Ordering::Relaxed);
         }
     }
 
@@ -1022,14 +1032,9 @@ impl TryFrom<u8> for AofOp {
 }
 
 impl Drop for AofLog {
-    /// Stops the background flusher thread and waits for its completion.
     fn drop(&mut self) {
-        // On drop, signal the flusher to stop and wait for it to finish.
-        if let Some(tx) = self.flusher_stop_tx.take() {
-            let _ = tx.send(()); // сигнал на выход.
-        }
-        if let Some(handle) = self.flusher_handle.take() {
-            let _ = handle.join();
+        if let Err(error) = self.sync() {
+            eprintln!("Failed to synchronize AOF during drop: {error}");
         }
     }
 }
@@ -1081,6 +1086,79 @@ mod tests {
     #[test]
     fn test_everysec_policy() {
         run_append_replay(SyncPolicy::EverySec).unwrap();
+    }
+
+    #[test]
+    fn test_everysec_background_sync_and_explicit_sync() -> io::Result<()> {
+        let temp = NamedTempFile::new()?;
+        let path = temp.path();
+
+        {
+            let mut log = AofLog::open(path, SyncPolicy::EverySec, CorruptionPolicy::Log)?;
+
+            log.append_set(b"background_key", b"background_value")?;
+
+            // Wait for at least one periodic synchronization.
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+
+            while log.metrics().flush_count == 0 && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+
+            let background_metrics = log.metrics();
+
+            assert!(
+                background_metrics.flush_count > 0,
+                "background flusher did not synchronize the AOF"
+            );
+            assert_eq!(background_metrics.flush_errors, 0);
+
+            // Append another record immediately before explicit synchronization.
+            log.append_set(b"shutdown_key", b"shutdown_value")?;
+
+            let flush_count_before_sync = log.metrics().flush_count;
+
+            log.sync()?;
+
+            let shutdown_metrics = log.metrics();
+
+            assert!(
+                shutdown_metrics.flush_count > flush_count_before_sync,
+                "explicit sync did not update flush metrics"
+            );
+            assert_eq!(shutdown_metrics.flush_errors, 0);
+
+            // Ensure the background worker has actually stopped.
+            let flush_count_after_sync = shutdown_metrics.flush_count;
+
+            std::thread::sleep(Duration::from_millis(1100));
+
+            assert_eq!(
+                log.metrics().flush_count,
+                flush_count_after_sync,
+                "background flusher continued after sync"
+            );
+
+            // Verify that synchronized records are readable before AofLog is dropped.
+            let mut reader = AofLog::open(path, SyncPolicy::No, CorruptionPolicy::Log)?;
+
+            let mut records = Vec::new();
+
+            reader.replay(|op, key, value| {
+                records.push((op, key, value));
+            })?;
+
+            assert_eq!(records.len(), 2);
+            assert_eq!(records[0].0, AofOp::Set);
+            assert_eq!(records[0].1, b"background_key");
+            assert_eq!(records[0].2.as_deref(), Some(b"background_value".as_ref()));
+
+            assert_eq!(records[1].0, AofOp::Set);
+            assert_eq!(records[1].1, b"shutdown_key");
+            assert_eq!(records[1].2.as_deref(), Some(b"shutdown_value".as_ref()));
+        }
+
+        Ok(())
     }
 
     #[test]
@@ -1183,40 +1261,33 @@ mod tests {
         let temp = NamedTempFile::new()?;
         let path = temp.path();
         let mut log = AofLog::open(path, SyncPolicy::Always, CorruptionPolicy::Log)?;
-        // Изначально все счётчики нулевые
-        let m0 = log.metrics();
 
-        assert_eq!(m0.ops_total, 0);
-        assert_eq!(m0.ops_set, 0);
-        assert_eq!(m0.ops_del, 0);
-        assert_eq!(m0.flush_count, 0);
-        assert_eq!(m0.flush_errors, 0);
-        assert_eq!(m0.flush_total_ns, 0);
+        let initial = log.metrics();
 
-        // Делаем меньше BATCH_SIZE операций: flush не должен вызываться
+        assert_eq!(initial.ops_total, 0);
+        assert_eq!(initial.ops_set, 0);
+        assert_eq!(initial.ops_del, 0);
+        assert_eq!(initial.flush_count, 0);
+        assert_eq!(initial.flush_errors, 0);
+        assert_eq!(initial.flush_total_ns, 0);
+
         log.append_set(b"k1", b"v1")?;
+
+        let after_set = log.metrics();
+
+        assert_eq!(after_set.ops_total, 1);
+        assert_eq!(after_set.ops_set, 1);
+        assert_eq!(after_set.flush_count, 1);
+        assert_eq!(after_set.flush_errors, 0);
+
         log.append_del(b"k1")?;
 
-        // Проверяем, что flush_count по-прежнему 0
-        let m1 = log.metrics();
+        let after_del = log.metrics();
 
-        assert_eq!(m1.ops_total, 2, "должно быть 2 операций");
-        assert_eq!(m1.ops_set, 1, "одна SET");
-        assert_eq!(m1.ops_del, 1, "один DEL");
-        assert_eq!(m1.flush_count, 0, "flush не должен быть вызван");
-        assert_eq!(m1.flush_errors, 0, "ошибок flush быть не должно");
-        assert_eq!(m1.flush_total_ns, 0, "время flush должно быть 0");
-
-        for _i in 0..AofLog::INITIAL_BATCH {
-            log.append_set(b"k", b"v")?;
-        }
-
-        let m2 = log.metrics();
-
-        assert!(
-            m2.flush_count >= 1,
-            "there must be at least one flush after BATCH_SIZE operations"
-        );
+        assert_eq!(after_del.ops_total, 2);
+        assert_eq!(after_del.ops_del, 1);
+        assert_eq!(after_del.flush_count, 2);
+        assert_eq!(after_del.flush_errors, 0);
 
         Ok(())
     }

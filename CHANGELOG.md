@@ -17,12 +17,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added Redis-compatible config keys `slowlog-log-slower-than`
     (microseconds) and `slowlog-max-len`, applied at startup to slow log
     configuration.
+
 - **observability/info**
   - `INFO server` now reports the crate version from `CARGO_PKG_VERSION`.
   - `INFO stats` now reports a real global `total_commands_processed`
     counter.
   - `INFO memory` now reports real `used_memory` and `used_memory_human`
     values from the storage engine.
+
+- **network/zsp** (initial slice of #306)
+  - Added protocol versioning and negotiation
+    (`src/network/zsp/version.rs`): `ProtocolVersion`, `Features`,
+    `ProtocolContext`, `Hello`, and `ServerCaps`.
+  - Added the `HELLO <min> <max> [features]` handshake. The server selects the
+    highest common version, intersects feature flags, and returns structured
+    errors when the ranges do not overlap.
+  - Wired `HELLO` negotiation into live ZSP connections: the server negotiates
+    once before the first command, applies the negotiated context to the decoder
+    and encoded responses, and rejects malformed, unsupported, late, or
+    duplicate `HELLO` with `NOPROTO` before closing the connection.
+  - Added `ConnectionConfig.server_caps` to configure the protocol versions and
+    features offered by the server.
+  - Added version-aware encoding and decoding: the negotiated context gates
+    `ZSet` frames (`ZSET` feature) and float precision (`LOSSLESS_FLOAT`).
+  - Added `transcode` for re-encoding one frame between protocol contexts.
+  - Added `VersionError` (`src/network/zsp/error.rs`) and unit tests for
+    negotiation matrix/failures, HELLO round-trip, context switching,
+    transcode, and float encoding.
+  - Added ZSP version matrix tests (`tests/zsp_version_matrix.rs`) and golden
+    wire-format fixtures (`tests/fixtures/zsp/v1`, `tests/fixtures/zsp/v2`)
+    covering per-version codec round-trips, negotiation, malformed/unknown
+    versions, truncated handshakes, legacy (no-HELLO) behavior, and feature
+    gating.
+  - Added end-to-end ZSP handshake tests over a real TCP connection
+    (`tests/zsp_handshake_e2e.rs`) covering legacy clients without `HELLO`,
+    unknown future versions, malformed `HELLO`, duplicate/late `HELLO`, and
+    truncated `HELLO` handling.
+  - Added libFuzzer targets for ZSP (`fuzz/fuzz_targets/zsp_handshake.rs`,
+    `fuzz/fuzz_targets/zsp_versioned_decode.rs`) covering HELLO parsing/
+    negotiation and version-selected decoder paths under arbitrary input.
+  - Added ZSP versioning documentation (`docs/zsp/VERSIONING.md`) covering the
+    negotiation flow, per-version changelog, handshake error codes, deprecation
+    policy, and downgrade-protection rules.
+  - Added a ZSP version matrix CI gate: adding a supported protocol version
+    without updating `MATRIX_VERSIONS` and the per-version golden fixtures now
+    fails the build.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
@@ -66,23 +105,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added unit tests for transform/range operations (case conversion
       parity, embedded `\0` binary safety, `get_range` edge cases, and
       inline/heap representation coverage).
-
-### Changed
-
-- **config/logging**
-  - Extended slow log configuration with in-memory history size (`max_len`)
-    and startup wiring for slowlog settings.
-- **docs**
-  - Updated command documentation for `INFO` and `SLOWLOG`.
-
-### Fixed
-
-- **observability/slowlog**
-  - Fixed slow query tracking so command execution records processed commands
-    and invokes `SlowQueryTracker::finish()` on command dispatcher and
-    ZSP/network execution paths, allowing slow queries to be recorded.
-  - Added unit tests covering slow log history/ring buffer behavior,
-    `SLOWLOG` subcommands, and `INFO` output.
 
 - **database/dict**
   - Added benchmark tests for the Entry API (`benches/benches/dict_benchmark/dict_entry_bench.rs`):
@@ -444,6 +466,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **network/zsp**
+  - `ZspEncoder` and `ZspDecoder` now carry a `ProtocolContext`; `encode_with`
+    accepts the negotiated context instead of always applying legacy rules.
+  - Float encoding follows the negotiated context: lossless text when
+    `LOSSLESS_FLOAT` is enabled, otherwise the legacy 5-decimal format.
+  - The decoder rejects `ZSet` frames when the `ZSET` feature is not enabled.
+
+- **config/logging**
+  - Extended slow log configuration with in-memory history size (`max_len`)
+    and startup wiring for slowlog settings.
+
+- **docs**
+  - Updated command documentation for `INFO` and `SLOWLOG`.
+
 - Replaced legacy `Makefile` with `justfile`, preserving existing development workflows and recipes.
 
 - Rewrote `AGENTS.md` in English and aligned it with Zumic workflow conventions.
@@ -580,13 +616,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **observability/slowlog**
+  - Fixed slow query tracking so command execution records processed commands
+    and invokes `SlowQueryTracker::finish()` on command dispatcher and
+    ZSP/network execution paths, allowing slow queries to be recorded.
+  - Added unit tests covering slow log history/ring buffer behavior,
+    `SLOWLOG` subcommands, and `INFO` output.
 - **logging/network**
   - Fixed the banner memory display: `sysinfo` reports bytes since 0.30, but the
     value was treated as kilobytes, inflating memory by ~1024x.
   - Removed the duplicated `Server started successfully` log; startup is now
     reported once by the banner.
   - Piped or redirected output no longer contains ANSI escape sequences.
-
 - **database/dict**
   - Fixed `get` signature: now uses `&self` instead of `&mut self`, restoring the correct read-only API contract.
   - Removed `rehash_step()` call from `get` to avoid hidden mutation during reads.
