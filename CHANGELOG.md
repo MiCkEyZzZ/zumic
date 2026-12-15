@@ -69,6 +69,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added client-side ZSP encoding/decoding support for `INFO`, `SLOWLOG`,
     `MSET/MGET/RENAME/RENAMENX/SETNX`, and `PING` with optional message.
 
+- **database/bitmap**
+  - Added a basic `CompressedBitmap` implementation
+    (`src/database/bitmap/bitmap_compressed.rs`) as a chunked alternative to
+    the dense `Bitmap`.
+  - Stores 64 KiB-bit chunks (sorted by key, empty chunks omitted) with
+    per-chunk container encodings: `Array` (sorted `u16` offsets), `Bits`
+    (fixed 1024×`u64` word map + cardinality), and `Runs` (RLE ranges).
+  - Added automatic container selection and rebalancing (`from_words`,
+    `optimize`/`rebalance`) based on cardinality/run count/size thresholds.
+  - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
+    `bit_len`, `bitcount` (range), `read_bytes`, `to_dense`, and `optimize`.
+  - Added `From<&Bitmap>` and logical equality for compressed bitmaps; bit
+    addressing stays Redis-compatible (MSB-first) with the dense `Bitmap`.
+
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
     - `Sds::from_i64` and `Sds::from_u64` format integers directly into

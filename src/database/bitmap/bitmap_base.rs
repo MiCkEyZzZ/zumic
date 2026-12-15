@@ -1,12 +1,4 @@
 //! Core bitmap implementation.
-//!
-//! Provides the [`Bitmap`] type for storing and manipulating bit arrays with:
-//! - setting and reading individual bits by offset,
-//! - counting set bits over a range (with SIMD acceleration when available),
-//! - bitwise logical operations (`AND`, `OR`, `XOR`, `NOT`) between bitmaps.
-//!
-//! Used, for example, by the `SETBIT`, `GETBIT`, `BITCOUNT`, and `BITOP`
-//! commands.
 
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 
