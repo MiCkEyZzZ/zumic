@@ -456,7 +456,7 @@ mod tests {
         let bitmap = Bitmap::with_capacity(0);
 
         assert_eq!(bitmap.bit_len(), 0);
-        assert!(bitmap.as_bytes().is_empty());
+        assert_eq!(bitmap.as_bytes(), &[] as &[u8]);
 
         let bitmap = Bitmap::with_capacity(1);
 
@@ -575,7 +575,7 @@ mod tests {
         let default = Bitmap::default();
 
         assert_eq!(default.bit_len(), 0);
-        assert!(default.as_bytes().is_empty());
+        assert_eq!(default.as_bytes(), &[] as &[u8]);
     }
 
     #[test]

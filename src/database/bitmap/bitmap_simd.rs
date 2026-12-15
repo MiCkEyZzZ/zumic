@@ -309,6 +309,44 @@ unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
 mod tests {
     use super::*;
 
+    /// Reference population count used as the oracle for all strategies.
+    fn reference(bytes: &[u8]) -> usize {
+        bytes.iter().map(|&b| b.count_ones() as usize).sum()
+    }
+
+    /// Builds deterministic test data for the selected pattern.
+    fn pattern_data(
+        pattern: usize,
+        len: usize,
+    ) -> Vec<u8> {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ (len as u64);
+        (0..len)
+            .map(|i| match pattern {
+                0 => 0x00,
+                1 => 0xFF,
+                2 => {
+                    if i % 2 == 0 {
+                        0xAA
+                    } else {
+                        0x55
+                    }
+                }
+                _ => {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    (state >> 33) as u8
+                }
+            })
+            .collect()
+    }
+
+    const STRATEGIES: [BitcountStrategy; 3] = [
+        BitcountStrategy::LookupTable,
+        BitcountStrategy::Popcnt,
+        BitcountStrategy::Avx2,
+    ];
+
     #[test]
     fn test_cpu_features() {
         let features = CpuFeatures::detect();
@@ -321,5 +359,130 @@ mod tests {
             features.best_strategy(),
             BitcountStrategy::LookupTable | BitcountStrategy::Popcnt | BitcountStrategy::Avx2
         ));
+    }
+
+    #[test]
+    fn test_strategies_match_reference_across_lengths() {
+        for len in 0..=80usize {
+            for pattern in 0..4 {
+                let bytes = pattern_data(pattern, len);
+                let expected = reference(&bytes);
+
+                assert_eq!(
+                    bitcount_lookup_table(&bytes),
+                    expected,
+                    "lookup len={len} pattern={pattern}"
+                );
+                assert_eq!(
+                    bitcount_popcnt(&bytes),
+                    expected,
+                    "popcnt len={len} pattern={pattern}"
+                );
+                assert_eq!(
+                    bitcount_avx2(&bytes),
+                    expected,
+                    "avx2 len={len} pattern={pattern}"
+                );
+                assert_eq!(
+                    bitcount_auto(&bytes),
+                    expected,
+                    "auto len={len} pattern={pattern}"
+                );
+
+                for strategy in STRATEGIES {
+                    assert_eq!(
+                        bitcount_with_strategy(&bytes, strategy),
+                        expected,
+                        "strategy {strategy:?} len={len} pattern={pattern}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_word_and_vector_boundaries() {
+        let lengths = [
+            0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 55, 56, 63, 64, 65, 95, 96, 127, 128, 129, 255,
+            256, 257, 1023, 1024, 1025,
+        ];
+
+        for len in lengths {
+            let ones = vec![0xFFu8; len];
+
+            for strategy in STRATEGIES {
+                assert_eq!(
+                    bitcount_with_strategy(&ones, strategy),
+                    len * 8,
+                    "all-ones len={len} strategy={strategy:?}"
+                );
+            }
+
+            assert_eq!(bitcount_auto(&ones), len * 8);
+
+            let zeros = vec![0u8; len];
+
+            assert_eq!(bitcount_auto(&zeros), 0);
+            assert_eq!(bitcount_lookup_table(&zeros), 0);
+        }
+    }
+
+    #[test]
+    fn test_large_random_input_matches_reference() {
+        let bytes = pattern_data(3, 1 << 20);
+        let expected = reference(&bytes);
+
+        assert_eq!(bitcount_lookup_table(&bytes), expected);
+        assert_eq!(bitcount_popcnt(&bytes), expected);
+        assert_eq!(bitcount_avx2(&bytes), expected);
+        assert_eq!(bitcount_auto(&bytes), expected);
+    }
+
+    #[test]
+    fn test_bit_count_table_matches_count_ones() {
+        for value in 0..=u8::MAX {
+            assert_eq!(
+                BIT_COUNT_TABLE[value as usize],
+                value.count_ones() as u8,
+                "table entry {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_best_strategy_decision_table() {
+        let cases = [
+            (false, false, BitcountStrategy::LookupTable),
+            (true, false, BitcountStrategy::Popcnt),
+            (false, true, BitcountStrategy::Avx2),
+            (true, true, BitcountStrategy::Avx2),
+        ];
+
+        for (has_popcnt, has_avx2, expected) in cases {
+            let features = CpuFeatures {
+                has_popcnt,
+                has_avx2,
+            };
+
+            assert_eq!(
+                features.best_strategy(),
+                expected,
+                "popcnt={has_popcnt} avx2={has_avx2}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_detected_features_match_best_strategy() {
+        let features = CpuFeatures::detect();
+        let expected = if features.has_avx2 {
+            BitcountStrategy::Avx2
+        } else if features.has_popcnt {
+            BitcountStrategy::Popcnt
+        } else {
+            BitcountStrategy::LookupTable
+        };
+
+        assert_eq!(features.best_strategy(), expected);
     }
 }
