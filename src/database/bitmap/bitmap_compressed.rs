@@ -718,4 +718,170 @@ mod tests {
         assert_eq!((&pa ^ &pb).to_dense().bytes, (&a ^ &b).bytes);
         assert_eq!((!&pa).to_dense().bytes, (!&a).bytes);
     }
+
+    #[test]
+    fn test_chunk_boundaries() {
+        let mut bitmap = CompressedBitmap::new();
+
+        #[allow(clippy::unreadable_literal)]
+        let bits = [
+            0, 1, 63, 64, 65, 127, 128, 129, 65535, 65536, 65537, 131071, 131072,
+        ];
+
+        for bit in bits {
+            bitmap.set_bit(bit, true);
+        }
+
+        for bit in bits {
+            assert!(bitmap.get_bit(bit));
+        }
+
+        assert!(!bitmap.get_bit(2));
+        assert!(!bitmap.get_bit(65534));
+    }
+
+    #[test]
+    fn test_empty_and_len_semantics() {
+        let mut bm = CompressedBitmap::new();
+
+        assert_eq!(bm.bit_len(), 0);
+        assert!(!bm.get_bit(0));
+        assert!(!bm.get_bit(10_000));
+        assert_eq!(bm.bitcount(0, 10_000), 0);
+        assert_eq!(bm.to_dense().as_bytes(), &[] as &[u8]);
+        // setting false on missing bit grows logical length but creates no chunk
+        assert!(!bm.set_bit(100, false));
+        assert_eq!(bm.bit_len(), 104); // byte 12 exists logically
+        assert!(bm.chunks.is_empty());
+        assert!(!bm.get_bit(100));
+        // setting true is visible
+        assert!(!bm.set_bit(100, true));
+        assert!(bm.get_bit(100));
+        assert_eq!(bm.bit_len(), 104);
+        // clearing back removes chunk
+        assert!(bm.set_bit(100, false));
+        assert!(!bm.get_bit(100));
+        assert!(bm.chunks.is_empty());
+    }
+
+    #[test]
+    fn test_bitcount_and_read_bytes_windows() {
+        let mut dense = Bitmap::new();
+        let mut packed = CompressedBitmap::new();
+
+        for bit in (0..20_000).step_by(3) {
+            dense.set_bit(bit, true);
+            packed.set_bit(bit, true);
+        }
+
+        let cases = [
+            (0, 0),
+            (0, 1),
+            (5, 5),
+            (7, 64),
+            (63, 130),
+            (8_000, 8_200),
+            (65_500, 65_600),
+            (0, 200_000),
+        ];
+        for (start, end) in cases {
+            assert_eq!(
+                packed.bitcount(start, end),
+                dense.bitcount(start, end),
+                "start={start} end={end}"
+            );
+        }
+
+        let mut out_p = [0u8; 64];
+        let mut out_d = [0u8; 64];
+
+        for offset in [0, 1, 7, 8, 8191, 8192, 8193, 12_000] {
+            out_p.fill(0);
+            out_d.fill(0);
+            packed.read_bytes(offset, &mut out_p);
+
+            let end = (offset + out_d.len()).min(dense.bytes.len());
+
+            if offset < dense.bytes.len() {
+                out_d[..end - offset].copy_from_slice(&dense.bytes[offset..end]);
+            }
+
+            assert_eq!(out_p, out_d, "offset={offset}");
+        }
+    }
+
+    #[test]
+    fn test_from_bytes_roundtrip_and_empty_chunks() {
+        let mut bytes = vec![0u8; 20_000];
+
+        bytes[0] = 0b1010_0001;
+        bytes[8191] = 0b0000_0001; // last byte of first chunk
+        bytes[8192] = 0b1000_0000; // first byte of second chunk
+        bytes[16_384] = 0b0101_0101; // third chunk
+
+        let packed = CompressedBitmap::from_bytes(&bytes);
+        let dense = Bitmap {
+            bytes: bytes.clone(),
+            strategy: None,
+        };
+
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+        assert_eq!(packed.bit_len(), dense.bit_len());
+        assert_eq!(packed.bitcount(0, packed.bit_len()), dense.bitcount_all());
+        assert_eq!(packed.chunks.len(), 3);
+
+        let empty = CompressedBitmap::from_bytes(&[0u8; 10_000]);
+
+        assert!(empty.chunks.is_empty());
+        assert_eq!(empty.bitcount(0, 80_000), 0);
+    }
+
+    #[test]
+    fn test_bit_operations_lengths_and_edge_cases() {
+        let (a, pa) = random_pair(21);
+        let (b, pb) = random_pair(22);
+
+        let and = &pa & &pb;
+        let or = &pa | &pb;
+        let xor = &pa ^ &pb;
+        let not_a = !&pa;
+
+        assert_eq!(and.bit_len(), pa.bit_len().min(pb.bit_len()));
+        assert_eq!(or.bit_len(), pa.bit_len().max(pb.bit_len()));
+        assert_eq!(xor.bit_len(), pa.bit_len().max(pb.bit_len()));
+        assert_eq!(not_a.bit_len(), pa.bit_len());
+        assert_eq!((&pa & &pb).to_dense().bytes, (&a & &b).bytes);
+        assert_eq!((&pa | &pb).to_dense().bytes, (&a | &b).bytes);
+        assert_eq!((&pa ^ &pb).to_dense().bytes, (&a ^ &b).bytes);
+
+        let empty = CompressedBitmap::new();
+
+        assert_eq!((&empty & &pa).to_dense().bytes, (&Bitmap::new() & &a).bytes);
+        assert_eq!((&empty | &pa).to_dense().bytes, pa.to_dense().bytes);
+        assert_eq!((&empty ^ &pa).to_dense().bytes, pa.to_dense().bytes);
+        assert_eq!((!&empty).to_dense().bytes, Vec::<u8>::new());
+        // NOT twice should restore original
+        assert_eq!((!&not_a).to_dense().bytes, pa.to_dense().bytes);
+    }
+
+    #[test]
+    fn test_optimize_preserves_semantics() {
+        let (dense, mut packed) = random_pair(99);
+        let mut dense2 = dense.clone();
+
+        for bit in (1_000..2_000).step_by(2) {
+            let v = bit % 4 == 0;
+
+            packed.set_bit(bit, v);
+            dense2.set_bit(bit, v);
+        }
+
+        let before = packed.clone();
+
+        packed.optimize();
+
+        assert_eq!(packed, before);
+        assert_eq!(packed.to_dense().bytes, dense2.bytes);
+        assert_eq!(packed.bitcount(0, packed.bit_len()), dense2.bitcount_all());
+    }
 }
