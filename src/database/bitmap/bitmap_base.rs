@@ -224,6 +224,12 @@ impl Bitmap {
     pub fn best_strategy() -> BitcountStrategy {
         Self::cpu_features().best_strategy()
     }
+
+    /// Returns the memory held by this instance, excluding allocator overhead.
+    #[must_use]
+    pub const fn memory_usage(&self) -> usize {
+        std::mem::size_of::<Self>() + self.bytes.capacity()
+    }
 }
 
 impl BitAnd for &Bitmap {

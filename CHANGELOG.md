@@ -88,6 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `AdaptiveBitmap` (dense/compressed `Repr` switch) that auto-selects
     storage based on sparse-gap/growth thresholds and periodically rechecks
     whether dense storage becomes cheaper.
+  - Added `BitmapStats` (`logical_bytes`, `memory_bytes`, per-container counts)
+    with `stats()` on `CompressedBitmap`/`AdaptiveBitmap` and
+    `BitmapStats::compression_ratio`, plus `Bitmap::memory_usage` for the
+    dense representation.
   - Added tests covering dense-model equivalence, bit operations, chunk
     boundaries, length/empty-state semantics, range/all `bitcount`,
     `read_bytes` windows, `from_bytes` roundtrip/empty-chunk handling,
@@ -95,7 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     adaptive far-bit compression and grown-path switching, container
     rebalancing/`from_words` thresholds, `Runs` set edge cases (merge/split/
     shrink), cross-representation equality, asymmetric-chunk bit operations,
-    range/window clamping, and `NOT` on word-boundary lengths.
+    range/window clamping, `NOT` on word-boundary lengths, and
+    `BitmapStats`/compression-ratio reporting (incl. sequential bits collapsing
+    into run containers).
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:

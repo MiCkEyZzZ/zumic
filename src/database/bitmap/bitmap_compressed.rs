@@ -116,6 +116,25 @@ pub struct AdaptiveBitmap {
     writes: u32,
 }
 
+/// Memory and layout statistics of a bitmap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BitmapStats {
+    /// Size of the equivalent dense buffer
+    pub logical_bytes: usize,
+
+    /// Memory currently held by this instance
+    pub memory_bytes: usize,
+
+    /// Number of sparse containers
+    pub array_containers: usize,
+
+    /// Number of dense containers
+    pub bitmap_containers: usize,
+
+    /// Number of run containers
+    pub run_containers: usize,
+}
+
 impl Container {
     /// Sets a bit and returns its previous value.
     fn set(
@@ -553,6 +572,26 @@ impl CompressedBitmap {
                 .sum::<usize>()
     }
 
+    /// Returns layout compression statistics.
+    #[must_use]
+    pub fn stats(&self) -> BitmapStats {
+        let mut stats = BitmapStats {
+            logical_bytes: self.len,
+            memory_bytes: self.memory_usage(),
+            ..BitmapStats::default()
+        };
+
+        for chunk in &self.chunks {
+            match chunk.container {
+                Container::Array(_) => stats.array_containers += 1,
+                Container::Bits { .. } => stats.bitmap_containers += 1,
+                Container::Runs(_) => stats.run_containers += 1,
+            }
+        }
+
+        stats
+    }
+
     fn find(
         &self,
         key: usize,
@@ -707,6 +746,31 @@ impl AdaptiveBitmap {
     #[must_use]
     pub const fn is_compressed(&self) -> bool {
         matches!(self.repr, Repr::Compressed(_))
+    }
+
+    /// Returns layout and compression statistics.
+    #[must_use]
+    pub fn stats(&self) -> BitmapStats {
+        match &self.repr {
+            Repr::Dense(dense) => BitmapStats {
+                logical_bytes: dense.as_bytes().len(),
+                memory_bytes: dense.memory_usage(),
+                ..BitmapStats::default()
+            },
+            Repr::Compressed(compressed) => compressed.stats(),
+        }
+    }
+}
+
+impl BitmapStats {
+    /// Dense size devided by actual size; values above `1.0` mean savings.
+    #[must_use]
+    pub fn compression_ratio(&self) -> f64 {
+        if self.memory_bytes == 0 {
+            return 1.0;
+        }
+
+        self.logical_bytes as f64 / self.memory_bytes as f64
     }
 }
 
@@ -922,6 +986,21 @@ mod tests {
 
         assert!(bitmap.is_compressed());
         assert!(bitmap.get_bit(1 << 30));
+        assert!(bitmap.stats().memory_bytes < 1024);
+        assert!(bitmap.stats().compression_ratio() > 100_000.0);
+    }
+
+    #[test]
+    fn test_sequential_bits_become_runs() {
+        let mut bitmap = CompressedBitmap::new();
+
+        for bit in 0..100_000 {
+            bitmap.set_bit(bit, true);
+        }
+
+        assert_eq!(bitmap.stats().run_containers, 2);
+        assert_eq!(bitmap.bitcount_all(), 100_000);
+        assert!(bitmap.memory_usage() < 512);
     }
 
     #[test]
