@@ -10,22 +10,80 @@ use std::{
 
 use crate::Bitmap;
 
-const CHUNK_BITS: usize = 1 << 16;
+const CHUNK_BITS: usize = 1 << 16; // 1 * 12^12 = 65536
 const CHUNK_BYTES: usize = CHUNK_BITS / 8;
 const WORDS: usize = CHUNK_BITS / 64;
+
+/// A bitmap container is converted back below this (hysteresis).
 const BITS_SHRINK: u32 = 3072;
+
+/// Largest run container: beyond this a bitmap is not bigger.
 const RUNS_MAX: usize = 2048;
+
+/// Dense bitmap shorter than this are never auto-compressed.
+const MIN_COMPRESS_BYTES: usize = 4096;
+
+/// Growth by more than this in one write triggers analysis before allocating.
+const SPARSE_GAP: usize = 64 * 1024;
+
+/// How often a compressed bitmap checks whether dense became cheaper.
+const RECHECK_WRITES: u32 = 4096;
 
 /// Largest array container: beyond this a bitmap is not bigger.
 const ARRAY_MAX: usize = 4096;
 
 type Words = [u64; WORDS];
 
+// Три способа хранения одних и тех же бит. Программа выбирает наиболее
+// выгодный по памяти.
+// Array, представим Chunk на 65_536 бит., но включены всего три бита:
+// 000000000000000000000000000000000000000000000000...
+// Например, включены позиции: 10 | 500 | 6_000. Вопрос: зачем хранить все
+// 65_536 бит? Мы можем просто записать Array(vec![10, 500, 6000]), то есть
+// вместо хранения всей карты мы храним только номера включённых битов.
+// Итог Array хранит только включённые позиции. Почему u16? потому что u16
+// способен хранить числа от 0 до 65_535. И диапазон именно такой у одного Chunk
+// и каждая позиция занимает ровно 2 байта: 3 позции * 2 байта = 6 байт.
+// Bits - обычная битовая карта. Другая ситуация в Chunk включено очень много
+// битов:
+// 111111111111111111111111111111
+// 111111111111111111111111111111
+// 111111111111111111111111111111
+// хранить тысячи номеров в Array уже невыгодно. Поэтому используем обычную
+// битовую карту.
+// const WORDS: usize = CHUNK_BITS / 64 получаем: 65_536 / 64 = 1024,
+// то есть один Chunk состоит из 1024 чисел u64. Каждое u64 хранит 64 бита.
+// Общий размер: 1024 * 8 байт = 8_192 байта. words - это сами данные, а card -
+// кол-во включённых битов. card нужна, чтобы не пересчитывать каждый раз,
+// сколько кол-во битов установлено. При включении нового бита card
+// увеличивается при выключении card уменьшается.
+// Runs - интервал. Представим:
+// 000000000000111111111111111111111111111100000000, у нас есть длинная
+// последовательность единиц. И возникает вопрос, а зачем хранить каждую единицу
+// отдельно? Мы можем просто записать: Начало: 12 Конец: 39 например.
+// Runs(vec! [
+//   Run {
+//     start: 10,
+//     last: 20,
+//   },
+//   Run {
+//     start: 5000,
+//     last: 6000,
+//   },
+// ])
+// Это означает: Включены биты 10-20. Вместо 11 отдельных позиций храним только
+// две границы.
 #[derive(Debug, Clone)]
 enum Container {
     Array(Vec<u16>),                       // 2 bit on byte
     Bits { words: Box<Words>, card: u32 }, // 8192 bytes
     Runs(Vec<Run>),                        // 4 byte on range
+}
+
+#[derive(Debug, Clone)]
+enum Repr {
+    Dense(Bitmap),
+    Compressed(CompressedBitmap),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -48,6 +106,14 @@ pub struct CompressedBitmap {
 
     /// Non-empty chunks sorted bye key
     chunks: Vec<Chunk>,
+}
+
+/// Bitmap that switches between dense and compressed storage by itself.
+#[derive(Debug, Clone)]
+pub struct AdaptiveBitmap {
+    repr: Repr,
+    next_check: usize,
+    writes: u32,
 }
 
 impl Container {
@@ -336,8 +402,12 @@ impl CompressedBitmap {
         value: bool,
     ) -> bool {
         self.len = self.len.max(bit_offset / 8 + 1);
-        let key = bit_offset / CHUNK_BITS;
-        let low = bit_offset as u16;
+
+        // Example: for bit #70_000
+        // key = 70_000 / 65536 = 1
+        // low = 70_000 % 65536 = 4464
+        let key = bit_offset / CHUNK_BITS; // chunk key
+        let low = bit_offset as u16; // position
 
         match self.find(key) {
             Ok(i) => {
@@ -548,6 +618,98 @@ impl CompressedBitmap {
     }
 }
 
+impl AdaptiveBitmap {
+    /// Creates an empty bitmap.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            repr: Repr::Dense(Bitmap::new()),
+            next_check: MIN_COMPRESS_BYTES,
+            writes: 0,
+        }
+    }
+
+    /// Sets a bit and returns its previous value.
+    pub fn set_bit(
+        &mut self,
+        bit_offset: usize,
+        value: bool,
+    ) -> bool {
+        let needed = bit_offset / 8 + 1;
+
+        // Decide before the dense buffer grows, so one far bit costs little
+        if let Repr::Dense(dense) = &self.repr {
+            let current = dense.as_bytes().len();
+            let jump = needed.saturating_sub(current) > SPARSE_GAP;
+            let grown = needed > current && needed >= self.next_check;
+
+            if jump || grown {
+                let compressed = CompressedBitmap::from(dense);
+
+                self.next_check = needed.saturating_mul(2);
+
+                if compressed.memory_usage() <= needed / 2 {
+                    self.repr = Repr::Compressed(compressed);
+                    self.writes = 0;
+                }
+            }
+        }
+
+        match &mut self.repr {
+            Repr::Dense(dense) => dense.set_bit(bit_offset, value),
+            Repr::Compressed(compressed) => {
+                let old = compressed.set_bit(bit_offset, value);
+
+                self.writes += 1;
+
+                if self.writes >= RECHECK_WRITES {
+                    self.writes = 0;
+
+                    if compressed.memory_usage() >= compressed.bit_len() {
+                        let dense = compressed.to_dense();
+
+                        self.next_check = dense.as_bytes().len().saturating_mul(2);
+                        self.repr = Repr::Dense(dense);
+                    }
+                }
+
+                old
+            }
+        }
+    }
+
+    /// Returns a bit without decompressing the bitmap.
+    #[must_use]
+    pub fn get_bit(
+        &self,
+        bit_offset: usize,
+    ) -> bool {
+        match &self.repr {
+            Repr::Dense(dense) => dense.get_bit(bit_offset),
+            Repr::Compressed(compressed) => compressed.get_bit(bit_offset),
+        }
+    }
+
+    /// Counts set bits in the half-open range `[start, end]`.
+    #[must_use]
+    pub fn bitcount(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> usize {
+        match &self.repr {
+            Repr::Dense(dense) => dense.bitcount(start, end),
+            Repr::Compressed(compressed) => compressed.bitcount(start, end),
+        }
+    }
+
+    /// Returns `true` if the compressed representation is in use.
+    #[must_use]
+    pub const fn is_compressed(&self) -> bool {
+        matches!(self.repr, Repr::Compressed(_))
+    }
+}
+
 impl From<&Bitmap> for CompressedBitmap {
     fn from(bitmap: &Bitmap) -> Self {
         Self::from_bytes(bitmap.as_bytes())
@@ -566,6 +728,12 @@ impl PartialEq for CompressedBitmap {
                 .iter()
                 .zip(&other.chunks)
                 .all(|(a, b)| a.key == b.key && a.container.to_words() == b.container.to_words())
+    }
+}
+
+impl Default for AdaptiveBitmap {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -747,6 +915,16 @@ mod tests {
     }
 
     #[test]
+    fn test_single_far_bit_stays_small() {
+        let mut bitmap = AdaptiveBitmap::new();
+
+        bitmap.set_bit(1 << 30, true);
+
+        assert!(bitmap.is_compressed());
+        assert!(bitmap.get_bit(1 << 30));
+    }
+
+    #[test]
     fn test_chunk_boundaries() {
         let mut bitmap = CompressedBitmap::new();
 
@@ -811,6 +989,7 @@ mod tests {
             (65_500, 65_600),
             (0, 200_000),
         ];
+
         for (start, end) in cases {
             assert_eq!(
                 packed.bitcount(start, end),

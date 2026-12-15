@@ -85,10 +85,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     via chunk-wise combination with dense-compatible semantics.
   - Added `From<&Bitmap>` and logical equality for compressed bitmaps; bit
     addressing stays Redis-compatible (MSB-first) with the dense `Bitmap`.
+  - Added `AdaptiveBitmap` (dense/compressed `Repr` switch) that auto-selects
+    storage based on sparse-gap/growth thresholds and periodically rechecks
+    whether dense storage becomes cheaper.
   - Added tests covering dense-model equivalence, bit operations, chunk
     boundaries, length/empty-state semantics, range/all `bitcount`,
     `read_bytes` windows, `from_bytes` roundtrip/empty-chunk handling,
-    `optimize()` preservation, and `memory_usage`/container heap accounting.
+    `optimize()` preservation, `memory_usage`/container heap accounting, and
+    adaptive far-bit compression.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
