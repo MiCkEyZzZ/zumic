@@ -2,7 +2,11 @@
 
 #![allow(dead_code)]
 
-use std::mem;
+use std::{
+    cmp::Ordering,
+    mem,
+    ops::{BitAnd, BitOr, BitXor, Not},
+};
 
 use crate::Bitmap;
 
@@ -458,6 +462,63 @@ impl CompressedBitmap {
     ) -> Result<usize, usize> {
         self.chunks.binary_search_by_key(&key, |c| c.key)
     }
+
+    /// Merges two chunk lists. `keep_unpaired` is true for OR and XOR, where a
+    /// chunk present on one side only is copied as is.
+    fn combine(
+        &self,
+        rhs: &Self,
+        len: usize,
+        keep_unpaired: bool,
+        op: fn(u64, u64) -> u64,
+    ) -> Self {
+        let (mut a, mut b) = (self.chunks.as_slice(), rhs.chunks.as_slice());
+        let mut chunks = Vec::new();
+
+        while let (Some(x), Some(y)) = (a.first(), b.first()) {
+            match x.key.cmp(&y.key) {
+                Ordering::Less => {
+                    if keep_unpaired {
+                        chunks.push(x.clone());
+                    }
+
+                    a = &a[1..];
+                }
+                Ordering::Greater => {
+                    if keep_unpaired {
+                        chunks.push(y.clone());
+                    }
+
+                    b = &b[1..];
+                }
+                Ordering::Equal => {
+                    let mut words = x.container.to_words();
+                    let other = y.container.to_words();
+
+                    for (w, &o) in words.iter_mut().zip(other.iter()) {
+                        *w = op(*w, o);
+                    }
+
+                    if let Some(container) = Container::from_words(&words) {
+                        chunks.push(Chunk {
+                            key: x.key,
+                            container,
+                        });
+                    }
+
+                    a = &a[1..];
+                    b = &b[1..];
+                }
+            }
+        }
+
+        if keep_unpaired {
+            chunks.extend_from_slice(a);
+            chunks.extend_from_slice(b);
+        }
+
+        Self { len, chunks }
+    }
 }
 
 impl From<&Bitmap> for CompressedBitmap {
@@ -482,6 +543,82 @@ impl PartialEq for CompressedBitmap {
 }
 
 impl Eq for CompressedBitmap {}
+
+impl BitAnd for &CompressedBitmap {
+    type Output = CompressedBitmap;
+
+    fn bitand(
+        self,
+        rhs: Self,
+    ) -> Self::Output {
+        self.combine(rhs, self.len.min(rhs.len), false, |a, b| a & b)
+    }
+}
+
+impl BitOr for &CompressedBitmap {
+    type Output = CompressedBitmap;
+
+    fn bitor(
+        self,
+        rhs: Self,
+    ) -> Self::Output {
+        self.combine(rhs, self.len.max(rhs.len), true, |a, b| a | b)
+    }
+}
+
+impl BitXor for &CompressedBitmap {
+    type Output = CompressedBitmap;
+
+    fn bitxor(
+        self,
+        rhs: Self,
+    ) -> Self::Output {
+        self.combine(rhs, self.len.max(rhs.len), true, |a, b| a ^ b)
+    }
+}
+
+impl Not for &CompressedBitmap {
+    type Output = CompressedBitmap;
+
+    fn not(self) -> Self::Output {
+        let mut chunks = Vec::new();
+
+        for key in 0..self.len.div_ceil(CHUNK_BYTES) {
+            let bits = (self.len - key * CHUNK_BYTES).min(CHUNK_BYTES) * 8;
+            let container = match self.find(key) {
+                Err(_) => Some(Container::Runs(vec![Run {
+                    start: 0,
+                    last: (bits - 1) as u16,
+                }])),
+                Ok(i) => {
+                    let mut words = self.chunks[i].container.to_words();
+
+                    for w in words.iter_mut() {
+                        *w = !*w;
+                    }
+
+                    if bits < CHUNK_BITS {
+                        let (index, rest) = (bits / 64, bits % 64);
+
+                        words[index] &= (1u64 << rest) - 1;
+                        words[index + 1..].fill(0);
+                    }
+
+                    Container::from_words(&words)
+                }
+            };
+
+            if let Some(container) = container {
+                chunks.push(Chunk { key, container });
+            }
+        }
+
+        CompressedBitmap {
+            len: self.len,
+            chunks,
+        }
+    }
+}
 
 fn set_range(
     words: &mut Words,
@@ -569,5 +706,16 @@ mod tests {
             assert_eq!(packed.get_bit(a), dense.get_bit(a));
             assert_eq!(packed.bitcount(a, b), dense.bitcount(a, b));
         }
+    }
+
+    #[test]
+    fn test_bit_operations_match_dense() {
+        let (a, pa) = random_pair(1);
+        let (b, pb) = random_pair(2);
+
+        assert_eq!((&pa & &pb).to_dense().bytes, (&a & &b).bytes);
+        assert_eq!((&pa | &pb).to_dense().bytes, (&a | &b).bytes);
+        assert_eq!((&pa ^ &pb).to_dense().bytes, (&a ^ &b).bytes);
+        assert_eq!((!&pa).to_dense().bytes, (!&a).bytes);
     }
 }

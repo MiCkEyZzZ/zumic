@@ -80,8 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `optimize`/`rebalance`) based on cardinality/run count/size thresholds.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
     `bit_len`, `bitcount` (range), `read_bytes`, `to_dense`, and `optimize`.
+  - Added bitwise operations for `CompressedBitmap` (`AND`/`OR`/`XOR`/`NOT`)
+    via chunk-wise combination with dense-compatible semantics.
   - Added `From<&Bitmap>` and logical equality for compressed bitmaps; bit
     addressing stays Redis-compatible (MSB-first) with the dense `Bitmap`.
+  - Added tests covering dense-model equivalence and bit operations.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
