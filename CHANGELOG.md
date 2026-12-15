@@ -102,6 +102,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     range/window clamping, `NOT` on word-boundary lengths, and
     `BitmapStats`/compression-ratio reporting (incl. sequential bits collapsing
     into run containers).
+  - Added dense `Bitmap` tests for MSB-first bit ordering (`as_bytes`), buffer
+    growth/`bit_len`, `with_capacity` byte rounding, `bitcount` edge windows
+    and clamping, `bitcount_all`/all `BitcountStrategy` variants, AND/OR/XOR
+    length semantics with empty operands, full `NOT` inversion, `Default`, and
+    `memory_usage`.
+  - Added `Bitmap::compress()` tests (equivalence with `From<&Bitmap>`,
+    dense roundtrip, empty/zero-filled and tail-byte bitmaps, random model)
+    plus stats tests for per-container counts, default/compression ratio, and
+    adaptive dense/compressed reporting.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:

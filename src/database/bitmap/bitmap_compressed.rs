@@ -1708,4 +1708,199 @@ mod tests {
         assert!(packed.chunks.is_empty());
         assert_eq!(packed, default);
     }
+
+    #[test]
+    fn test_bitmap_compress_matches_from_and_roundtrip() {
+        let mut dense = Bitmap::new();
+
+        for bit in [0usize, 7, 8, 65_535, 65_536, 131_071] {
+            dense.set_bit(bit, true);
+        }
+
+        let packed = dense.compress();
+
+        assert_eq!(packed, CompressedBitmap::from(&dense));
+        assert_eq!(packed.bit_len(), dense.bit_len());
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+        assert_eq!(packed.bitcount_all(), dense.bitcount_all());
+
+        let empty = Bitmap::new().compress();
+
+        assert_eq!(empty.bit_len(), 0);
+        assert!(empty.chunks.is_empty());
+    }
+
+    #[test]
+    fn test_bitmap_compress_sequential_is_small() {
+        let mut dense = Bitmap::with_capacity(100_000);
+
+        for bit in 0..100_000 {
+            dense.set_bit(bit, true);
+        }
+
+        let packed = dense.compress();
+
+        assert_eq!(packed.bitcount_all(), 100_000);
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+        assert_eq!(packed.stats().run_containers, 2);
+        assert!(packed.memory_usage() < dense.memory_usage());
+        assert!(packed.stats().compression_ratio() > 1.0);
+    }
+
+    #[test]
+    fn test_dense_bitmap_memory_usage() {
+        let empty = Bitmap::new();
+
+        assert_eq!(empty.memory_usage(), mem::size_of::<Bitmap>());
+
+        let mut bitmap = Bitmap::with_capacity(1024);
+
+        assert_eq!(
+            bitmap.memory_usage(),
+            mem::size_of::<Bitmap>() + bitmap.bytes.capacity()
+        );
+        assert!(bitmap.memory_usage() >= mem::size_of::<Bitmap>() + 128);
+
+        bitmap.set_bit(10_000, true);
+
+        assert_eq!(
+            bitmap.memory_usage(),
+            mem::size_of::<Bitmap>() + bitmap.bytes.capacity()
+        );
+    }
+
+    #[test]
+    fn test_bitmap_stats_default_and_ratio() {
+        let stats = BitmapStats::default();
+
+        assert_eq!(stats.logical_bytes, 0);
+        assert_eq!(stats.memory_bytes, 0);
+        assert_eq!(
+            stats.array_containers + stats.bitmap_containers + stats.run_containers,
+            0
+        );
+        assert!((stats.compression_ratio() - 1.0).abs() < f64::EPSILON);
+
+        let stats = BitmapStats {
+            logical_bytes: 100,
+            memory_bytes: 50,
+            ..BitmapStats::default()
+        };
+
+        assert!((stats.compression_ratio() - 2.0).abs() < f64::EPSILON);
+
+        let stats = BitmapStats {
+            logical_bytes: 25,
+            memory_bytes: 100,
+            ..BitmapStats::default()
+        };
+
+        assert!((stats.compression_ratio() - 0.25).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn test_compressed_stats_container_counts() {
+        let mut bytes = vec![0u8; 3 * CHUNK_BYTES];
+
+        // chunk 0: two isolated bits -> array container
+        bytes[0] = 0b1000_0000;
+        bytes[50] = 0b0000_0001;
+        // chunk 1: all ones -> full run container
+        bytes[CHUNK_BYTES..2 * CHUNK_BYTES].fill(0xFF);
+        // chunk 2: alternating bytes -> bitmap container
+        bytes[2 * CHUNK_BYTES..].fill(0xAA);
+
+        let packed = CompressedBitmap::from_bytes(&bytes);
+        let stats = packed.stats();
+
+        assert_eq!(stats.logical_bytes, bytes.len());
+        assert_eq!(stats.memory_bytes, packed.memory_usage());
+        assert_eq!(stats.array_containers, 1);
+        assert_eq!(stats.run_containers, 1);
+        assert_eq!(stats.bitmap_containers, 1);
+        assert_eq!(packed.to_dense().bytes, bytes);
+    }
+
+    #[test]
+    fn test_adaptive_stats_dense_and_compressed() {
+        let mut bm = AdaptiveBitmap::new();
+
+        assert_eq!(bm.stats().logical_bytes, 0);
+        assert_eq!(bm.stats().memory_bytes, mem::size_of::<Bitmap>());
+        assert_eq!(bm.stats().array_containers, 0);
+
+        bm.set_bit(0, true);
+        bm.set_bit(100, true);
+
+        match &bm.repr {
+            Repr::Dense(dense) => {
+                let stats = bm.stats();
+
+                assert_eq!(stats.logical_bytes, dense.as_bytes().len());
+                assert_eq!(stats.memory_bytes, dense.memory_usage());
+                assert_eq!(stats.array_containers, 0);
+                assert_eq!(stats.bitmap_containers, 0);
+                assert_eq!(stats.run_containers, 0);
+            }
+            Repr::Compressed(_) => panic!("expected dense"),
+        }
+
+        // sparse jump switches to compressed storage
+        bm.set_bit(1_000_000, true);
+
+        assert!(bm.is_compressed());
+
+        match &bm.repr {
+            Repr::Compressed(compressed) => {
+                let stats = bm.stats();
+
+                assert_eq!(stats, compressed.stats());
+                assert!(stats.compression_ratio() > 1.0);
+            }
+            Repr::Dense(_) => panic!("expected compressed"),
+        }
+    }
+
+    #[test]
+    fn test_bitmap_compress_zero_filled_and_tail() {
+        // non-zero logical length but no set bits
+        let dense = Bitmap::with_capacity(10_000);
+        let packed = dense.compress();
+
+        assert_eq!(packed.bit_len(), 10_000);
+        assert!(packed.chunks.is_empty());
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+        assert_eq!(packed.bitcount_all(), 0);
+
+        let stats = packed.stats();
+
+        assert_eq!(
+            stats.array_containers + stats.bitmap_containers + stats.run_containers,
+            0
+        );
+
+        // bit in the last (non-chunk-aligned) byte
+        let mut dense = Bitmap::with_capacity(20_000);
+
+        dense.set_bit(19_999, true);
+
+        let packed = dense.compress();
+
+        assert_eq!(packed.bit_len(), dense.bit_len());
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+        assert!(packed.get_bit(19_999));
+        assert_eq!(packed.bitcount_all(), 1);
+    }
+
+    #[test]
+    fn test_bitmap_compress_random_matches_packed_model() {
+        let (dense, packed) = random_pair(4242);
+        let compressed = dense.compress();
+
+        // PartialEq compares logical content, not the chosen encodings
+        assert_eq!(compressed, packed);
+        assert_eq!(compressed.bit_len(), packed.bit_len());
+        assert_eq!(compressed.to_dense().bytes, dense.bytes);
+        assert_eq!(compressed.bitcount_all(), dense.bitcount_all());
+    }
 }
