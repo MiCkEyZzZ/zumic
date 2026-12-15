@@ -79,15 +79,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added automatic container selection and rebalancing (`from_words`,
     `optimize`/`rebalance`) based on cardinality/run count/size thresholds.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
-    `bit_len`, `bitcount` (range), `read_bytes`, `to_dense`, and `optimize`.
+    `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
+    `optimize`, and `memory_usage` (with container heap accounting).
   - Added bitwise operations for `CompressedBitmap` (`AND`/`OR`/`XOR`/`NOT`)
     via chunk-wise combination with dense-compatible semantics.
   - Added `From<&Bitmap>` and logical equality for compressed bitmaps; bit
     addressing stays Redis-compatible (MSB-first) with the dense `Bitmap`.
   - Added tests covering dense-model equivalence, bit operations, chunk
-    boundaries, length/empty-state semantics, range `bitcount`/`read_bytes`
-    windows, `from_bytes` roundtrip/empty-chunk handling, and `optimize()`
-    preservation.
+    boundaries, length/empty-state semantics, range/all `bitcount`,
+    `read_bytes` windows, `from_bytes` roundtrip/empty-chunk handling,
+    `optimize()` preservation, and `memory_usage`/container heap accounting.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:

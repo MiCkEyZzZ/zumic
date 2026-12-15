@@ -51,6 +51,7 @@ pub struct CompressedBitmap {
 }
 
 impl Container {
+    /// Sets a bit and returns its previous value.
     fn set(
         &mut self,
         v: u16,
@@ -280,6 +281,14 @@ impl Container {
             Self::Runs(runs) => runs.is_empty(),
         }
     }
+
+    const fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Array(array) => array.capacity() * mem::size_of::<u16>(),
+            Self::Bits { .. } => mem::size_of::<Words>(),
+            Self::Runs(runs) => runs.capacity() * mem::size_of::<Run>(),
+        }
+    }
 }
 
 impl CompressedBitmap {
@@ -402,6 +411,12 @@ impl CompressedBitmap {
         count
     }
 
+    /// Counts all set bits.
+    #[must_use]
+    pub fn bitcount_all(&self) -> usize {
+        self.bitcount(0, self.bit_len())
+    }
+
     /// Decompresses bytes starting at `offset` into `out`.
     ///
     /// Only the check overlapping the requested window are expanded.
@@ -454,6 +469,18 @@ impl CompressedBitmap {
         }
 
         self.chunks.shrink_to_fit();
+    }
+
+    /// Returns the memory held by this instance, excluding allocator overhead.
+    #[must_use]
+    pub fn memory_usage(&self) -> usize {
+        mem::size_of::<Self>()
+            + self.chunks.capacity() * mem::size_of::<Chunk>()
+            + self
+                .chunks
+                .iter()
+                .map(|c| c.container.heap_bytes())
+                .sum::<usize>()
     }
 
     fn find(
@@ -840,7 +867,6 @@ mod tests {
     fn test_bit_operations_lengths_and_edge_cases() {
         let (a, pa) = random_pair(21);
         let (b, pb) = random_pair(22);
-
         let and = &pa & &pb;
         let or = &pa | &pb;
         let xor = &pa ^ &pb;
@@ -883,5 +909,100 @@ mod tests {
         assert_eq!(packed, before);
         assert_eq!(packed.to_dense().bytes, dense2.bytes);
         assert_eq!(packed.bitcount(0, packed.bit_len()), dense2.bitcount_all());
+    }
+
+    #[test]
+    fn test_bitcount_all() {
+        let empty = CompressedBitmap::new();
+
+        assert_eq!(empty.bitcount_all(), 0);
+
+        let (dense, packed) = random_pair(123);
+
+        assert_eq!(packed.bitcount_all(), dense.bitcount_all());
+        assert_eq!(packed.bitcount_all(), packed.bitcount(0, packed.bit_len()));
+
+        let mut bytes = vec![0u8; 20_000];
+
+        bytes[0] = 0xFF;
+        bytes[8192] = 0b1010_0000;
+        bytes[16_384] = 0b0000_0001;
+
+        let packed = CompressedBitmap::from_bytes(&bytes);
+        let dense = Bitmap {
+            bytes,
+            strategy: None,
+        };
+
+        assert_eq!(packed.bitcount_all(), dense.bitcount_all());
+    }
+
+    #[test]
+    fn test_memory_usage() {
+        let empty = CompressedBitmap::new();
+
+        assert_eq!(empty.memory_usage(), mem::size_of::<CompressedBitmap>());
+
+        let (dense, packed) = random_pair(77);
+        let expected = mem::size_of::<CompressedBitmap>()
+            + packed.chunks.capacity() * mem::size_of::<Chunk>()
+            + packed
+                .chunks
+                .iter()
+                .map(|c| c.container.heap_bytes())
+                .sum::<usize>();
+
+        assert_eq!(packed.memory_usage(), expected);
+        assert!(packed.memory_usage() >= mem::size_of::<CompressedBitmap>());
+        assert!(packed.memory_usage() > 0);
+        assert_eq!(packed.bitcount_all(), dense.bitcount_all());
+
+        let mut sparse = CompressedBitmap::new();
+
+        sparse.set_bit(0, true);
+        sparse.set_bit(65_536, true);
+
+        let expected_sparse = mem::size_of::<CompressedBitmap>()
+            + sparse.chunks.capacity() * mem::size_of::<Chunk>()
+            + sparse
+                .chunks
+                .iter()
+                .map(|c| c.container.heap_bytes())
+                .sum::<usize>();
+
+        assert_eq!(sparse.memory_usage(), expected_sparse);
+
+        let mut optimized = sparse.clone();
+
+        optimized.optimize();
+
+        let expected_opt = mem::size_of::<CompressedBitmap>()
+            + optimized.chunks.capacity() * mem::size_of::<Chunk>()
+            + optimized
+                .chunks
+                .iter()
+                .map(|c| c.container.heap_bytes())
+                .sum::<usize>();
+
+        assert_eq!(optimized.memory_usage(), expected_opt);
+        assert!(optimized.memory_usage() <= sparse.memory_usage());
+    }
+
+    #[test]
+    fn test_container_heap_bytes() {
+        let array = Container::Array(Vec::with_capacity(10));
+
+        assert_eq!(array.heap_bytes(), 10 * mem::size_of::<u16>());
+
+        let bits = Container::Bits {
+            words: Box::new([0u64; WORDS]),
+            card: 0,
+        };
+
+        assert_eq!(bits.heap_bytes(), mem::size_of::<Words>());
+
+        let runs = Container::Runs(Vec::with_capacity(3));
+
+        assert_eq!(runs.heap_bytes(), 3 * mem::size_of::<Run>());
     }
 }
