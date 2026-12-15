@@ -1184,4 +1184,449 @@ mod tests {
 
         assert_eq!(runs.heap_bytes(), 3 * mem::size_of::<Run>());
     }
+
+    #[test]
+    fn test_adaptive_empty_and_default() {
+        let bm = AdaptiveBitmap::new();
+
+        assert!(!bm.is_compressed());
+        assert!(!bm.get_bit(0));
+        assert!(!bm.get_bit(1_000_000));
+        assert_eq!(bm.bitcount(0, 1_000_000), 0);
+
+        let bm = AdaptiveBitmap::default();
+
+        assert!(!bm.is_compressed());
+    }
+
+    #[test]
+    fn test_adaptive_stays_dense_for_small_bitmap() {
+        let mut bm = AdaptiveBitmap::new();
+        let mut dense = Bitmap::new();
+
+        for bit in [0usize, 1, 7, 8, 100, 1023, 4095] {
+            assert_eq!(bm.set_bit(bit, true), dense.set_bit(bit, true));
+        }
+
+        assert!(!bm.is_compressed());
+
+        for bit in [0usize, 1, 7, 8, 100, 1023, 4095, 5000] {
+            assert_eq!(bm.get_bit(bit), dense.get_bit(bit));
+        }
+
+        assert_eq!(bm.bitcount(0, 5000), dense.bitcount(0, 5000));
+    }
+
+    #[test]
+    fn test_adaptive_sparse_jump_preserves_bits() {
+        let mut bm = AdaptiveBitmap::new();
+        let mut dense = Bitmap::new();
+
+        // first bit keeps it dense/small, second forces sparse jump
+        for bit in [0usize, 1_000_000] {
+            assert_eq!(bm.set_bit(bit, true), dense.set_bit(bit, true));
+        }
+
+        assert!(bm.is_compressed());
+        assert!(bm.get_bit(0));
+        assert!(bm.get_bit(1_000_000));
+        assert!(!bm.get_bit(999_999));
+        assert_eq!(bm.bitcount(0, 1_000_001), dense.bitcount(0, 1_000_001));
+        assert_eq!(bm.bitcount(999_990, 1_000_010), 1);
+    }
+
+    #[test]
+    fn test_adaptive_recheck_decompresses_when_dense_is_cheaper() {
+        let mut bm = AdaptiveBitmap {
+            repr: Repr::Compressed(CompressedBitmap::from_bytes(&[0b1001_0000])),
+            next_check: 0,
+            writes: RECHECK_WRITES - 1,
+        };
+
+        assert!(bm.is_compressed());
+        // this write triggers recheck; memory_usage is much larger than bit_len (8)
+        assert!(!bm.set_bit(1, false));
+        assert!(!bm.is_compressed());
+        assert!(bm.get_bit(0));
+        assert!(!bm.get_bit(1));
+        assert!(!bm.get_bit(2));
+        assert!(bm.get_bit(3));
+        assert_eq!(bm.bitcount(0, 8), 2);
+    }
+
+    #[test]
+    fn test_adaptive_recheck_keeps_compressed_when_not_cheaper() {
+        let mut bytes = vec![0u8; CHUNK_BYTES];
+
+        bytes[0] = 0b0000_0001;
+        bytes[100] = 0b1000_0000;
+
+        let mut bm = AdaptiveBitmap {
+            repr: Repr::Compressed(CompressedBitmap::from_bytes(&bytes)),
+            next_check: 0,
+            writes: RECHECK_WRITES - 1,
+        };
+
+        assert!(bm.is_compressed());
+
+        let old = bm.set_bit(8, true); // triggers recheck
+
+        assert!(!old);
+        assert!(bm.is_compressed());
+        assert!(bm.get_bit(7));
+        assert!(bm.get_bit(8));
+        assert!(bm.get_bit(800));
+        assert_eq!(bm.bitcount(0, CHUNK_BITS), 3);
+    }
+
+    #[test]
+    fn test_container_rebalance_transitions() {
+        // full bitset collapses into a single full run
+        let mut full = Container::Bits {
+            words: Box::new([!0u64; WORDS]),
+            card: 65_536,
+        };
+
+        full.rebalance();
+
+        match &full {
+            Container::Runs(r) => {
+                assert_eq!(r.len(), 1);
+                assert_eq!((r[0].start, r[0].last), (0, u16::MAX));
+            }
+            _ => panic!("expected runs"),
+        }
+
+        // low-cardinality bitset is re-optimized into a compact form
+        let mut sparse = Container::Bits {
+            words: Box::new([0u64; WORDS]),
+            card: 100,
+        };
+
+        if let Container::Bits { words, .. } = &mut sparse {
+            words[0] = !0;
+            words[1] = (1u64 << 36) - 1;
+        }
+
+        sparse.rebalance();
+
+        assert!(matches!(sparse, Container::Runs(_)));
+
+        // oversized array is re-encoded; isolated bits are best as a bitmap
+        let mut array = Container::Array(
+            (0..4097usize)
+                .map(|i| u16::try_from(i * 2).expect("fits"))
+                .collect(),
+        );
+
+        array.rebalance();
+
+        assert!(matches!(array, Container::Bits { .. }));
+
+        // too many runs fall back to an array when it is smaller
+        let mut runs = Container::Runs(
+            (0..2049usize)
+                .map(|i| {
+                    let v = u16::try_from(i * 2).expect("fits");
+                    Run { start: v, last: v }
+                })
+                .collect(),
+        );
+
+        runs.rebalance();
+
+        assert!(matches!(runs, Container::Array(_)));
+    }
+
+    #[test]
+    fn test_from_words_container_boundaries() {
+        let empty = Box::new([0u64; WORDS]);
+
+        assert!(Container::from_words(&empty).is_none());
+
+        // exactly ARRAY_MAX isolated bits -> array container
+        let mut words = Box::new([0u64; WORDS]);
+
+        for i in 0..4096usize {
+            let bit = i * 2;
+            words[bit / 64] |= 1u64 << (bit % 64);
+        }
+
+        assert!(matches!(
+            Container::from_words(&words),
+            Some(Container::Array(_))
+        ));
+
+        // one bit past ARRAY_MAX with too many runs -> bitmap container
+        let bit = 8192usize;
+
+        words[bit / 64] |= 1u64 << (bit % 64);
+
+        assert!(matches!(
+            Container::from_words(&words),
+            Some(Container::Bits { .. })
+        ));
+
+        // RUNS_MAX * 4 bytes == CHUNK_BYTES: 2047 runs fit, 2048 do not
+        let mut w = Box::new([0u64; WORDS]);
+
+        for i in 0..2047usize {
+            set_range(&mut w, i * 4, i * 4 + 2);
+        }
+
+        assert!(matches!(
+            Container::from_words(&w),
+            Some(Container::Runs(_))
+        ));
+
+        let mut w = Box::new([0u64; WORDS]);
+
+        for i in 0..2048usize {
+            set_range(&mut w, i * 4, i * 4 + 2);
+        }
+
+        assert!(matches!(
+            Container::from_words(&w),
+            Some(Container::Bits { .. })
+        ));
+    }
+
+    #[test]
+    fn test_runs_set_edge_cases() {
+        // filling the gap merges two adjacent runs
+        let mut runs = Container::Runs(vec![
+            Run {
+                start: 10,
+                last: 20,
+            },
+            Run {
+                start: 22,
+                last: 30,
+            },
+        ]);
+
+        assert!(!runs.set(21, true));
+
+        match &runs {
+            Container::Runs(r) => {
+                assert_eq!(r.len(), 1);
+                assert_eq!((r[0].start, r[0].last), (10, 30));
+            }
+            _ => panic!("expected runs"),
+        }
+
+        // clearing in the middle splits the run
+        assert!(runs.set(15, false));
+
+        match &runs {
+            Container::Runs(r) => {
+                assert_eq!(r.len(), 2);
+                assert_eq!((r[0].start, r[0].last), (10, 14));
+                assert_eq!((r[1].start, r[1].last), (16, 30));
+            }
+            _ => panic!("expected runs"),
+        }
+
+        // clearing start and last shaves the run
+        assert!(runs.set(10, false));
+        assert!(runs.set(30, false));
+
+        match &runs {
+            Container::Runs(r) => {
+                assert_eq!(r.len(), 2);
+                assert_eq!((r[0].start, r[0].last), (11, 14));
+                assert_eq!((r[1].start, r[1].last), (16, 29));
+            }
+            _ => panic!("expected runs"),
+        }
+
+        // single-bit run disappears
+        let mut one = Container::Runs(vec![Run { start: 5, last: 5 }]);
+
+        assert!(one.set(5, false));
+        assert!(one.is_empty());
+
+        // no-op operations keep the run list intact
+        let mut runs = Container::Runs(vec![Run { start: 7, last: 9 }]);
+
+        assert!(runs.set(8, true));
+        assert!(!runs.set(100, false));
+
+        match &runs {
+            Container::Runs(r) => {
+                assert_eq!(r.len(), 1);
+                assert_eq!((r[0].start, r[0].last), (7, 9));
+            }
+            _ => panic!("expected runs"),
+        }
+    }
+
+    #[test]
+    fn test_equality_across_representations() {
+        let array = CompressedBitmap {
+            len: 1,
+            chunks: vec![Chunk {
+                key: 0,
+                container: Container::Array(vec![0, 3]),
+            }],
+        };
+        let runs = CompressedBitmap {
+            len: 1,
+            chunks: vec![Chunk {
+                key: 0,
+                container: Container::Runs(vec![
+                    Run { start: 0, last: 0 },
+                    Run { start: 3, last: 3 },
+                ]),
+            }],
+        };
+
+        assert_eq!(array, runs);
+
+        let different_len = CompressedBitmap {
+            len: 2,
+            chunks: runs.chunks.clone(),
+        };
+
+        assert_ne!(array, different_len);
+
+        let different_bits = CompressedBitmap {
+            len: 1,
+            chunks: vec![Chunk {
+                key: 0,
+                container: Container::Array(vec![0, 4]),
+            }],
+        };
+
+        assert_ne!(array, different_bits);
+    }
+
+    #[test]
+    fn test_bit_operations_asymmetric_chunks() {
+        let mut dense_a = Bitmap::new();
+        let mut a = CompressedBitmap::new();
+
+        for bit in [0usize, 1, 5] {
+            dense_a.set_bit(bit, true);
+            a.set_bit(bit, true);
+        }
+
+        let mut dense_b = Bitmap::new();
+        let mut b = CompressedBitmap::new();
+        let far = 2 * CHUNK_BITS + 3;
+
+        dense_b.set_bit(far, true);
+        b.set_bit(far, true);
+
+        // unpaired chunks are dropped by AND and kept by OR/XOR
+        let and = &a & &b;
+
+        assert!(and.chunks.is_empty());
+        assert_eq!(and.to_dense().bytes, (&dense_a & &dense_b).bytes);
+        assert_eq!((&a | &b).to_dense().bytes, (&dense_a | &dense_b).bytes);
+        assert_eq!((&a ^ &b).to_dense().bytes, (&dense_a ^ &dense_b).bytes);
+
+        // same chunk, disjoint bits: AND empties the chunk and drops it
+        let mut dense_c = Bitmap::new();
+        let mut c = CompressedBitmap::new();
+
+        dense_c.set_bit(2, true);
+        c.set_bit(2, true);
+
+        let and = &a & &c;
+
+        assert!(and.chunks.is_empty());
+        assert_eq!(and.to_dense().bytes, (&dense_a & &dense_c).bytes);
+    }
+
+    #[test]
+    fn test_bitcount_and_read_bytes_clamping() {
+        let mut dense = Bitmap::new();
+        let mut packed = CompressedBitmap::new();
+
+        for bit in (0..500).step_by(7) {
+            dense.set_bit(bit, true);
+            packed.set_bit(bit, true);
+        }
+
+        assert_eq!(packed.bitcount(10, 10), 0);
+        assert_eq!(packed.bitcount(400, 100), 0);
+        assert_eq!(packed.bitcount(0, usize::MAX), dense.bitcount_all());
+        assert_eq!(
+            packed.bitcount(490, usize::MAX),
+            dense.bitcount(490, dense.bit_len())
+        );
+
+        let mut out = [0u8; 32];
+
+        packed.read_bytes(10_000, &mut out);
+
+        assert!(out.iter().all(|&b| b == 0));
+
+        let mut out = [0xAAu8; 32];
+        let offset = 60;
+
+        packed.read_bytes(offset, &mut out);
+
+        let len = packed.bit_len() / 8;
+
+        assert!(out[len - offset..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn test_not_chunk_boundary_lengths() {
+        // 128 bits: multiple of 64, below CHUNK_BITS
+        let mut bytes = vec![0u8; 16];
+
+        bytes[0] = 0xFF;
+        bytes[15] = 0x0F;
+
+        let packed = CompressedBitmap::from_bytes(&bytes);
+        let dense = Bitmap {
+            bytes,
+            strategy: None,
+        };
+
+        assert_eq!((!&packed).to_dense().bytes, (!&dense).bytes);
+
+        // 64 bits: exact single-word boundary at the start of a chunk
+        let bytes = vec![0xFFu8; 8];
+        let packed = CompressedBitmap::from_bytes(&bytes);
+        let dense = Bitmap {
+            bytes,
+            strategy: None,
+        };
+
+        assert_eq!((!&packed).to_dense().bytes, vec![0u8; 8]);
+        assert_eq!((!&packed).to_dense().bytes, (!&dense).bytes);
+    }
+
+    #[test]
+    fn test_adaptive_grown_path_switches() {
+        let mut bm = AdaptiveBitmap::new();
+
+        assert!(!bm.set_bit(0, true));
+        // growth crosses MIN_COMPRESS_BYTES without a sparse gap
+        assert!(!bm.set_bit(33_000, true));
+        assert!(bm.is_compressed());
+        assert!(bm.get_bit(0));
+        assert!(bm.get_bit(33_000));
+        assert_eq!(bm.next_check, 8252);
+        assert_eq!(bm.writes, 1);
+    }
+
+    #[test]
+    fn test_default_and_from_empty_bitmap() {
+        let default = CompressedBitmap::default();
+
+        assert_eq!(default.bit_len(), 0);
+        assert!(default.chunks.is_empty());
+
+        let empty = Bitmap::new();
+        let packed = CompressedBitmap::from(&empty);
+
+        assert_eq!(packed.bit_len(), 0);
+        assert!(packed.chunks.is_empty());
+        assert_eq!(packed, default);
+    }
 }

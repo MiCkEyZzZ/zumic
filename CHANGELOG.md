@@ -91,8 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added tests covering dense-model equivalence, bit operations, chunk
     boundaries, length/empty-state semantics, range/all `bitcount`,
     `read_bytes` windows, `from_bytes` roundtrip/empty-chunk handling,
-    `optimize()` preservation, `memory_usage`/container heap accounting, and
-    adaptive far-bit compression.
+    `optimize()` preservation, `memory_usage`/container heap accounting,
+    adaptive far-bit compression and grown-path switching, container
+    rebalancing/`from_words` thresholds, `Runs` set edge cases (merge/split/
+    shrink), cross-representation equality, asymmetric-chunk bit operations,
+    range/window clamping, and `NOT` on word-boundary lengths.
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
