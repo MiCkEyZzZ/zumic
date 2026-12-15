@@ -495,7 +495,7 @@ impl CompressedBitmap {
                     let mut words = x.container.to_words();
                     let other = y.container.to_words();
 
-                    for (w, &o) in words.iter_mut().zip(other.iter()) {
+                    for (w, &o) in words.iter_mut().zip(other.as_ref()) {
                         *w = op(*w, o);
                     }
 
@@ -593,7 +593,7 @@ impl Not for &CompressedBitmap {
                 Ok(i) => {
                     let mut words = self.chunks[i].container.to_words();
 
-                    for w in words.iter_mut() {
+                    for w in &mut *words {
                         *w = !*w;
                     }
 
