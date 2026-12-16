@@ -1903,4 +1903,95 @@ mod tests {
         assert_eq!(compressed.to_dense().bytes, dense.bytes);
         assert_eq!(compressed.bitcount_all(), dense.bitcount_all());
     }
+
+    #[test]
+    fn test_alternating_bits_worst_case_for_runs() {
+        let mut dense = Bitmap::new();
+        let mut packed = CompressedBitmap::new();
+
+        // One set bit every two offsets across two full chunks.
+        for i in 0..CHUNK_BITS {
+            let bit = i * 2;
+
+            dense.set_bit(bit, true);
+            packed.set_bit(bit, true);
+        }
+
+        assert_eq!(packed.bit_len(), dense.bit_len());
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS);
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+        assert_eq!(packed.stats().run_containers, 0);
+        assert_eq!(packed.stats().bitmap_containers, 2);
+
+        // Clearing every other set bit preserves dense semantics.
+        for i in (0..CHUNK_BITS).step_by(2) {
+            let bit = i * 2;
+
+            assert!(packed.set_bit(bit, false));
+
+            dense.set_bit(bit, false);
+        }
+
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS / 2);
+        assert_eq!(packed.to_dense().bytes, dense.bytes);
+    }
+
+    #[test]
+    fn test_full_chunk_through_set_bit() {
+        let mut packed = CompressedBitmap::new();
+
+        for bit in 0..CHUNK_BITS {
+            packed.set_bit(bit, true);
+        }
+
+        assert_eq!(packed.bit_len(), CHUNK_BITS);
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS);
+        assert_eq!(packed.chunks.len(), 1);
+
+        match &packed.chunks[0].container {
+            Container::Runs(runs) => {
+                assert_eq!(runs.len(), 1);
+                assert_eq!((runs[0].start, runs[0].last), (0, u16::MAX));
+            }
+            other => panic!("expected a single full run, got {other:?}"),
+        }
+
+        // Clearing the middle splits the full run into two.
+        assert!(packed.set_bit(CHUNK_BITS / 2, false));
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS - 1);
+
+        match &packed.chunks[0].container {
+            Container::Runs(runs) => {
+                assert_eq!(runs.len(), 2);
+                assert_eq!((runs[0].start, runs[0].last), (0, 32_767));
+                assert_eq!((runs[1].start, runs[1].last), (32_769, u16::MAX));
+            }
+            other => panic!("expected runs after split, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_clearing_last_bit_removes_chunk() {
+        let mut packed = CompressedBitmap::new();
+
+        assert!(!packed.set_bit(100_000, true));
+        assert_eq!(packed.chunks.len(), 1);
+        assert!(packed.get_bit(100_000));
+        assert!(packed.set_bit(100_000, false));
+        assert!(packed.chunks.is_empty());
+        assert_eq!(packed.bitcount_all(), 0);
+        // Logical length keeps growing even when the chunk is removed.
+        assert_eq!(packed.bit_len(), (100_000 / 8 + 1) * 8);
+        assert_eq!(
+            packed.stats().array_containers
+                + packed.stats().bitmap_containers
+                + packed.stats().run_containers,
+            0
+        );
+        assert!(packed.to_dense().bytes.iter().all(|&b| b == 0));
+        // A clear on a missing chunk is a no-op but still grows the length.
+        assert!(!packed.set_bit(200_000, false));
+        assert!(packed.chunks.is_empty());
+        assert_eq!(packed.bit_len(), (200_000 / 8 + 1) * 8);
+    }
 }

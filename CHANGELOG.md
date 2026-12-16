@@ -102,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     range/window clamping, `NOT` on word-boundary lengths, and
     `BitmapStats`/compression-ratio reporting (incl. sequential bits collapsing
     into run containers).
+  - Added adversarial compressed-bitmap tests: alternating bits (worst case for
+    runs), a full chunk filled through `set_bit` (single full `Run` and a
+    middle-clear split), and clearing the last bit removing the chunk while the
+    logical length is preserved.
   - Added dense `Bitmap` tests for MSB-first bit ordering (`as_bytes`), buffer
     growth/`bit_len`, `with_capacity` byte rounding, `bitcount` edge windows
     and clamping, `bitcount_all`/all `BitcountStrategy` variants, AND/OR/XOR
