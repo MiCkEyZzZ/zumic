@@ -69,6 +69,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added client-side ZSP encoding/decoding support for `INFO`, `SLOWLOG`,
     `MSET/MGET/RENAME/RENAMENX/SETNX`, and `PING` with optional message.
 
+- **database/bitmap**
+  - Added a basic `CompressedBitmap` implementation
+    (`src/database/bitmap/bitmap_compressed.rs`) as a chunked alternative to
+    the dense `Bitmap`.
+  - Stores 64 KiB-bit chunks (sorted by key, empty chunks omitted) with
+    per-chunk container encodings: `Array` (sorted `u16` offsets), `Bits`
+    (fixed 1024×`u64` word map + cardinality), and `Runs` (RLE ranges).
+  - Added automatic container selection and rebalancing (`from_words`,
+    `optimize`/`rebalance`) based on cardinality/run count/size thresholds.
+  - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
+    `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
+    `optimize`, and `memory_usage` (with container heap accounting).
+  - Added bitwise operations for `CompressedBitmap` (`AND`/`OR`/`XOR`/`NOT`)
+    via chunk-wise combination with dense-compatible semantics.
+  - Added `From<&Bitmap>` and logical equality for compressed bitmaps; bit
+    addressing stays Redis-compatible (MSB-first) with the dense `Bitmap`.
+  - Added `AdaptiveBitmap` (dense/compressed `Repr` switch) that auto-selects
+    storage based on sparse-gap/growth thresholds and periodically rechecks
+    whether dense storage becomes cheaper.
+  - Added `BitmapStats` (`logical_bytes`, `memory_bytes`, per-container counts)
+    with `stats()` on `CompressedBitmap`/`AdaptiveBitmap` and
+    `BitmapStats::compression_ratio`, plus `Bitmap::memory_usage` for the
+    dense representation.
+  - Added tests covering dense-model equivalence, bit operations, chunk
+    boundaries, length/empty-state semantics, range/all `bitcount`,
+    `read_bytes` windows, `from_bytes` roundtrip/empty-chunk handling,
+    `optimize()` preservation, `memory_usage`/container heap accounting,
+    adaptive far-bit compression and grown-path switching, container
+    rebalancing/`from_words` thresholds, `Runs` set edge cases (merge/split/
+    shrink), cross-representation equality, asymmetric-chunk bit operations,
+    range/window clamping, `NOT` on word-boundary lengths, and
+    `BitmapStats`/compression-ratio reporting (incl. sequential bits collapsing
+    into run containers).
+  - Added adversarial compressed-bitmap tests: alternating bits (worst case for
+    runs), a full chunk filled through `set_bit` (single full `Run` and a
+    middle-clear split), and clearing the last bit removing the chunk while the
+    logical length is preserved.
+  - Added dense `Bitmap` tests for MSB-first bit ordering (`as_bytes`), buffer
+    growth/`bit_len`, `with_capacity` byte rounding, `bitcount` edge windows
+    and clamping, `bitcount_all`/all `BitcountStrategy` variants, AND/OR/XOR
+    length semantics with empty operands, full `NOT` inversion, `Default`, and
+    `memory_usage`.
+  - Added `Bitmap::compress()` tests (equivalence with `From<&Bitmap>`,
+    dense roundtrip, empty/zero-filled and tail-byte bitmaps, random model)
+    plus stats tests for per-container counts, default/compression ratio, and
+    adaptive dense/compressed reporting.
+  - Added `bitmap_simd` tests comparing `lookup`/`popcnt`/`avx2`/`auto` and all
+    `BitcountStrategy` variants against a reference across lengths and data
+    patterns, word/vector boundaries, a 1 MiB random input, the full
+    `BIT_COUNT_TABLE`, and the `best_strategy` decision table.
+
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
     - `Sds::from_i64` and `Sds::from_u64` format integers directly into

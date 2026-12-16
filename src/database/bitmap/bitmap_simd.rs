@@ -35,10 +35,6 @@ impl CpuFeatures {
     /// Detects the available CPU capabilities at runtime.
     ///
     /// On non-x86_64 targets, both feature flags are set to `false`.
-    ///
-    /// # Returns
-    ///
-    /// A [`CpuFeatures`] value describing the detected capabilities.
     #[must_use]
     pub fn detect() -> Self {
         #[cfg(target_arch = "x86_64")]
@@ -62,10 +58,6 @@ impl CpuFeatures {
     ///
     /// AVX2 is preferred over `POPCNT`, with the lookup table used as the
     /// portable fallback.
-    ///
-    /// # Returns
-    ///
-    /// The highest-priority available [`BitcountStrategy`].
     #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn best_strategy(&self) -> BitcountStrategy {
@@ -83,14 +75,6 @@ impl CpuFeatures {
 ///
 /// Each byte is mapped to its population count through
 /// [`BIT_COUNT_TABLE`].
-///
-/// # Parameters
-///
-/// - `bytes`: The byte slice to process.
-///
-/// # Returns
-///
-/// The total number of set bits in `bytes`.
 #[must_use]
 #[inline]
 pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
@@ -104,14 +88,6 @@ pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
 ///
 /// Falls back to the lookup-table implementation if the CPU does not support
 /// `POPCNT` or the target architecture is not `x86_64`.
-///
-/// # Parameters
-///
-/// - `bytes`: The byte slice to process.
-///
-/// # Returns
-///
-/// The total number of set bits in `bytes`.
 #[must_use]
 #[inline]
 pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
@@ -136,14 +112,6 @@ pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
 ///
 /// Falls back to [`bitcount_popcnt`] when AVX2 is unavailable. The POPCNT
 /// wrapper provides a further fallback to the lookup-table implementation.
-///
-/// # Parameters
-///
-/// - `bytes`: The byte slice to process.
-///
-/// # Returns
-///
-/// The total number of set bits in `bytes`.
 #[must_use]
 pub fn bitcount_avx2(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
@@ -167,14 +135,6 @@ pub fn bitcount_avx2(bytes: &[u8]) -> usize {
 ///
 /// On `x86_64`, AVX2 is preferred, followed by `POPCNT` and the lookup table.
 /// Other architectures use the portable lookup-table implementation.
-///
-/// # Parameters
-///
-/// - `bytes`: The byte slice to process.
-///
-/// # Returns
-///
-/// The total number of set bits in `bytes`.
 #[must_use]
 #[inline]
 pub fn bitcount_auto(bytes: &[u8]) -> usize {
@@ -199,15 +159,6 @@ pub fn bitcount_auto(bytes: &[u8]) -> usize {
 ///
 /// The selected implementation retains its normal runtime feature checks and
 /// falls back to a supported implementation when necessary.
-///
-/// # Parameters
-///
-/// - `bytes`: The byte slice to process.
-/// - `strategy`: The bitcount strategy to use.
-///
-/// # Returns
-///
-/// The total number of set bits in `bytes`.
 #[must_use]
 pub fn bitcount_with_strategy(
     bytes: &[u8],
@@ -299,26 +250,20 @@ unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
         };
 
         let ptr = bytes[offset..].as_ptr();
-
         // SAFETY: The loop condition guarantees that at least 32 bytes remain.
         // `_mm256_loadu_si256` explicitly supports unaligned memory addresses.
         #[allow(clippy::cast_ptr_alignment)]
         let vec = unsafe { _mm256_loadu_si256(ptr.cast::<__m256i>()) };
-
         // Split each byte into its low and high nibbles.
         let lo = _mm256_and_si256(vec, low_mask);
         let hi = _mm256_and_si256(_mm256_srli_epi16(vec, 4), low_mask);
-
         // Count the set bits in each nibble using the lookup table.
         let popcnt_lo = _mm256_shuffle_epi8(lookup, lo);
         let popcnt_hi = _mm256_shuffle_epi8(lookup, hi);
-
         // Combine the low- and high-nibble counts.
         let sum = _mm256_add_epi8(popcnt_lo, popcnt_hi);
-
         // Sum the byte counts into 64-bit lanes.
         let sad = _mm256_sad_epu8(sum, _mm256_setzero_si256());
-
         // Extract and accumulate the population counts from each lane.
         let lower = _mm256_extracti128_si256(sad, 0);
         let upper = _mm256_extracti128_si256(sad, 1);
@@ -339,11 +284,12 @@ unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
     // Process remaining 8-byte blocks without assuming POPCNT is available.
     while len - offset >= 8 {
         let mut chunk_bytes = [0u8; 8];
+
         chunk_bytes.copy_from_slice(&bytes[offset..offset + 8]);
 
         let chunk = u64::from_ne_bytes(chunk_bytes);
-        count += chunk.count_ones() as usize;
 
+        count += chunk.count_ones() as usize;
         offset += 8;
     }
 
@@ -363,8 +309,44 @@ unsafe fn bitcount_avx2_impl(bytes: &[u8]) -> usize {
 mod tests {
     use super::*;
 
-    /// Verifies that CPU feature detection returns a supported bitcount
-    /// strategy.
+    /// Reference population count used as the oracle for all strategies.
+    fn reference(bytes: &[u8]) -> usize {
+        bytes.iter().map(|&b| b.count_ones() as usize).sum()
+    }
+
+    /// Builds deterministic test data for the selected pattern.
+    fn pattern_data(
+        pattern: usize,
+        len: usize,
+    ) -> Vec<u8> {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ (len as u64);
+        (0..len)
+            .map(|i| match pattern {
+                0 => 0x00,
+                1 => 0xFF,
+                2 => {
+                    if i % 2 == 0 {
+                        0xAA
+                    } else {
+                        0x55
+                    }
+                }
+                _ => {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    (state >> 33) as u8
+                }
+            })
+            .collect()
+    }
+
+    const STRATEGIES: [BitcountStrategy; 3] = [
+        BitcountStrategy::LookupTable,
+        BitcountStrategy::Popcnt,
+        BitcountStrategy::Avx2,
+    ];
+
     #[test]
     fn test_cpu_features() {
         let features = CpuFeatures::detect();
@@ -377,5 +359,130 @@ mod tests {
             features.best_strategy(),
             BitcountStrategy::LookupTable | BitcountStrategy::Popcnt | BitcountStrategy::Avx2
         ));
+    }
+
+    #[test]
+    fn test_strategies_match_reference_across_lengths() {
+        for len in 0..=80usize {
+            for pattern in 0..4 {
+                let bytes = pattern_data(pattern, len);
+                let expected = reference(&bytes);
+
+                assert_eq!(
+                    bitcount_lookup_table(&bytes),
+                    expected,
+                    "lookup len={len} pattern={pattern}"
+                );
+                assert_eq!(
+                    bitcount_popcnt(&bytes),
+                    expected,
+                    "popcnt len={len} pattern={pattern}"
+                );
+                assert_eq!(
+                    bitcount_avx2(&bytes),
+                    expected,
+                    "avx2 len={len} pattern={pattern}"
+                );
+                assert_eq!(
+                    bitcount_auto(&bytes),
+                    expected,
+                    "auto len={len} pattern={pattern}"
+                );
+
+                for strategy in STRATEGIES {
+                    assert_eq!(
+                        bitcount_with_strategy(&bytes, strategy),
+                        expected,
+                        "strategy {strategy:?} len={len} pattern={pattern}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_word_and_vector_boundaries() {
+        let lengths = [
+            0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 55, 56, 63, 64, 65, 95, 96, 127, 128, 129, 255,
+            256, 257, 1023, 1024, 1025,
+        ];
+
+        for len in lengths {
+            let ones = vec![0xFFu8; len];
+
+            for strategy in STRATEGIES {
+                assert_eq!(
+                    bitcount_with_strategy(&ones, strategy),
+                    len * 8,
+                    "all-ones len={len} strategy={strategy:?}"
+                );
+            }
+
+            assert_eq!(bitcount_auto(&ones), len * 8);
+
+            let zeros = vec![0u8; len];
+
+            assert_eq!(bitcount_auto(&zeros), 0);
+            assert_eq!(bitcount_lookup_table(&zeros), 0);
+        }
+    }
+
+    #[test]
+    fn test_large_random_input_matches_reference() {
+        let bytes = pattern_data(3, 1 << 20);
+        let expected = reference(&bytes);
+
+        assert_eq!(bitcount_lookup_table(&bytes), expected);
+        assert_eq!(bitcount_popcnt(&bytes), expected);
+        assert_eq!(bitcount_avx2(&bytes), expected);
+        assert_eq!(bitcount_auto(&bytes), expected);
+    }
+
+    #[test]
+    fn test_bit_count_table_matches_count_ones() {
+        for value in 0..=u8::MAX {
+            assert_eq!(
+                BIT_COUNT_TABLE[value as usize],
+                value.count_ones() as u8,
+                "table entry {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_best_strategy_decision_table() {
+        let cases = [
+            (false, false, BitcountStrategy::LookupTable),
+            (true, false, BitcountStrategy::Popcnt),
+            (false, true, BitcountStrategy::Avx2),
+            (true, true, BitcountStrategy::Avx2),
+        ];
+
+        for (has_popcnt, has_avx2, expected) in cases {
+            let features = CpuFeatures {
+                has_popcnt,
+                has_avx2,
+            };
+
+            assert_eq!(
+                features.best_strategy(),
+                expected,
+                "popcnt={has_popcnt} avx2={has_avx2}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_detected_features_match_best_strategy() {
+        let features = CpuFeatures::detect();
+        let expected = if features.has_avx2 {
+            BitcountStrategy::Avx2
+        } else if features.has_popcnt {
+            BitcountStrategy::Popcnt
+        } else {
+            BitcountStrategy::LookupTable
+        };
+
+        assert_eq!(features.best_strategy(), expected);
     }
 }

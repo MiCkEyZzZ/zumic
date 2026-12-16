@@ -1,18 +1,11 @@
 //! Core bitmap implementation.
-//!
-//! Provides the [`Bitmap`] type for storing and manipulating bit arrays with:
-//! - setting and reading individual bits by offset,
-//! - counting set bits over a range (with SIMD acceleration when available),
-//! - bitwise logical operations (`AND`, `OR`, `XOR`, `NOT`) between bitmaps.
-//!
-//! Used, for example, by the `SETBIT`, `GETBIT`, `BITCOUNT`, and `BITOP`
-//! commands.
 
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 
 use serde::{Deserialize, Serialize};
 
 use crate::database::{
+    bitmap_compressed::CompressedBitmap,
     bitmap_simd::{bitcount_auto, bitcount_with_strategy, BitcountStrategy, CpuFeatures},
     BIT_COUNT_TABLE,
 };
@@ -232,6 +225,18 @@ impl Bitmap {
     pub fn best_strategy() -> BitcountStrategy {
         Self::cpu_features().best_strategy()
     }
+
+    /// Returns the memory held by this instance, excluding allocator overhead.
+    #[must_use]
+    pub const fn memory_usage(&self) -> usize {
+        std::mem::size_of::<Self>() + self.bytes.capacity()
+    }
+
+    /// Returns a compressed copy of this bitmap.
+    #[must_use]
+    pub fn compress(&self) -> CompressedBitmap {
+        CompressedBitmap::from(self)
+    }
 }
 
 impl BitAnd for &Bitmap {
@@ -401,5 +406,195 @@ mod tests {
             strategy,
             BitcountStrategy::LookupTable | BitcountStrategy::Popcnt | BitcountStrategy::Avx2
         ));
+    }
+
+    #[test]
+    fn test_bit_order_is_msb_first() {
+        let mut bitmap = Bitmap::new();
+
+        bitmap.set_bit(0, true);
+
+        assert_eq!(bitmap.as_bytes(), &[0b1000_0000]);
+
+        bitmap.set_bit(7, true);
+
+        assert_eq!(bitmap.as_bytes(), &[0b1000_0001]);
+
+        bitmap.set_bit(8, true);
+
+        assert_eq!(bitmap.as_bytes(), &[0b1000_0001, 0b1000_0000]);
+
+        assert!(bitmap.get_bit(0));
+        assert!(!bitmap.get_bit(1));
+        assert!(bitmap.get_bit(7));
+        assert!(bitmap.get_bit(8));
+        assert!(!bitmap.get_bit(9));
+    }
+
+    #[test]
+    fn test_growth_and_length() {
+        let mut bitmap = Bitmap::new();
+
+        assert_eq!(bitmap.bit_len(), 0);
+        assert_eq!(bitmap.as_bytes(), &[] as &[u8]);
+        assert!(!bitmap.get_bit(0));
+        // clearing a bit past the end still grows the buffer
+        assert!(!bitmap.set_bit(100, false));
+        assert_eq!(bitmap.bit_len(), 104);
+        assert_eq!(bitmap.as_bytes().len(), 13);
+        assert!(bitmap.as_bytes().iter().all(|&b| b == 0));
+        assert!(!bitmap.set_bit(100, true));
+        assert_eq!(bitmap.bit_len(), 104);
+        assert!(bitmap.get_bit(100));
+        assert!(!bitmap.get_bit(101));
+        assert!(bitmap.set_bit(100, false));
+        assert_eq!(bitmap.bit_len(), 104);
+    }
+
+    #[test]
+    fn test_with_capacity_rounds_to_bytes() {
+        let bitmap = Bitmap::with_capacity(0);
+
+        assert_eq!(bitmap.bit_len(), 0);
+        assert_eq!(bitmap.as_bytes(), &[] as &[u8]);
+
+        let bitmap = Bitmap::with_capacity(1);
+
+        assert_eq!(bitmap.bit_len(), 8);
+        assert_eq!(bitmap.as_bytes(), &[0]);
+
+        let bitmap = Bitmap::with_capacity(9);
+
+        assert_eq!(bitmap.bit_len(), 16);
+        assert_eq!(bitmap.as_bytes().len(), 2);
+
+        let bitmap = Bitmap::with_capacity(64);
+
+        assert_eq!(bitmap.bit_len(), 64);
+        assert!(bitmap.as_bytes().iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn test_bitcount_edges() {
+        let mut bitmap = Bitmap::with_capacity(64);
+
+        for bit in [0usize, 7, 8, 15, 31, 63] {
+            bitmap.set_bit(bit, true);
+        }
+
+        // empty and inverted ranges
+        assert_eq!(bitmap.bitcount(0, 0), 0);
+        assert_eq!(bitmap.bitcount(10, 10), 0);
+        assert_eq!(bitmap.bitcount(40, 10), 0);
+        assert_eq!(bitmap.bitcount(100, 200), 0);
+        // end clamps to the bitmap length
+        assert_eq!(bitmap.bitcount(0, 10_000), 6);
+        // byte-aligned windows (end % 8 == 0)
+        assert_eq!(bitmap.bitcount(0, 8), 2);
+        assert_eq!(bitmap.bitcount(8, 16), 2);
+        assert_eq!(bitmap.bitcount(16, 24), 0);
+        // unaligned windows crossing byte boundaries
+        assert_eq!(bitmap.bitcount(7, 9), 2);
+        assert_eq!(bitmap.bitcount(1, 7), 0);
+        assert_eq!(bitmap.bitcount(6, 8), 1);
+        assert_eq!(bitmap.bitcount(31, 32), 1);
+        assert_eq!(bitmap.bitcount(0, 64), 6);
+    }
+
+    #[test]
+    fn test_bitcount_all_and_strategies() {
+        let mut bitmap = Bitmap::new();
+
+        for bit in [0usize, 1, 9, 63, 64, 300] {
+            bitmap.set_bit(bit, true);
+        }
+
+        assert_eq!(bitmap.bitcount_all(), 6);
+        assert_eq!(bitmap.bitcount_all(), bitmap.bitcount(0, bitmap.bit_len()));
+
+        for strategy in [
+            BitcountStrategy::LookupTable,
+            BitcountStrategy::Popcnt,
+            BitcountStrategy::Avx2,
+        ] {
+            assert_eq!(
+                bitmap.bitcount_with_strategy(0, bitmap.bit_len(), strategy),
+                6
+            );
+            assert_eq!(bitmap.bitcount_with_strategy(9, 65, strategy), 3);
+            assert_eq!(bitmap.bitcount_with_strategy(10, 10, strategy), 0);
+            assert_eq!(bitmap.bitcount_with_strategy(0, 0, strategy), 0);
+        }
+    }
+
+    #[test]
+    fn test_bitop_lengths_and_empty_operands() {
+        let mut a = Bitmap::new();
+        let mut b = Bitmap::new();
+
+        a.set_bit(3, true);
+        a.set_bit(40, true);
+        b.set_bit(3, true);
+        b.set_bit(100, true);
+
+        let and = &a & &b;
+        let or = &a | &b;
+        let xor = &a ^ &b;
+
+        // AND truncates to the shorter operand
+        assert_eq!(and.bit_len(), a.bit_len().min(b.bit_len()));
+        assert_eq!(and.as_bytes(), &[0b0001_0000, 0, 0, 0, 0, 0]);
+        assert_eq!(or.bit_len(), a.bit_len().max(b.bit_len()));
+        assert_eq!(xor.bit_len(), or.bit_len());
+        assert_eq!(and.bitcount_all(), 1);
+        assert_eq!(or.bitcount_all(), 3);
+        assert_eq!(xor.bitcount_all(), 2);
+
+        // empty operands behave like zero padding
+        let empty = Bitmap::new();
+
+        assert_eq!((&empty & &a).as_bytes(), &[] as &[u8]);
+        assert_eq!((&a & &empty).as_bytes(), &[] as &[u8]);
+        assert_eq!((&empty | &a).as_bytes(), a.as_bytes());
+        assert_eq!((&empty ^ &a).as_bytes(), a.as_bytes());
+    }
+
+    #[test]
+    fn test_not_full_inversion_and_length() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        bitmap.set_bit(0, true);
+        bitmap.set_bit(15, true);
+
+        let not = !&bitmap;
+
+        assert_eq!(not.bit_len(), bitmap.bit_len());
+        assert_eq!(not.as_bytes(), &[0b0111_1111, 0b1111_1110]);
+        assert_eq!((!&not).as_bytes(), bitmap.as_bytes());
+
+        let default = Bitmap::default();
+
+        assert_eq!(default.bit_len(), 0);
+        assert_eq!(default.as_bytes(), &[] as &[u8]);
+    }
+
+    #[test]
+    fn test_memory_usage_dense() {
+        let empty = Bitmap::new();
+
+        assert_eq!(empty.memory_usage(), std::mem::size_of::<Bitmap>());
+
+        let mut bitmap = Bitmap::with_capacity(1024);
+
+        assert_eq!(
+            bitmap.memory_usage(),
+            std::mem::size_of::<Bitmap>() + bitmap.as_bytes().len()
+        );
+        assert!(bitmap.memory_usage() >= std::mem::size_of::<Bitmap>() + 128);
+
+        bitmap.set_bit(5000, true);
+
+        assert!(bitmap.memory_usage() >= std::mem::size_of::<Bitmap>() + bitmap.as_bytes().len());
+        assert!(bitmap.memory_usage() > empty.memory_usage());
     }
 }
