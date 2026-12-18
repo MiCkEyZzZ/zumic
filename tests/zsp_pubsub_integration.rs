@@ -34,8 +34,7 @@ fn test_full_pubsub_roundtrip() {
         _ => panic!("Unexpected command"),
     }
 
-    // 3. Сервер проводит публикацию — создаёт Message, кодирует его обратно
-    //    (wire)
+    // 3. Сервер проводит публикацию — создаёт Message, кодирует его обратно (wire)
     let msg = Message::with_payload(channel, payload);
     let wire_msg = encode_message(&msg).expect("encode message");
     let mut wire_msg_data = wire_msg.clone();
