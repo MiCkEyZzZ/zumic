@@ -131,6 +131,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     patterns, word/vector boundaries, a 1 MiB random input, the full
     `BIT_COUNT_TABLE`, and the `best_strategy` decision table.
 
+- **ci/fuzz**
+  - Updated the CI fuzz job to run declared libFuzzer targets via a matrix
+    (`decode_value`, `encode_roundtrip`, `zsp_handshake`,
+    `zsp_versioned_decode`, `bitmap_ops`, `bitmap_search`, `adaptive_ops`).
+
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
     - `Sds::from_i64` and `Sds::from_u64` format integers directly into
