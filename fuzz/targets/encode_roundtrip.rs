@@ -8,10 +8,10 @@ use zumic::{
     Value,
 };
 
-/// Простая генерация произвольного Value из `Unstructed`.
+/// Простая генерация произвольного Value из `Unstructured`.
 /// Ограничиваем рекурсию глубиной.
 fn arb_value(
-    u: &mut Unstructed<'_>,
+    u: &mut Unstructured<'_>,
     depth: usize,
 ) -> arbitrary::Result<Value> {
     if depth == 0 {
@@ -86,7 +86,7 @@ fn arb_value(
         8 => {
             // Hash: small map with string values only (to match read expectations)
             let len = u.int_in_range::<u8>(0..=6)? as usize;
-            let mut map = crate::SmartHash::new();
+            let mut map = zumic::SmartHash::new();
             for _ in 0..len {
                 let k: String = u.arbitrary()?;
                 let v: String = u.arbitrary()?;
@@ -97,8 +97,8 @@ fn arb_value(
         9 => {
             // ZSet: a few elements with f64 scores
             let len = u.int_in_range::<u8>(0..=6)? as usize;
-            let mut dict = crate::Dict::new();
-            let mut sorted = crate::SkipList::new();
+            let mut dict = zumic::Dict::new();
+            let mut sorted = zumic::SkipList::new();
             for _ in 0..len {
                 let k: String = u.arbitrary()?;
                 let score = u.arbitrary::<f64>()?;

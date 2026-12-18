@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::{
     bitmap_compressed::CompressedBitmap,
+    bitmap_search::{
+        find_first_clear_bytes, find_first_set_bytes, find_last_clear_bytes, find_last_set_bytes,
+    },
     bitmap_simd::{bitcount_auto, bitcount_with_strategy, BitcountStrategy, CpuFeatures},
     BIT_COUNT_TABLE,
 };
@@ -211,6 +214,46 @@ impl Bitmap {
     #[must_use]
     pub fn compress(&self) -> CompressedBitmap {
         CompressedBitmap::from(self)
+    }
+
+    /// Finds the first set bit in `[start, end)`.
+    #[must_use]
+    pub fn find_first_set(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_first_set_bytes(&self.bytes, start, end)
+    }
+
+    /// Finds the first clear bit in `[start, end)`.
+    #[must_use]
+    pub fn find_first_clear(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_first_clear_bytes(&self.bytes, start, end)
+    }
+
+    /// Finds the last set bit in `[start, end)`.
+    #[must_use]
+    pub fn find_last_set(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_last_set_bytes(&self.bytes, start, end)
+    }
+
+    /// Finds the last clear bit in `[start, end)`.
+    #[must_use]
+    pub fn find_last_clear(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_last_clear_bytes(&self.bytes, start, end)
     }
 }
 
@@ -570,5 +613,85 @@ mod tests {
 
         assert!(bitmap.memory_usage() >= std::mem::size_of::<Bitmap>() + bitmap.as_bytes().len());
         assert!(bitmap.memory_usage() > empty.memory_usage());
+    }
+
+    #[test]
+    fn test_find_first_set() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        // empty bitmap -> no set bits
+        assert_eq!(bitmap.find_first_set(0, 16), None);
+        assert_eq!(bitmap.find_first_set(0, 0), None);
+        assert_eq!(bitmap.find_first_set(5, 5), None);
+
+        bitmap.set_bit(2, true);
+        bitmap.set_bit(4, true);
+        bitmap.set_bit(15, true);
+
+        assert_eq!(bitmap.find_first_set(0, 16), Some(2));
+        assert_eq!(bitmap.find_first_set(2, 16), Some(2));
+        assert_eq!(bitmap.find_first_set(3, 16), Some(4));
+        assert_eq!(bitmap.find_first_set(5, 16), Some(15));
+        assert_eq!(bitmap.find_first_set(5, 15), None); // end is exclusive
+        assert_eq!(bitmap.find_first_set(16, 32), None); // start beyond len
+    }
+
+    #[test]
+    fn test_find_first_clear() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        // all clear
+        assert_eq!(bitmap.find_first_clear(0, 16), Some(0));
+
+        // set all bits in range
+        for bit in 0..16 {
+            bitmap.set_bit(bit, true);
+        }
+        assert_eq!(bitmap.find_first_clear(0, 16), None);
+
+        bitmap.set_bit(5, false);
+        bitmap.set_bit(10, false);
+
+        assert_eq!(bitmap.find_first_clear(0, 16), Some(5));
+        assert_eq!(bitmap.find_first_clear(6, 16), Some(10));
+        assert_eq!(bitmap.find_first_clear(0, 5), None); // end is exclusive
+    }
+
+    #[test]
+    fn test_find_last_set() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        assert_eq!(bitmap.find_last_set(0, 16), None);
+
+        bitmap.set_bit(2, true);
+        bitmap.set_bit(4, true);
+        bitmap.set_bit(15, true);
+
+        assert_eq!(bitmap.find_last_set(0, 16), Some(15));
+        assert_eq!(bitmap.find_last_set(0, 15), Some(4)); // end is exclusive
+        assert_eq!(bitmap.find_last_set(0, 5), Some(4));
+        assert_eq!(bitmap.find_last_set(0, 4), Some(2));
+        assert_eq!(bitmap.find_last_set(0, 2), None);
+        assert_eq!(bitmap.find_last_set(16, 32), None);
+    }
+
+    #[test]
+    fn test_find_last_clear() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        // all clear -> last clear is end-1
+        assert_eq!(bitmap.find_last_clear(0, 16), Some(15));
+
+        for bit in 0..16 {
+            bitmap.set_bit(bit, true);
+        }
+        assert_eq!(bitmap.find_last_clear(0, 16), None);
+
+        bitmap.set_bit(3, false);
+        bitmap.set_bit(12, false);
+
+        assert_eq!(bitmap.find_last_clear(0, 16), Some(12));
+        assert_eq!(bitmap.find_last_clear(0, 12), Some(3)); // end is exclusive
+        assert_eq!(bitmap.find_last_clear(4, 12), None);
     }
 }

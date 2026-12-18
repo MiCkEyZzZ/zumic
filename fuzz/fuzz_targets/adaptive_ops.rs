@@ -71,19 +71,18 @@ fuzz_target!(|data: &[u8]| {
 
     // Final invariant: adaptive storage must expose the same content as dense,
     // regardless of which representation it ended up in.
-    let adaptive_dense = match adaptive.stats().logical_bytes {
-        0 => Bitmap::new(),
-        _ => {
-            // Reconstruct via get_bit to avoid relying on a private to_dense.
-            let mut reconstructed = Bitmap::new();
-            for bit in 0..adaptive.stats().logical_bytes * 8 {
-                if adaptive.get_bit(bit) {
-                    reconstructed.set_bit(bit, true);
-                }
-            }
-            reconstructed
-        }
-    };
+    assert_eq!(
+        adaptive.stats().logical_bytes,
+        dense.as_bytes().len(),
+        "logical length mismatch"
+    );
 
-    assert_eq!(adaptive_dense.bytes, dense.bytes);
+    let len_bits = dense.as_bytes().len() * 8;
+    for bit in 0..len_bits {
+        assert_eq!(
+            adaptive.get_bit(bit),
+            dense.get_bit(bit),
+            "bit mismatch at {bit}"
+        );
+    }
 });
