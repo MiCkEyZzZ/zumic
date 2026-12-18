@@ -81,6 +81,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `bitmap_ops` libFuzzer target (`fuzz/fuzz_targets/bitmap_ops.rs`)
     that exercises `Bitmap` and `CompressedBitmap` with randomized
     set/get/bitcount operations and checks for equivalent results.
+  - Added `bitmap_search` libFuzzer target
+    (`fuzz/fuzz_targets/bitmap_search.rs`) that checks bit-position search
+    helpers (`find_first/last_set/clear`) against a naive reference and
+    compares dense/compressed search results.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
     `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
     `optimize`, and `memory_usage` (with container heap accounting).
