@@ -78,6 +78,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (fixed 1024×`u64` word map + cardinality), and `Runs` (RLE ranges).
   - Added automatic container selection and rebalancing (`from_words`,
     `optimize`/`rebalance`) based on cardinality/run count/size thresholds.
+  - Added `bitmap_ops` libFuzzer target (`fuzz/fuzz_targets/bitmap_ops.rs`)
+    that exercises `Bitmap` and `CompressedBitmap` with randomized
+    set/get/bitcount operations and checks for equivalent results.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
     `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
     `optimize`, and `memory_usage` (with container heap accounting).

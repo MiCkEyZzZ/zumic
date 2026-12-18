@@ -51,6 +51,13 @@ test = false
 bench = false
 doc = false
 
+[[bin]]
+name = "bitmap_ops"
+path = "fuzz_targets/bitmap_ops.rs"
+test = false
+doc = false
+bench = false
+
 # Профили компиляции (только одна секция!)
 [profile.release]
 opt-level = 3
