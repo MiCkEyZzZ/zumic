@@ -477,7 +477,8 @@ where
         let needed = self.len() + additional;
         let current_cap = self.ht[0].capacity();
 
-        // Если уже достаточно места с учётом load factor <= 1 - ничего не делаем
+        // Если уже достаточно места с учётом load factor <= 1 - ничего не
+        // делаем
         if current_cap >= needed {
             return;
         }
@@ -660,10 +661,12 @@ where
         let used = self.ht[0].used;
 
         if size == 0 {
-            // Первая вставка: инициализируем ht[0] вместо запуска рехеширования.
+            // Первая вставка: инициализируем ht[0] вместо запуска
+            // рехеширования.
             self.ht[0] = HashTable::with_capacity(INITIAL_SIZE);
         } else if used >= size {
-            // Load factor ≥ 1: начинаем рехеширование в таблицу вдвое большего размера.
+            // Load factor ≥ 1: начинаем рехеширование в таблицу вдвое большего
+            // размера.
             self.ht[1] = HashTable::with_capacity(size * 2);
             self.rehash_idx = 0;
         }
@@ -735,7 +738,8 @@ where
                 entry_opt = e.next.take();
 
                 if new_cap == 0 {
-                    // target_cap == 0: просто дропаем элементы (shrink_to_fit на пустом).
+                    // target_cap == 0: просто дропаем элементы (shrink_to_fit
+                    // на пустом).
                     continue;
                 }
 

@@ -353,7 +353,8 @@ pub fn euclidean_distance(
     p1: GeoPoint,
     p2: GeoPoint,
 ) -> f64 {
-    let lat_avg = f64::midpoint(p1.lat, p2.lat); // Use the average latitude for symmetry.
+    let lat_avg = f64::midpoint(p1.lat, p2.lat); // Use the average latitude for
+                                                 // symmetry.
     let dx = (p2.lon - p1.lon) * METERS_PER_DEGREE_LAT * lat_avg.to_radians().cos();
     let dy = (p2.lat - p1.lat) * METERS_PER_DEGREE_LAT;
 
@@ -464,7 +465,8 @@ mod tests {
 
     #[test]
     fn test_haversine_known_distance() {
-        // Кунгур до Перми: ~76 925.28 м по текущей реализации (SPHERE a = 6_371_000 m)
+        // Кунгур до Перми: ~76 925.28 м по текущей реализации (SPHERE a =
+        // 6_371_000 m)
         let kungur = GeoPoint {
             lon: 56.9514,
             lat: 57.4342,

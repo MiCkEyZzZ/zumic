@@ -1,9 +1,4 @@
 //! SIMD-accelerated population count (popcount) for bitmaps.
-//!
-//! Exposes runtime CPU feature detection through [`CpuFeatures`] and several
-//! bitcount strategies through [`BitcountStrategy`]. The public functions are
-//! safe wrappers that fall back to a portable lookup-table implementation when
-//! the required CPU features are unavailable.
 
 use crate::database::BIT_COUNT_TABLE;
 
@@ -33,8 +28,6 @@ pub struct CpuFeatures {
 
 impl CpuFeatures {
     /// Detects the available CPU capabilities at runtime.
-    ///
-    /// On non-x86_64 targets, both feature flags are set to `false`.
     #[must_use]
     pub fn detect() -> Self {
         #[cfg(target_arch = "x86_64")]
@@ -55,9 +48,6 @@ impl CpuFeatures {
     }
 
     /// Returns the most suitable bitcount strategy supported by the CPU.
-    ///
-    /// AVX2 is preferred over `POPCNT`, with the lookup table used as the
-    /// portable fallback.
     #[allow(clippy::trivially_copy_pass_by_ref)]
     #[must_use]
     pub const fn best_strategy(&self) -> BitcountStrategy {
@@ -72,9 +62,6 @@ impl CpuFeatures {
 }
 
 /// Counts the number of set bits using a byte lookup table.
-///
-/// Each byte is mapped to its population count through
-/// [`BIT_COUNT_TABLE`].
 #[must_use]
 #[inline]
 pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
@@ -85,9 +72,6 @@ pub fn bitcount_lookup_table(bytes: &[u8]) -> usize {
 }
 
 /// Counts set bits using the `POPCNT` instruction when available.
-///
-/// Falls back to the lookup-table implementation if the CPU does not support
-/// `POPCNT` or the target architecture is not `x86_64`.
 #[must_use]
 #[inline]
 pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
@@ -109,9 +93,6 @@ pub fn bitcount_popcnt(bytes: &[u8]) -> usize {
 }
 
 /// Counts set bits using AVX2 SIMD instructions when available.
-///
-/// Falls back to [`bitcount_popcnt`] when AVX2 is unavailable. The POPCNT
-/// wrapper provides a further fallback to the lookup-table implementation.
 #[must_use]
 pub fn bitcount_avx2(bytes: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
@@ -132,9 +113,6 @@ pub fn bitcount_avx2(bytes: &[u8]) -> usize {
 }
 
 /// Automatically selects the most efficient available bitcount implementation.
-///
-/// On `x86_64`, AVX2 is preferred, followed by `POPCNT` and the lookup table.
-/// Other architectures use the portable lookup-table implementation.
 #[must_use]
 #[inline]
 pub fn bitcount_auto(bytes: &[u8]) -> usize {
@@ -156,9 +134,6 @@ pub fn bitcount_auto(bytes: &[u8]) -> usize {
 }
 
 /// Counts set bits using the explicitly selected strategy.
-///
-/// The selected implementation retains its normal runtime feature checks and
-/// falls back to a supported implementation when necessary.
 #[must_use]
 pub fn bitcount_with_strategy(
     bytes: &[u8],

@@ -10,9 +10,9 @@ use std::{
 
 use crate::Bitmap;
 
-const CHUNK_BITS: usize = 1 << 16; // 1 * 12^12 = 65536
+pub(crate) const CHUNK_BITS: usize = 1 << 16; // 1 * 12^12 = 65536
 const CHUNK_BYTES: usize = CHUNK_BITS / 8;
-const WORDS: usize = CHUNK_BITS / 64;
+pub(crate) const WORDS: usize = CHUNK_BITS / 64;
 
 /// A bitmap container is converted back below this (hysteresis).
 const BITS_SHRINK: u32 = 3072;
@@ -32,7 +32,7 @@ const RECHECK_WRITES: u32 = 4096;
 /// Largest array container: beyond this a bitmap is not bigger.
 const ARRAY_MAX: usize = 4096;
 
-type Words = [u64; WORDS];
+pub(crate) type Words = [u64; WORDS];
 
 // Три способа хранения одних и тех же бит. Программа выбирает наиболее
 // выгодный по памяти.
@@ -74,44 +74,50 @@ type Words = [u64; WORDS];
 // Это означает: Включены биты 10-20. Вместо 11 отдельных позиций храним только
 // две границы.
 #[derive(Debug, Clone)]
-enum Container {
+pub(crate) enum Container {
     Array(Vec<u16>),                       // 2 bit on byte
     Bits { words: Box<Words>, card: u32 }, // 8192 bytes
     Runs(Vec<Run>),                        // 4 byte on range
 }
 
 #[derive(Debug, Clone)]
-enum Repr {
+pub(crate) enum Repr {
     Dense(Bitmap),
     Compressed(CompressedBitmap),
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Run {
-    start: u16,
-    last: u16,
+pub(crate) struct Run {
+    pub(crate) start: u16,
+    pub(crate) last: u16,
 }
 
 #[derive(Debug, Clone)]
-struct Chunk {
-    key: usize,
-    container: Container,
+pub(crate) struct Chunk {
+    pub(crate) key: usize,
+    pub(crate) container: Container,
 }
 
 /// Compressed bitmap with the same bit addressing as [`Bitmap`].
 #[derive(Debug, Clone, Default)]
 pub struct CompressedBitmap {
     /// Logical length in bytes
-    len: usize,
+    pub(crate) len: usize,
 
     /// Non-empty chunks sorted bye key
-    chunks: Vec<Chunk>,
+    pub(crate) chunks: Vec<Chunk>,
 }
 
+// Проблема CompressedBitmap всегда хранит данные в сжатом виде. Но возникает
+// проблема, если Bitmap плотный, например: 111111111111111111111111111111
+// сжатие может быть не выгодным. Поэтому AdaptiveBitmap служит для
+// автоматического переключения между двумя режимами:
+// Dense - обычный Bitmap. Плотный массив для одного Chunk. и Compressed -
+// сжатый Bitmap. Хранит только нужные Chunk и выбирает Array, Bits или Runs
 /// Bitmap that switches between dense and compressed storage by itself.
 #[derive(Debug, Clone)]
 pub struct AdaptiveBitmap {
-    repr: Repr,
+    pub(crate) repr: Repr,
     next_check: usize,
     writes: u32,
 }
@@ -214,7 +220,12 @@ impl Container {
         }
     }
 
-    /// Switches representation once thecurrent one stops paying off.
+    // Array становится кандидатом на преобразование, когда количество элементов
+    // превышает 4096 Runs становятся кандидатом на преобразование, когда
+    // интервалов больше 2048
+    // Bits начинает повторно оптимизироваться, когда количество установленных
+    // битов падает до 3072 или меньше
+    /// Switches representation once the current one stops paying off.
     fn rebalance(&mut self) {
         let (full, stale) = match self {
             Self::Array(array) => (false, array.len() > ARRAY_MAX),
@@ -280,8 +291,8 @@ impl Container {
 
     /// Picks the smallest representation. Returns `None` for an empty chunk.
     fn from_words(words: &Words) -> Option<Self> {
-        let mut card = 0usize;
-        let mut runs = 0usize;
+        let mut card = 0usize; // сколько единиц
+        let mut runs = 0usize; // сколько непрерывных групп единиц
         let mut carry = 0u64;
 
         for &w in words {
@@ -294,6 +305,7 @@ impl Container {
             return None;
         }
 
+        // расчитываем стоимость каждого варианта
         let array_bytes = if card <= ARRAY_MAX {
             card * 2
         } else {
@@ -414,6 +426,14 @@ impl CompressedBitmap {
         }
     }
 
+    // Включает или выключает определённый бит, но возвращает старое значение
+    // бита, а не новое.
+    // Например:
+    // Было: 0
+    // Вызываем set_bit(100, true)
+    // Стало: 1
+    // Возвращаем: false
+    // Почему? Потому что до изменения бит был выключен.
     /// Sets a bit and returns its previous value.
     pub fn set_bit(
         &mut self,
@@ -444,6 +464,7 @@ impl CompressedBitmap {
             Err(i) => {
                 if value {
                     let container = Container::Array(vec![low]);
+
                     self.chunks.insert(i, Chunk { key, container });
                 }
 
@@ -763,6 +784,8 @@ impl AdaptiveBitmap {
 }
 
 impl BitmapStats {
+    // Обычный Bitmap: 1 000 000 байт
+    // Сжатый Bitmap: 1 000 байт
     /// Dense size devided by actual size; values above `1.0` mean savings.
     #[must_use]
     pub fn compression_ratio(&self) -> f64 {
@@ -982,6 +1005,12 @@ mod tests {
     fn test_single_far_bit_stays_small() {
         let mut bitmap = AdaptiveBitmap::new();
 
+        // Что такое: 1 << 30 это 2^30 = 1_073_741_824
+        // Мы устанавливаем всего один бит, но на позиции больше миллиарда
+        // Обычный плотный Bitmap потребовал бы примерно: 1_073_741_825/8 = 128
+        // MiB но AdaptiveBitmap обнаруживает огромный скачок и пытается сжать
+        // структуру В результате один установленный бит хранится в маленьком
+        // Array внутри одного Chunk
         bitmap.set_bit(1 << 30, true);
 
         assert!(bitmap.is_compressed());
@@ -1033,7 +1062,8 @@ mod tests {
         assert!(!bm.get_bit(10_000));
         assert_eq!(bm.bitcount(0, 10_000), 0);
         assert_eq!(bm.to_dense().as_bytes(), &[] as &[u8]);
-        // setting false on missing bit grows logical length but creates no chunk
+        // setting false on missing bit grows logical length but creates no
+        // chunk
         assert!(!bm.set_bit(100, false));
         assert_eq!(bm.bit_len(), 104); // byte 12 exists logically
         assert!(bm.chunks.is_empty());
@@ -1323,7 +1353,8 @@ mod tests {
         };
 
         assert!(bm.is_compressed());
-        // this write triggers recheck; memory_usage is much larger than bit_len (8)
+        // this write triggers recheck; memory_usage is much larger than bit_len
+        // (8)
         assert!(!bm.set_bit(1, false));
         assert!(!bm.is_compressed());
         assert!(bm.get_bit(0));

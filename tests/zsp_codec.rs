@@ -63,7 +63,8 @@ fn test_roundtrip_empty_dictionary() {
 #[test]
 fn test_roundtrip_incomplete_dictionary() {
     let mut decoder = ZspDecoder::new();
-    let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Недостаточно данных для второго элемента
+    let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Недостаточно данных
+                                                       // для второго элемента
     let mut slice = data.as_slice();
     let result = decoder.decode(&mut slice);
     assert!(matches!(result, Ok(None))); // Ожидаем Ok(None)

@@ -536,7 +536,8 @@ impl<V> ShardedIndex<V> {
             //
             shard.read(|map| {
                 for &(idx, key) in list {
-                    // `HashMap<Vec<u8>, V>` supports `get(&[u8])` via `Borrow<[u8]>`.
+                    // `HashMap<Vec<u8>, V>` supports `get(&[u8])` via
+                    // `Borrow<[u8]>`.
                     results[idx] = map.get(key).cloned();
                 }
             });

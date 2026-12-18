@@ -896,7 +896,8 @@ mod tests {
     #[test]
     fn test_single_item_dictionary() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%1\r\n+key\r\n+value\r\n".to_vec(); // A single key-value pair.
+        let data = b"%1\r\n+key\r\n+value\r\n".to_vec(); // A single key-value
+                                                         // pair.
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
 
@@ -936,7 +937,8 @@ mod tests {
     #[test]
     fn test_invalid_dictionary_key() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%1\r\n-err\r\n+value\r\n".to_vec(); // Error: the key must be a string.
+        let data = b"%1\r\n-err\r\n+value\r\n".to_vec(); // Error: the key must
+                                                         // be a string.
         let mut slice = data.as_slice();
         let result = decoder.decode(&mut slice);
         assert!(result.is_err());
@@ -945,7 +947,9 @@ mod tests {
     #[test]
     fn test_incomplete_dictionary() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Not enough data for the second entry.
+        let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Not enough data
+                                                           // for the second
+                                                           // entry.
         let mut slice = data.as_slice();
         let result = decoder.decode(&mut slice);
         assert!(matches!(result, Ok(None))); // Expect Ok(None).

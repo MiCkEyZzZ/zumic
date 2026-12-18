@@ -427,7 +427,8 @@ mod tests {
     fn test_len_and_pop_nonexistent_and_type_error() {
         let mut store = create_store();
 
-        // Для несуществующего ключа, LLen должен вернуть 0, а LPop вернуть Null.
+        // Для несуществующего ключа, LLen должен вернуть 0, а LPop вернуть
+        // Null.
         assert_eq!(
             LLenCommand { key: "no".into() }
                 .execute(&mut store)
@@ -441,8 +442,8 @@ mod tests {
             Value::Null
         );
 
-        // Если ключ существует, но это не список, то LPush должен вернуть ошибку
-        // InvalidType.
+        // Если ключ существует, но это не список, то LPush должен вернуть
+        // ошибку InvalidType.
         store.set(&Sds::from_str("k"), Value::Int(5)).unwrap();
 
         assert!(matches!(

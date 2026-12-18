@@ -336,7 +336,8 @@ mod tests {
             .await
             .is_ok());
 
-        // Запрет на read-команду set (не разрешена ни категорией, ни индивидуально).
+        // Запрет на read-команду set (не разрешена ни категорией, ни
+        // индивидуально).
         let err = manager
             .authorize_command("anton", "read", "set")
             .await

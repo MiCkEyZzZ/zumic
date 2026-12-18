@@ -361,7 +361,8 @@ pub fn read_dump_streaming_file(path: &str) -> ZumicResult<Vec<(Sds, Value)>> {
 
     let body_len = file_size - 4;
 
-    // Create a `take` over a clone of the file so the main position is not moved.
+    // Create a `take` over a clone of the file so the main position is not
+    // moved.
     let take = file
         .try_clone()
         .context("Failed to clone file handle")?
@@ -1484,8 +1485,8 @@ mod tests {
         let mut compressed = compress_block(&inner).expect("compress failed");
 
         if compressed.is_empty() {
-            // на всякий случай: если compress_block по каким-то настройкам вернул пусто,
-            // сожмём через zstd напрямую (fallback).
+            // на всякий случай: если compress_block по каким-то настройкам
+            // вернул пусто, сожмём через zstd напрямую (fallback).
             compressed = zstd::bulk::compress(&inner, 0).expect("zstd compress fallback failed");
         }
 
@@ -1543,7 +1544,8 @@ mod tests {
         }
     }
 
-    // ----- tests that rely on write_dump / write_stream: keep using real API -----
+    // ----- tests that rely on write_dump / write_stream: keep using real API
+    // -----
 
     #[test]
     fn test_read_dump_bad_magic() {

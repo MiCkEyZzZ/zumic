@@ -650,7 +650,8 @@ impl Storage for InClusterStore {
             }
         }
 
-        // Если ни один шар не поддерживал save — можно вернуть UnsupportedOperation
+        // Если ни один шар не поддерживал save — можно вернуть
+        // UnsupportedOperation
         if !any_saved {
             return Err(StoreError::UnsupportedOperation(
                 "No shard supports SAVE".into(),

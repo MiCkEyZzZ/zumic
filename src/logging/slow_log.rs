@@ -374,7 +374,8 @@ impl SlowQueryTracker {
 
         let entry = SLOW_LOG_HISTORY.lock().push(entry, max_len);
 
-        // Use SlowQueryEntry::log which serializes to JSON and emits a tracing::warn
+        // Use SlowQueryEntry::log which serializes to JSON and emits a
+        // tracing::warn
         entry.log();
     }
 }

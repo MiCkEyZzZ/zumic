@@ -433,7 +433,8 @@ impl<R: Read> StreamingParser<R> {
                 self.stats.bytes_read += 1;
             }
             Err(ref e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                // If no records have been parsed yet, treat this as a valid EOF.
+                // If no records have been parsed yet, treat this as a valid
+                // EOF.
                 if self.stats.records_parsed == 0 {
                     return Ok(None);
                 }

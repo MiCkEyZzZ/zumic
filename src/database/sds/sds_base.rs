@@ -1217,8 +1217,8 @@ mod tests {
 
     #[test]
     fn test_with_capacity_no_realloc_within_limit() {
-        // Если данные вписываются в зарезервированный capacity, append не должен
-        // вызывать реаллокацию.
+        // Если данные вписываются в зарезервированный capacity, append не
+        // должен вызывать реаллокацию.
         let cap = 64;
         let mut s = Sds::with_capacity(cap);
         let cap_initial = s.capacity();

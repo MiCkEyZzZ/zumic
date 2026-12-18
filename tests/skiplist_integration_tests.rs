@@ -17,8 +17,8 @@ fn test_single_element() {
 
     list.insert(42, "answer");
 
-    // first/last возвращают Option<(&K, &V)> — приводим к owned кортежу через map +
-    // deref
+    // first/last возвращают Option<(&K, &V)> — приводим к owned кортежу через
+    // map + deref
     assert_eq!(list.len(), 1);
     assert_eq!(list.first().map(|(k, v)| (*k, *v)), Some((42, "answer")));
     assert_eq!(list.last().map(|(k, v)| (*k, *v)), Some((42, "answer")));

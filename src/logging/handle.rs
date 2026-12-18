@@ -285,7 +285,8 @@ mod tests {
 
         assert_eq!(m.get_flush_count(), 2);
 
-        // `start_shutdown` is private; verify it through `is_shutdown_in_progress`.
+        // `start_shutdown` is private; verify it through
+        // `is_shutdown_in_progress`.
         m.start_shutdown();
 
         assert!(m.is_shutdown_in_progress());

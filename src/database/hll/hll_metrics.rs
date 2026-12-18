@@ -151,10 +151,10 @@ impl HllMetrics {
     // deterministic and safe behavior under concurrent updates.
     // Reasons:
     // - `total_memory_bytes` may both increase and decrease
-    // - direct `fetch_add` / `fetch_sub` is unsafe when decreasing, since it can
-    //   underflow (0 -> `usize::MAX`)
-    // - `try_update` implements an atomic load + CAS loop, guaranteeing a correct
-    //   update even under thread races.
+    // - direct `fetch_add` / `fetch_sub` is unsafe when decreasing, since it
+    //   can underflow (0 -> `usize::MAX`)
+    // - `try_update` implements an atomic load + CAS loop, guaranteeing a
+    //   correct update even under thread races.
     // Behavior:
     // - with `delta > 0` memory grows;
     // - with `delta < 0` memory shrinks, but never below 0;
@@ -198,8 +198,8 @@ impl HllMetrics {
     }
 
     /// Resets all metrics to their initial state.
-    // IMPORTANT: `reset` does not synchronize with other threads. If metrics are
-    // updated concurrently, values may change immediately after the reset.
+    // IMPORTANT: `reset` does not synchronize with other threads. If metrics
+    // are updated concurrently, values may change immediately after the reset.
     pub fn reset(&self) {
         self.inner.total_created.store(0, Ordering::Relaxed);
         self.inner.sparse_count.store(0, Ordering::Relaxed);

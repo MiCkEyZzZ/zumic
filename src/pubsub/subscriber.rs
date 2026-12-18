@@ -360,7 +360,8 @@ impl Subscriber {
                 return Ok(message);
             }
 
-            // If the condition does not match, keep the message when buffering is on.
+            // If the condition does not match, keep the message when buffering
+            // is on.
             if let Some(ref mut buffer) = self.message_buffer {
                 if buffer.len() < self.options.message_buffer_size {
                     buffer.push_back(message);
@@ -1110,7 +1111,8 @@ mod tests {
                 assert!(sub.stats().messages_filtered > 0);
             }
             Ok(m) => {
-                // If delivered anyway, ensure it is not a bytes payload (unlikely).
+                // If delivered anyway, ensure it is not a bytes payload
+                // (unlikely).
                 assert!(matches!(
                     m.payload,
                     MessagePayload::String(_) | MessagePayload::Json(_)

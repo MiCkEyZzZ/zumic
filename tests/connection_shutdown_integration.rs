@@ -12,7 +12,9 @@ use zumic::{
 };
 
 #[tokio::test(flavor = "current_thread")]
-#[allow(clippy::arc_with_non_send_sync)] // engine (InMemoryStore) is not Send/Sync yet; test runs on current_thread
+#[allow(clippy::arc_with_non_send_sync)] // engine (InMemoryStore) is not
+                                         // Send/Sync yet; test runs on
+                                         // current_thread
 async fn connection_handler_shutdown_notify() -> Result<()> {
     // Конфиг с короткими таймаутами для теста
     let cfg = ConnectionConfig {
@@ -52,7 +54,8 @@ async fn connection_handler_shutdown_notify() -> Result<()> {
         // Посылаем сигнал shutdown — менеджер уведомит handler'ы через Notify
         manager_client.shutdown();
 
-        // Читаем ответ от сервера — он должен послать "-ERR Server shutting down\r\n"
+        // Читаем ответ от сервера — он должен послать "-ERR Server shutting
+        // down\r\n"
         let mut buf = vec![0u8; 256];
         // Подождём немного, пока ответ придёт
         sleep(Duration::from_millis(20)).await;

@@ -29,8 +29,8 @@ impl<const P: usize> HllDense<P> {
     #[must_use]
     pub const fn memory_footprint(&self) -> usize {
         const ALLOC_OVERHEAD: usize = 32;
-        // size_of::<Self>() — размер HllDense (в т.ч. метаданные Vec) — живёт в куче
-        // под Box
+        // size_of::<Self>() — размер HllDense (в т.ч. метаданные Vec) — живёт в
+        // куче под Box
         let struct_heap = std::mem::size_of::<Self>();
         let heap_data = self.data.capacity();
 
@@ -161,7 +161,8 @@ mod tests {
     fn test_new_dense_is_zeroed() {
         let dense = HllDense::<14>::new();
 
-        // Проверяем несколько регистров, включая крайние допустимые для P=4 (0..15)
+        // Проверяем несколько регистров, включая крайние допустимые для P=4
+        // (0..15)
         for idx in [0, 1, 10, 100, 500] {
             assert_eq!(dense.get_register(idx), 0);
         }

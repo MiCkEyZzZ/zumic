@@ -504,7 +504,8 @@ impl Broker {
 
         if let Some(timeout_duration) = options.timeout {
             timeout(timeout_duration, async {
-                // A real async implementation would publish asynchronously here.
+                // A real async implementation would publish asynchronously
+                // here.
                 self.publish_with_options(channel, payload, options)
             })
             .await
@@ -969,7 +970,8 @@ mod tests {
             .publish("helper_channel", MessagePayload::Bytes(Bytes::from("test")))
             .unwrap();
 
-        assert!(sub.buffered_message_count() <= 1); // Depends on timing and implementation.
+        assert!(sub.buffered_message_count() <= 1); // Depends on timing and
+                                                    // implementation.
         let _ = sub.recv().await.unwrap();
         assert_eq!(sub.buffered_message_count(), 0);
     }

@@ -12,27 +12,18 @@ use crate::database::{
 
 /// A dynamically sized bit array supporting bitwise operations and set-bit
 /// counting.
-///
-/// Bit offsets follow the Redis convention: offset `0` addresses the most
-/// significant bit of the first byte. The backing buffer grows automatically
-/// when a bit beyond the current length is set. Set-bit counting picks the best
-/// available strategy (AVX2, POPCNT, or a lookup table) at runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bitmap {
     /// Backing byte storage; each byte holds eight bits.
     pub bytes: Vec<u8>,
 
     /// Cached CPU features used to choose the optimal bitcount strategy.
-    ///
-    /// Skips serialization and is recomputed when needed.
     #[serde(skip)]
     pub strategy: Option<BitcountStrategy>,
 }
 
 impl Bitmap {
     /// Creates a new empty `Bitmap`.
-    ///
-    /// The backing buffer grows automatically when bits are set.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -43,9 +34,6 @@ impl Bitmap {
 
     /// Creates a `Bitmap` sized for `bits` bits, with every bit initialized to
     /// zero.
-    ///
-    /// # Arguments
-    /// * `bits` — number of bits to reserve space for.
     #[must_use]
     pub fn with_capacity(bits: usize) -> Self {
         let byte_len = bits.div_ceil(8);
@@ -56,12 +44,6 @@ impl Bitmap {
     }
 
     /// Sets the bit at `bit_offset` to `value`.
-    ///
-    /// The backing buffer grows automatically when the offset is beyond the
-    /// current length.
-    ///
-    /// # Returns
-    /// `true` if the bit was previously set, otherwise `false`.
     pub fn set_bit(
         &mut self,
         bit_offset: usize,
@@ -88,8 +70,6 @@ impl Bitmap {
     }
 
     /// Returns the value of the bit at `bit_offset`.
-    ///
-    /// Returns `false` if the offset is outside the current length.
     #[must_use]
     pub fn get_bit(
         &self,
@@ -103,13 +83,11 @@ impl Bitmap {
         }
 
         let byte = self.bytes[byte_index];
+
         (byte >> (7 - bit_index)) & 1 == 1
     }
 
     /// Counts the set (`true`) bits in the half-open range `[start, end)`.
-    ///
-    /// Uses SIMD instructions (AVX2, POPCNT) when available, automatically
-    /// selecting the optimal implementation.
     #[must_use]
     pub fn bitcount(
         &self,
@@ -158,9 +136,6 @@ impl Bitmap {
 
     /// Counts the set bits in the half-open range `[start, end)` using an
     /// explicit strategy.
-    ///
-    /// Unlike [`bitcount`](Self::bitcount), this does not auto-detect the CPU;
-    /// the caller chooses how the middle bytes are counted.
     #[must_use]
     pub fn bitcount_with_strategy(
         &self,
@@ -423,7 +398,6 @@ mod tests {
         bitmap.set_bit(8, true);
 
         assert_eq!(bitmap.as_bytes(), &[0b1000_0001, 0b1000_0000]);
-
         assert!(bitmap.get_bit(0));
         assert!(!bitmap.get_bit(1));
         assert!(bitmap.get_bit(7));
