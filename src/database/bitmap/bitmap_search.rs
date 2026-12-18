@@ -111,7 +111,7 @@ fn rfind_bit(
 
 /// Byte `idx` with bits outside `[start, end]` cleared, normalized so that a
 /// set bit always marks a match for `target`.
-fn probe(
+const fn probe(
     bytes: &[u8],
     idx: usize,
     start: usize,
