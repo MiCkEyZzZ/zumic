@@ -154,6 +154,7 @@ impl Container {
                     if !value {
                         array.remove(i);
                     }
+
                     true
                 }
                 Err(i) => {
@@ -471,6 +472,12 @@ impl CompressedBitmap {
                 false
             }
         }
+    }
+
+    /// Returns the logical length in bytes.
+    #[must_use]
+    pub const fn byte_len(&self) -> usize {
+        self.len
     }
 
     /// Returns the logical length in bits.

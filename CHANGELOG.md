@@ -96,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added dense `Bitmap` search methods: `find_first_set`,
     `find_first_clear`, `find_last_set`, and `find_last_clear` (wrapping
     bitmap search helpers), with unit tests covering bounds and empty ranges.
+  - Added `CompressedBitmap::byte_len()` helper.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
     `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
     `optimize`, and `memory_usage` (with container heap accounting).
@@ -147,10 +148,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`decode_value`, `encode_roundtrip`, `zsp_handshake`,
     `zsp_versioned_decode`, `bitmap_ops`, `bitmap_search`, `adaptive_ops`,
     `bitcount_bounds`).
-  - Fixed `adaptive_ops` fuzz target final invariant to compare logical length
-    and bits (avoids false mismatch on trailing zero bytes).
-  - Fixed `encode_roundtrip` fuzz target compile issues (`Unstructured` typo
-    and `zumic::*` type imports).
+  - Fixed `adaptive_ops` fuzz target: bounded offsets/ranges and corrected the
+    final invariant to compare logical length and bits.
+  - Fixed `encode_roundtrip` fuzz target compile/API issues (`Unstructured`
+    typo, `zumic::*` type imports, `QuickList`/`Sds`-typed values).
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:

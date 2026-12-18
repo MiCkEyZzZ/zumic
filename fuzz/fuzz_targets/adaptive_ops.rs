@@ -4,13 +4,17 @@ use libfuzzer_sys::fuzz_target;
 use zumic::database::bitmap::{bitmap_compressed::AdaptiveBitmap, Bitmap};
 
 fuzz_target!(|data: &[u8]| {
+    // Bound offsets to keep allocations small and deterministic.
+    const MAX_BITS: usize = 64 * 1024;
+
     let mut dense = Bitmap::new();
     let mut adaptive = AdaptiveBitmap::new();
     let mut i = 0;
 
     while i + 10 <= data.len() {
         let tag = data[i];
-        let offset = u64::from_le_bytes(data[i + 1..i + 9].try_into().unwrap()) as usize;
+        let offset =
+            (u64::from_le_bytes(data[i + 1..i + 9].try_into().unwrap()) as usize) % MAX_BITS;
         let value = data[i + 9] & 1 == 1;
         i += 10;
 
@@ -28,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
                 );
             }
             2 => {
-                let end = offset.saturating_add(usize::from(value) * 1024);
+                let end = offset.saturating_add(usize::from(value) * 1024).min(MAX_BITS);
                 assert_eq!(
                     dense.bitcount(offset, end),
                     adaptive.bitcount(offset, end),
@@ -36,7 +40,7 @@ fuzz_target!(|data: &[u8]| {
                 );
             }
             3 => {
-                let end = offset.saturating_add(4096);
+                let end = offset.saturating_add(4096).min(MAX_BITS);
                 assert_eq!(
                     dense.bitcount(0, end),
                     adaptive.bitcount(0, end),
@@ -45,7 +49,7 @@ fuzz_target!(|data: &[u8]| {
             }
             4 => {
                 // Cross-check search results against the dense oracle.
-                let end = offset.saturating_add(1024);
+                let end = offset.saturating_add(1024).min(MAX_BITS);
                 assert_eq!(
                     adaptive.find_first_set(offset, end),
                     zumic::database::bitmap::bitmap_search::find_first_set_bytes(
@@ -56,7 +60,7 @@ fuzz_target!(|data: &[u8]| {
                 );
             }
             _ => {
-                let end = offset.saturating_add(1024);
+                let end = offset.saturating_add(1024).min(MAX_BITS);
                 assert_eq!(
                     adaptive.find_last_set(offset, end),
                     zumic::database::bitmap::bitmap_search::find_last_set_bytes(
