@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`fuzz/fuzz_targets/bitmap_search.rs`) that checks bit-position search
     helpers (`find_first/last_set/clear`) against a naive reference and
     compares dense/compressed search results.
+  - Added `adaptive_ops` libFuzzer target
+    (`fuzz/fuzz_targets/adaptive_ops.rs`) that compares `Bitmap` and
+    `AdaptiveBitmap` across randomized set/get/bitcount operations.
+  - Added `bitcount_bounds` libFuzzer target
+    (`fuzz/fuzz_targets/bitcount_bounds.rs`) that checks `bitcount` results
+    against a naive reference across boundary and range cases.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
     `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
     `optimize`, and `memory_usage` (with container heap accounting).
@@ -134,7 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ci/fuzz**
   - Updated the CI fuzz job to run declared libFuzzer targets via a matrix
     (`decode_value`, `encode_roundtrip`, `zsp_handshake`,
-    `zsp_versioned_decode`, `bitmap_ops`, `bitmap_search`, `adaptive_ops`).
+    `zsp_versioned_decode`, `bitmap_ops`, `bitmap_search`, `adaptive_ops`,
+    `bitcount_bounds`).
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:

@@ -221,6 +221,7 @@ jobs:
           - bitmap_ops
           - bitmap_search
           - adaptive_ops
+          - bitcount_bounds
     steps:
       - uses: actions/checkout@v4
       - name: Install nightly and cargo-fuzz

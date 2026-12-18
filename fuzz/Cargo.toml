@@ -65,6 +65,20 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "adaptive_ops"
+path = "fuzz_targets/adaptive_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bitcount_bounds"
+path = "fuzz_targets/bitcount_bounds.rs"
+test = false
+doc = false
+bench = false
+
 # Профили компиляции (только одна секция!)
 [profile.release]
 opt-level = 3
