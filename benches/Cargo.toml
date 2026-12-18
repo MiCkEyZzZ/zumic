@@ -11,7 +11,7 @@ publish = false
 
 [[bench]]
 name = "zumic-benchmark"
-path = "benches/sds_benchmark/sds_numeric_bench.rs"
+path = "benches/bitmap_benchmark/bitmap_search.rs"
 harness = false
 
 [lints]

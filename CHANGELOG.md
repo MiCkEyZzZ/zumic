@@ -88,6 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `AdaptiveBitmap` (dense/compressed `Repr` switch) that auto-selects
     storage based on sparse-gap/growth thresholds and periodically rechecks
     whether dense storage becomes cheaper.
+  - Added a Criterion benchmark for bitmap bit-position search
+    (`benches/benches/bitmap_benchmark/bitmap_search.rs`) covering dense and
+    adaptive `first/last_set/clear` cases (including 50% dense patterns), plus
+    naive and bitcount baselines.
   - Added `BitmapStats` (`logical_bytes`, `memory_bytes`, per-container counts)
     with `stats()` on `CompressedBitmap`/`AdaptiveBitmap` and
     `BitmapStats::compression_ratio`, plus `Bitmap::memory_usage` for the
@@ -686,6 +690,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Server::start()` only after the listener is bound.
 
 ### Fixed
+
+- **database/bitmap**
+  - Fixed `AdaptiveBitmap::find_last_clear` to use last-clear search (instead
+    of last-set) in `bitmap_search.rs`.
+  - Added AVX2 reverse byte scanning for dense `last_*` bit-position search and
+    documented position-dependent BITPOS search cost.
 
 - **docs**
   - Fixed wire-vs-CLI output confusion in `README.md` and `docs/COMMANDS.md`

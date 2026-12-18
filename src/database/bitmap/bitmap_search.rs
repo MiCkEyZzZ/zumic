@@ -1,4 +1,8 @@
 //! Bit position search (BITPOS) for dense and compressed bitmap.
+//!
+//! Search cost is position-dependent: `first_*` returns on the first match,
+//! `last_*` scans backward from `end` and pays for the distance to the last
+//! match. Dense scans skip equal bytes in 32-byte (AVX2) or 8-byte chunks.
 
 use crate::database::bitmap_compressed::{
     AdaptiveBitmap, CompressedBitmap, Container, Repr, Words, CHUNK_BITS,
@@ -185,7 +189,7 @@ fn find_byte_ne(
 }
 
 /// Last index in `[from, to]` whose byte differs from `fill`.
-fn rfind_byte_ne(
+fn rfind_byte_ne_scalar(
     bytes: &[u8],
     from: usize,
     to: usize,
@@ -205,6 +209,64 @@ fn rfind_byte_ne(
     }
 
     (from..end).rev().find(|&j| bytes[j] != fill)
+}
+
+/// Dispatches to AVX2 for long spans and to 64-bit words otherwise.
+fn rfind_byte_ne(
+    bytes: &[u8],
+    from: usize,
+    to: usize,
+    fill: u8,
+) -> Option<usize> {
+    debug_assert!(from <= to && to <= bytes.len());
+
+    #[cfg(target_arch = "x86_64")]
+    if to - from >= 64 && is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was detected at runtime and `to <= bytes.len()`.
+        return unsafe { rfind_byte_ne_avx2(bytes, from, to, fill) };
+    }
+
+    rfind_byte_ne_scalar(bytes, from, to, fill)
+}
+
+/// AVX2 version of [`rfind_byte_ne_scalar`].
+///
+/// # Safety
+///
+/// The CPU must support AVX2 and `to <= bytes.len()`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn rfind_byte_ne_avx2(
+    bytes: &[u8],
+    from: usize,
+    to: usize,
+    fill: u8,
+) -> Option<usize> {
+    use std::arch::x86_64::{
+        __m256i, _mm256_cmpeq_epi8, _mm256_loadu_si256, _mm256_movemask_epi8, _mm256_set1_epi8,
+    };
+
+    let pattern = _mm256_set1_epi8(fill.cast_signed());
+    let mut end = to;
+
+    while end - from >= 32 {
+        let at = end - 32;
+        // SAFETY: the loop condition guarantees 32 readable bytes at `at`, and
+        // `_mm256_loadu_si256` supports unaligned addresses.
+        #[allow(clippy::cast_ptr_alignment)]
+        let v = unsafe { _mm256_loadu_si256(bytes.as_ptr().add(at).cast::<__m256i>()) };
+        let equal = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, pattern)).cast_unsigned();
+
+        if equal != u32::MAX {
+            let neq = !equal;
+            let last = 31 - neq.leading_zeros() as usize;
+            return Some(at + last);
+        }
+
+        end = at;
+    }
+
+    rfind_byte_ne_scalar(bytes, from, end, fill)
 }
 
 /// AVX2 version of [`find_byte_ne_scalar`]
@@ -558,7 +620,7 @@ impl AdaptiveBitmap {
         }
     }
 
-    /// Finds the last set bit in `[start, end]`.
+    /// Finds the last clear bit in `[start, end]`.
     #[must_use]
     pub fn find_last_clear(
         &self,
@@ -566,8 +628,8 @@ impl AdaptiveBitmap {
         end: usize,
     ) -> Option<usize> {
         match &self.repr {
-            Repr::Dense(dense) => find_last_set_bytes(dense.as_bytes(), start, end),
-            Repr::Compressed(packed) => packed.find_last_set(start, end),
+            Repr::Dense(dense) => find_last_clear_bytes(dense.as_bytes(), start, end),
+            Repr::Compressed(packed) => packed.find_last_clear(start, end),
         }
     }
 }
