@@ -1,0 +1,489 @@
+//! Bit field operations (BITFIELD) for dense and compressed bitmap.
+
+use std::str::FromStr;
+
+use crate::{database::error::FieldError, Bitmap};
+
+macro_rules! impl_field_methods {
+    ($t:ty) => {
+        impl $t {
+            /// Reads a field; see [`get_field`].
+            ///
+            /// # Errors
+            ///
+            /// - [`FieldError`]
+            pub fn get_field(
+                &self,
+                offset: usize,
+                ty: FieldType,
+                opts: FieldOptions,
+            ) -> Result<i128, FieldError> {
+                get_field(self, offset, ty, opts)
+            }
+        }
+    };
+}
+
+/// Byte-window access that field operations are built on.
+pub trait FieldStore {
+    /// Reads `out.len()` bytes starting at `byte`; bytes past the end read as
+    /// zero and the store is not modified.
+    fn read_window(
+        &self,
+        byte: usize,
+        out: &mut [u8],
+    );
+
+    /// Writes `data` starting at `byte`, growing the store to cover it.
+    fn write_window(
+        &mut self,
+        byte: usize,
+        data: &[u8],
+    );
+}
+
+/// A field may reach past this many bits.
+pub const MAX_FIELD_END_BITS: u64 = 1 << 32;
+
+/// Bit layout of the field value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Endianness {
+    /// Most significant bit at the lowest offset
+    #[default]
+    Big,
+
+    /// Least significant 8-bit group at the lowest offset
+    Little,
+}
+
+/// Offset restriction, so slow unaligned accesses can be rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Alignment {
+    /// Any bit offset
+    #[default]
+    Any,
+
+    /// `offset % width == 0`
+    Slot,
+
+    /// `offset % 8 == 0`, which also enables the whole-byte fast path
+    Byte,
+}
+
+/// Integer type of a field: signedness and width in bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FieldType {
+    signed: bool,
+    width: u8,
+}
+
+/// Options shared by field operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FieldOptions {
+    /// Bit layout of the value
+    pub endian: Endianness,
+
+    /// Offset restriction
+    pub alignment: Alignment,
+}
+
+impl FieldType {
+    /// Unsigned 8-bit.
+    pub const U8: Self = Self {
+        signed: false,
+        width: 8,
+    };
+
+    /// Signed 8-bit.
+    pub const I8: Self = Self {
+        signed: true,
+        width: 8,
+    };
+
+    /// Unsigned 16-bit.
+    pub const U16: Self = Self {
+        signed: false,
+        width: 16,
+    };
+
+    /// Signed 16-bit.
+    pub const I16: Self = Self {
+        signed: true,
+        width: 16,
+    };
+
+    /// Unsigned 32-bit.
+    pub const U32: Self = Self {
+        signed: false,
+        width: 32,
+    };
+
+    /// Signed 32-bit.
+    pub const I32: Self = Self {
+        signed: true,
+        width: 32,
+    };
+
+    /// Unsigned 64-bit.
+    pub const U64: Self = Self {
+        signed: false,
+        width: 64,
+    };
+
+    /// Signed 64-bit.
+    pub const I64: Self = Self {
+        signed: true,
+        width: 64,
+    };
+
+    /// Creates a type; the width must be in `1..=64`.
+    ///
+    /// # Errors
+    ///
+    /// - [`FieldError::InvalidWidth`] for other widths.
+    pub const fn new(
+        signed: bool,
+        width: u8,
+    ) -> Result<Self, FieldError> {
+        if width == 0 || width > 64 {
+            Err(FieldError::InvalidWidth(width))
+        } else {
+            Ok(Self { signed, width })
+        }
+    }
+
+    /// Width in bits.
+    #[must_use]
+    pub const fn width(self) -> u8 {
+        self.width
+    }
+
+    /// Whether the type is signed.
+    #[must_use]
+    pub const fn is_signed(self) -> bool {
+        self.signed
+    }
+
+    /// Smallest representable value.
+    #[must_use]
+    pub const fn min(self) -> i128 {
+        if self.signed {
+            -(1i128 << (self.width - 1))
+        } else {
+            0
+        }
+    }
+
+    /// Largest representable value.
+    #[must_use]
+    pub const fn max(self) -> i128 {
+        if self.signed {
+            (1i128 << (self.width - 1)) - 1
+        } else {
+            (1i128 << self.width) - 1
+        }
+    }
+}
+
+impl FromStr for FieldType {
+    type Err = FieldError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut chars = s.chars();
+        let signed = match chars.next() {
+            Some('i' | 'I') => true,
+            Some('u' | 'U') => false,
+            _ => return Err(FieldError::InvalidType),
+        };
+        let width: u8 = chars
+            .as_str()
+            .parse()
+            .map_err(|_| FieldError::InvalidType)?;
+
+        Self::new(signed, width)
+    }
+}
+
+impl FieldStore for Bitmap {
+    fn read_window(
+        &self,
+        byte: usize,
+        out: &mut [u8],
+    ) {
+        out.fill(0);
+
+        if byte < self.bytes.len() {
+            let n = out.len().min(self.bytes.len() - byte);
+
+            out[..n].copy_from_slice(&self.bytes[byte..byte + n]);
+        }
+    }
+
+    fn write_window(
+        &mut self,
+        byte: usize,
+        data: &[u8],
+    ) {
+        let end = byte + data.len();
+
+        if end > self.bytes.len() {
+            self.bytes.resize(end, 0);
+        }
+
+        self.bytes[byte..end].copy_from_slice(data);
+    }
+}
+
+/// Reads a field. Bits past the end of the bitmap read as zero and the bitmap
+/// is not grow.
+///
+/// # Errors
+///
+/// - Range or alignment errors; see [`FieldError`]
+pub fn get_field<S: FieldStore + ?Sized>(
+    store: &S,
+    offset: usize,
+    ty: FieldType,
+    opts: FieldOptions,
+) -> Result<i128, FieldError> {
+    validate(offset, ty, opts)?;
+
+    Ok(get_inner(store, offset, ty, opts))
+}
+
+const fn mask(width: u32) -> u64 {
+    if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    }
+}
+
+/// Interprets `raw` as a field value, sign-extending signed types.
+const fn decode(
+    raw: u64,
+    ty: FieldType,
+) -> i128 {
+    if ty.signed {
+        let shift = 128 - ty.width as u32;
+
+        ((raw as i128) >> shift) >> shift
+    } else {
+        raw as i128
+    }
+}
+
+fn get_inner<S: FieldStore + ?Sized>(
+    store: &S,
+    offset: usize,
+    ty: FieldType,
+    opts: FieldOptions,
+) -> i128 {
+    decode(load(store, offset, ty, opts.endian), ty)
+}
+
+/// Inverse of [`le_to_stream`]
+fn stream_to_le(
+    stream: u64,
+    width: u32,
+) -> u64 {
+    let groups = width.div_ceil(8);
+    let mut value = 0u64;
+
+    for j in 0..groups {
+        let chunk = if j + 1 < groups {
+            (stream >> (width - 8 * (j + 1))) & 0xFF
+        } else {
+            stream & mask(width - 8 * (groups - 1))
+        };
+
+        value |= chunk << (8 * j);
+    }
+
+    value
+}
+
+/// Reads the raw `width` bits of a field.
+fn load<S: FieldStore + ?Sized>(
+    store: &S,
+    offset: usize,
+    ty: FieldType,
+    endian: Endianness,
+) -> u64 {
+    let w = usize::from(ty.width);
+
+    if offset.is_multiple_of(8) && w.is_multiple_of(8) {
+        let n = w / 8;
+        let mut buf = [0u8; 8];
+
+        store.read_window(offset / 8, &mut buf[..n]);
+
+        return match endian {
+            Endianness::Big => buf[..n].iter().fold(0, |a, &b| (a << 8) | u64::from(b)),
+            Endianness::Little => buf[..n]
+                .iter()
+                .rev()
+                .fold(0, |a, &b| (a << 8) | u64::from(b)),
+        };
+    }
+
+    let first = offset / 8;
+    let n = (offset + w - 1) / 8 - first + 1;
+    let mut buf = [0u8; 9];
+
+    store.read_window(first, &mut buf[..n]);
+
+    let acc = buf[..n]
+        .iter()
+        .fold(0u128, |a, &b| (a << 8) | u128::from(b));
+    let shift = n * 8 - offset % 8 - w;
+    let stream = ((acc >> shift) as u64) & mask(w as u32);
+
+    match endian {
+        Endianness::Big => stream,
+        Endianness::Little => stream_to_le(stream, w as u32),
+    }
+}
+
+fn validate(
+    offset: usize,
+    ty: FieldType,
+    opts: FieldOptions,
+) -> Result<(), FieldError> {
+    let end = (offset as u64)
+        .checked_add(u64::from(ty.width))
+        .ok_or(FieldError::OffsetOutOfRange)?;
+
+    if end > MAX_FIELD_END_BITS {
+        return Err(FieldError::OffsetOutOfRange);
+    }
+
+    let aligned = match opts.alignment {
+        Alignment::Any => true,
+        Alignment::Slot => offset.is_multiple_of(usize::from(ty.width)),
+        Alignment::Byte => offset.is_multiple_of(8),
+    };
+
+    if aligned {
+        Ok(())
+    } else {
+        Err(FieldError::Unaligned {
+            offset,
+            width: ty.width,
+        })
+    }
+}
+
+impl_field_methods!(Bitmap);
+
+////////////////////////////////////////////////////////////////////////////////
+// Tests
+////////////////////////////////////////////////////////////////////////////////
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Bitmap;
+
+    const BIG: FieldOptions = FieldOptions {
+        endian: Endianness::Big,
+        alignment: Alignment::Any,
+    };
+
+    const LITTLE: FieldOptions = FieldOptions {
+        endian: Endianness::Little,
+        alignment: Alignment::Any,
+    };
+
+    fn next(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state << 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    fn dense(bytes: Vec<u8>) -> Bitmap {
+        Bitmap {
+            bytes,
+            strategy: None,
+        }
+    }
+
+    fn random_bytes(
+        seed: u64,
+        len: usize,
+    ) -> Vec<u8> {
+        let mut state = seed;
+
+        (0..len).map(|_| next(&mut state) as u8).collect()
+    }
+
+    fn bit(
+        bytes: &[u8],
+        i: usize,
+    ) -> bool {
+        bytes
+            .get(i / 8)
+            .is_some_and(|b| (b >> (7 - i % 8)) & 1 == 1)
+    }
+
+    fn reference(
+        bytes: &[u8],
+        offset: usize,
+        width: usize,
+        little: bool,
+    ) -> u64 {
+        let mut value = 0u64;
+
+        if little {
+            let group = width.div_ceil(8);
+
+            for j in 0..group {
+                let size = if j + 1 < group {
+                    8
+                } else {
+                    width - 8 * (group - 1)
+                };
+                let mut group = 0u64;
+
+                for k in 0..size {
+                    group = (group << 1) | u64::from(bit(bytes, offset + 8 * j + k));
+                }
+
+                value |= group << (8 * j);
+            }
+        } else {
+            for i in 0..width {
+                value = (value << 1) | u64::from(bit(bytes, offset + i));
+            }
+        }
+
+        value
+    }
+
+    #[test]
+    fn test_get_matches_reference_for_all_width() {
+        let bm = dense(random_bytes(5, 32));
+
+        for width in 1..=64u8 {
+            for offset in 0..40 {
+                for (opts, little) in [(BIG, false), (LITTLE, true)] {
+                    let raw = reference(&bm.bytes, offset, usize::from(width), little);
+                    let unsigned = FieldType::new(false, width).unwrap();
+                    let signed = FieldType::new(true, width).unwrap();
+
+                    assert_eq!(
+                        bm.get_field(offset, unsigned, opts).unwrap(),
+                        i128::from(raw),
+                        "u{width} @{offset} little={little}"
+                    );
+                    assert_eq!(
+                        bm.get_field(offset, signed, opts).unwrap(),
+                        decode(raw, signed),
+                        "i{width} @{offset} little={little}"
+                    );
+                }
+            }
+        }
+    }
+}
