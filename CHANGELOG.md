@@ -10,12 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **database/bitmap**
-  - Added bitmap bit-field foundations (`src/database/bitmap/bitmap_field.rs`):
-    `FieldType`, `FieldOptions`, `Endianness`/`Alignment`, and `FieldStore`
-    window access for reading integer fields from bitmap storage.
+  - Added bitmap bit-field operations (`src/database/bitmap/bitmap_field.rs`):
+    `FieldType`, `FieldOptions`, `Endianness`/`Alignment`, `Overflow`, and
+    `FieldStore` window access for reading/writing integer fields in bitmap
+    storage.
   - Added `get_field` / `Bitmap::get_field` for reading signed and unsigned
     bit fields (1..=64 bits) with big/little-endian decoding and
     offset/alignment validation.
+  - Added `set_field` / `Bitmap::set_field` for writing bit fields with
+    `WRAP`/`SAT`/`FAIL` overflow handling, returning the previous field value.
   - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
     width/type, out-of-range offsets, alignment violations, and overflow.
 

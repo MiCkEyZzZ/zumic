@@ -20,6 +20,22 @@ macro_rules! impl_field_methods {
             ) -> Result<i128, FieldError> {
                 get_field(self, offset, ty, opts)
             }
+
+            /// Writes a field and returns the old value; see [`set_field`].
+            ///
+            /// # Errors
+            ///
+            /// - [`FieldError`]
+            pub fn set_field(
+                &mut self,
+                offset: usize,
+                ty: FieldType,
+                value: i128,
+                overflow: Overflow,
+                opts: FieldOptions,
+            ) -> Result<i128, FieldError> {
+                set_field(self, offset, ty, value, overflow, opts)
+            }
         }
     };
 }
@@ -68,6 +84,20 @@ pub enum Alignment {
 
     /// `offset % 8 == 0`, which also enables the whole-byte fast path
     Byte,
+}
+
+/// How a result that does not fit the field is handled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Overflow {
+    /// Wrap around modulo `2^width` (Redis default).
+    #[default]
+    Wrap,
+
+    /// Clamp to the nearest bound of the type.
+    Sat,
+
+    /// Leave the field untouched and report [`FieldError::Overflow`].
+    Fail,
 }
 
 /// Integer type of a field: signedness and width in bits.
@@ -251,6 +281,25 @@ pub fn get_field<S: FieldStore + ?Sized>(
     Ok(get_inner(store, offset, ty, opts))
 }
 
+/// Writes a field and returns the previous value. The bitmap grows to cover the
+/// field.
+///
+/// # Errors
+///
+/// - [`FieldError::Overflow`]
+/// - [`Overflow::Fail`]
+pub fn set_field<S: FieldStore + ?Sized>(
+    store: &mut S,
+    offset: usize,
+    ty: FieldType,
+    value: i128,
+    overflow: Overflow,
+    opts: FieldOptions,
+) -> Result<i128, FieldError> {
+    validate(offset, ty, opts)?;
+    set_inner(store, offset, ty, value, overflow, opts)
+}
+
 const fn mask(width: u32) -> u64 {
     if width >= 64 {
         u64::MAX
@@ -267,10 +316,24 @@ const fn decode(
     if ty.signed {
         let shift = 128 - ty.width as u32;
 
-        ((raw as i128) >> shift) >> shift
+        ((raw as i128) << shift) >> shift
     } else {
         raw as i128
     }
+}
+
+/// Two's complement bits of `value`, truncated to the field width.
+const fn encode(
+    value: i128,
+    ty: FieldType,
+) -> u64 {
+    let bytes = value.to_le_bytes();
+
+    let raw = u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+    ]);
+
+    raw & mask(ty.width as u32)
 }
 
 fn get_inner<S: FieldStore + ?Sized>(
@@ -280,6 +343,61 @@ fn get_inner<S: FieldStore + ?Sized>(
     opts: FieldOptions,
 ) -> i128 {
     decode(load(store, offset, ty, opts.endian), ty)
+}
+
+fn set_inner<S: FieldStore + ?Sized>(
+    store: &mut S,
+    offset: usize,
+    ty: FieldType,
+    value: i128,
+    overflow: Overflow,
+    opts: FieldOptions,
+) -> Result<i128, FieldError> {
+    let new = fit(value, ty, overflow)?;
+    let old = get_inner(store, offset, ty, opts);
+
+    store_raw(store, offset, ty, opts.endian, encode(new, ty));
+
+    Ok(old)
+}
+
+fn fit(
+    value: i128,
+    ty: FieldType,
+    overflow: Overflow,
+) -> Result<i128, FieldError> {
+    let (min, max) = (ty.min(), ty.max());
+
+    if (min..=max).contains(&value) {
+        return Ok(value);
+    }
+
+    match overflow {
+        Overflow::Fail => Err(FieldError::Overflow),
+        Overflow::Sat => Ok(if value < min { min } else { max }),
+        Overflow::Wrap => Ok(decode(encode(value, ty), ty)),
+    }
+}
+
+/// Little-endian value to the stream order stored in the bitmap.
+fn le_to_stream(
+    value: u64,
+    width: u32,
+) -> u64 {
+    let groups = width.div_ceil(8);
+    let mut stream = 0u64;
+
+    for j in 0..groups {
+        let group = (value >> (8 * j)) & 0xFF;
+
+        if j + 1 < groups {
+            stream |= group << (width - 8 * (j + 1));
+        } else {
+            stream |= group;
+        }
+    }
+
+    stream
 }
 
 /// Inverse of [`le_to_stream`]
@@ -301,6 +419,55 @@ fn stream_to_le(
     }
 
     value
+}
+
+/// Writes the raw `width` bits of a field.
+fn store_raw<S: FieldStore + ?Sized>(
+    store: &mut S,
+    offset: usize,
+    ty: FieldType,
+    endian: Endianness,
+    raw: u64,
+) {
+    let w = usize::from(ty.width);
+
+    if offset.is_multiple_of(8) && w.is_multiple_of(8) {
+        let n = w / 8;
+        let mut buf = [0u8; 8];
+
+        match endian {
+            Endianness::Big => buf[..n].copy_from_slice(&raw.to_be_bytes()[8 - n..]),
+            Endianness::Little => buf[..n].copy_from_slice(&raw.to_le_bytes()[..n]),
+        }
+
+        store.write_window(offset / 8, &buf[..n]);
+
+        return;
+    }
+
+    let stream = match endian {
+        Endianness::Big => raw,
+        Endianness::Little => le_to_stream(raw, w as u32),
+    };
+
+    let first = offset / 8;
+    let n = (offset + w - 1) / 8 - first + 1;
+    let mut buf = [0u8; 9];
+
+    store.read_window(first, &mut buf[..n]);
+
+    let mut acc = buf[..n]
+        .iter()
+        .fold(0u128, |a, &b| (a << 8) | u128::from(b));
+    let shift = n * 8 - offset % 8 - w;
+
+    acc = (acc & !(u128::from(mask(w as u32)) << shift)) | (u128::from(stream) << shift);
+
+    for (i, byte) in buf[..n].iter_mut().enumerate() {
+        *byte = (acc >> (8 * (n - 1 - i))) as u8;
+    }
+
+    store.write_window(first, &buf[..n]);
 }
 
 /// Reads the raw `width` bits of a field.
@@ -485,5 +652,189 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_set_roundtrip_keeps_neighbours() {
+        let mut state = 99;
+
+        for width in 1..=64u8 {
+            for offset in [0usize, 1, 3, 7, 8, 13, 31, 64, 67] {
+                for opts in [BIG, LITTLE] {
+                    let mut bm = dense(random_bytes(u64::from(width) * 131 + offset as u64, 24));
+                    let before = bm.bytes.clone();
+                    let ty = FieldType::new(false, width).unwrap();
+                    let value = i128::from(next(&mut state) & mask(u32::from(width)));
+
+                    bm.set_field(offset, ty, value, Overflow::Fail, opts)
+                        .unwrap();
+
+                    assert_eq!(bm.get_field(offset, ty, opts).unwrap(), value);
+
+                    for i in 0..bm.bytes.len() * 8 {
+                        if i < offset || i >= offset + usize::from(width) {
+                            assert_eq!(bit(&bm.bytes, i), bit(&before, i), "bit {i} changed");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_little_endian_matches_to_le_bytes_when_aligned() {
+        let mut bm = Bitmap::new();
+
+        bm.set_field(8, FieldType::U32, 0x0102_0304, Overflow::Fail, LITTLE)
+            .unwrap();
+
+        assert_eq!(bm.bytes, [0, 4, 3, 2, 1]);
+        assert_eq!(
+            bm.get_field(8, FieldType::U32, LITTLE).unwrap(),
+            0x0102_0304
+        );
+        assert_eq!(bm.get_field(8, FieldType::U32, BIG).unwrap(), 0x0403_0201);
+    }
+
+    #[test]
+    fn test_le_stream_conversion_roundtrip() {
+        let mut state = 3;
+
+        for width in 1..=64u32 {
+            for _ in 0..50 {
+                let value = next(&mut state) & mask(width);
+
+                assert_eq!(stream_to_le(le_to_stream(value, width), width), value);
+            }
+        }
+    }
+
+    #[test]
+    fn test_overflow_modes_on_set() {
+        let mut bm = Bitmap::new();
+
+        // Wrap: 255 as i8 is -1.
+        bm.set_field(0, FieldType::I8, 255, Overflow::Wrap, BIG)
+            .unwrap();
+
+        assert_eq!(bm.get_field(0, FieldType::I8, BIG).unwrap(), -1);
+
+        // Sat: clamps to the bound.
+        bm.set_field(0, FieldType::I8, 255, Overflow::Sat, BIG)
+            .unwrap();
+
+        assert_eq!(bm.get_field(0, FieldType::I8, BIG).unwrap(), 127);
+
+        bm.set_field(0, FieldType::I8, -1000, Overflow::Sat, BIG)
+            .unwrap();
+
+        assert_eq!(bm.get_field(0, FieldType::I8, BIG).unwrap(), -128);
+
+        // Fail: error and no change.
+        let before = bm.bytes.clone();
+
+        assert_eq!(
+            bm.set_field(0, FieldType::I8, 128, Overflow::Fail, BIG),
+            Err(FieldError::Overflow)
+        );
+        assert_eq!(bm.bytes, before);
+    }
+
+    #[test]
+    fn test_full_u64_and_i64_ranges() {
+        let mut bm = Bitmap::new();
+
+        bm.set_field(3, FieldType::U64, i128::from(u64::MAX), Overflow::Fail, BIG)
+            .unwrap();
+
+        assert_eq!(
+            bm.get_field(3, FieldType::U64, BIG),
+            Ok(i128::from(u64::MAX))
+        );
+
+        bm.set_field(3, FieldType::I64, i128::from(i64::MIN), Overflow::Fail, BIG)
+            .unwrap();
+
+        assert_eq!(
+            bm.get_field(3, FieldType::I64, BIG),
+            Ok(i128::from(i64::MIN))
+        );
+        assert_eq!(FieldType::U64.max(), i128::from(u64::MAX));
+        assert_eq!(FieldType::I64.min(), i128::from(i64::MIN));
+    }
+
+    #[test]
+    fn test_get_past_end_reads_zero_and_does_not_grow() {
+        let bm = Bitmap::new();
+
+        assert_eq!(bm.get_field(1_000, FieldType::U16, BIG), Ok(0));
+        assert!(bm.bytes.is_empty());
+
+        let mut bm = Bitmap::new();
+
+        bm.set_field(10, FieldType::U8, 0, Overflow::Wrap, BIG)
+            .unwrap();
+
+        // field spans bits 10..18, so the last byte is index 2
+        assert_eq!(bm.bytes.len(), 3);
+    }
+
+    #[test]
+    fn test_alignment_validation() {
+        let slot = FieldOptions {
+            alignment: Alignment::Slot,
+            ..BIG
+        };
+        let byte = FieldOptions {
+            alignment: Alignment::Byte,
+            ..BIG
+        };
+        let mut bm = Bitmap::new();
+        let u5 = FieldType::new(false, 5).unwrap();
+
+        assert!(bm.set_field(10, u5, 1, Overflow::Wrap, slot).is_ok());
+        assert_eq!(
+            bm.set_field(11, u5, 1, Overflow::Wrap, slot),
+            Err(FieldError::Unaligned {
+                offset: 11,
+                width: 5
+            })
+        );
+        assert!(bm.get_field(16, FieldType::U8, byte).is_ok());
+        assert_eq!(
+            bm.get_field(12, FieldType::U8, byte),
+            Err(FieldError::Unaligned {
+                offset: 12,
+                width: 8
+            })
+        );
+    }
+
+    #[test]
+    fn test_offset_limit_does_not_allocate() {
+        let mut bm = Bitmap::new();
+        let end = MAX_FIELD_END_BITS as usize;
+
+        assert_eq!(
+            bm.set_field(end - 7, FieldType::U8, 1, Overflow::Wrap, BIG),
+            Err(FieldError::OffsetOutOfRange)
+        );
+        assert!(bm.bytes.is_empty());
+        assert!(bm.get_field(end - 8, FieldType::U8, BIG).is_ok());
+    }
+
+    #[test]
+    fn test_field_type_parsing() {
+        assert_eq!("u8".parse::<FieldType>(), Ok(FieldType::U8));
+        assert_eq!("I64".parse::<FieldType>(), Ok(FieldType::I64));
+        assert_eq!("u5".parse::<FieldType>().unwrap().width(), 5);
+        assert_eq!("u0".parse::<FieldType>(), Err(FieldError::InvalidWidth(0)));
+        assert_eq!(
+            "u65".parse::<FieldType>(),
+            Err(FieldError::InvalidWidth(65))
+        );
+        assert_eq!("x8".parse::<FieldType>(), Err(FieldError::InvalidType));
+        assert_eq!("u".parse::<FieldType>(), Err(FieldError::InvalidType));
+        assert_eq!("".parse::<FieldType>(), Err(FieldError::InvalidType));
     }
 }
