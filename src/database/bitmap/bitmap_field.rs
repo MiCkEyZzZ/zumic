@@ -768,7 +768,7 @@ mod tests {
         let bm = Bitmap::new();
 
         assert_eq!(bm.get_field(1_000, FieldType::U16, BIG), Ok(0));
-        assert!(bm.bytes.is_empty());
+        assert_eq!(bm.bytes, [] as [u8; 0]);
 
         let mut bm = Bitmap::new();
 
@@ -819,7 +819,7 @@ mod tests {
             bm.set_field(end - 7, FieldType::U8, 1, Overflow::Wrap, BIG),
             Err(FieldError::OffsetOutOfRange)
         );
-        assert!(bm.bytes.is_empty());
+        assert_eq!(bm.bytes, [] as [u8; 0]);
         assert!(bm.get_field(end - 8, FieldType::U8, BIG).is_ok());
     }
 
