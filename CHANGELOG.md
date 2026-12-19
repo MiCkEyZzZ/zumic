@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.6.0] - 2026-12-19
+
 ### Added
 
 - **observability/slowlog**
@@ -725,7 +727,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     of last-set) in `bitmap_search.rs`.
   - Added AVX2 reverse byte scanning for dense `last_*` bit-position search and
     documented position-dependent BITPOS search cost.
-
 - **docs**
   - Fixed wire-vs-CLI output confusion in `README.md` and `docs/COMMANDS.md`
     (e.g. `GET` wire example now shows bulk string `$3\r\nbar\r\n`; CLI raw
@@ -1482,7 +1483,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed compatibility issues with various ZSP data types during serialization and deserialization.
 - Fixed by adding `Drop` implementation for `SkipList`, which allows automatic memory deallocation when the structure is destroyed.
 
-[Unreleased]: https://github.com/MiCkEyZzZ/zumic/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MiCkEyZzZ/zumic/compare/v0.6.0...HEAD
+[v0.6.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.5.0...v0.6.0
 [v0.5.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.4.0...v0.5.0
 [v0.4.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.3.0...v0.4.0
 [v0.3.0]: https://github.com/MiCkEyZzZ/zumic/compare/v0.2.0...v0.3.0

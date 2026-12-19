@@ -71,7 +71,7 @@ ZUMIC_MODE=memory cargo run --bin zumic
 **Output:**
 
 ```zsh
-    Zumic 0.5.0 (64-bit)
+    Zumic 0.6.0 (64-bit)
     ----------------------------------------------
     Mode:             debug
     Listening:        127.0.0.1:6174
@@ -87,7 +87,7 @@ ZUMIC_MODE=memory cargo run --bin zumic
 
 2026-12-05T09:31:05.131850Z  INFO zumic: Initializing in-memory storage
 [97268] 05 Dec 2026 10:31:05.132 # Server initialized
-[97268] 05 Dec 2026 10:31:05.132 # Server started, Zumic version 0.5.0
+[97268] 05 Dec 2026 10:31:05.132 # Server started, Zumic version 0.6.0
 [97268] 05 Dec 2026 10:31:05.132 * Ready to accept connections
 ```
 
