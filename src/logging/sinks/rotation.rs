@@ -617,8 +617,8 @@ mod tests {
             .to_string_lossy()
             .contains(&chrono::Local::now().format("%Y-%m-%d").to_string()));
 
-        // For Sequential strategy - note that constructor already called rotate() once,
-        // so the next filename will be -002
+        // For Sequential strategy - note that constructor already called
+        // rotate() once, so the next filename will be -002
         let w_seq =
             SizeRotatingWriter::new(base.clone(), 1, FileNaming::Sequential, metrics.clone())
                 .unwrap();

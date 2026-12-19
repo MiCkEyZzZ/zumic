@@ -210,6 +210,18 @@ jobs:
     runs-on: ubuntu-latest
     needs: gather-and-upload
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - decode_value
+          - encode_roundtrip
+          - zsp_handshake
+          - zsp_versioned_decode
+          - bitmap_ops
+          - bitmap_search
+          - adaptive_ops
+          - bitcount_bounds
     steps:
       - uses: actions/checkout@v4
       - name: Install nightly and cargo-fuzz
@@ -228,6 +240,6 @@ jobs:
       - name: Run fuzz action
         uses: ./.github/actions/fuzz
         with:
-          target: decode_value
+          target: ${{ matrix.target }}
           max_total_time: "120"
           unstable: "false"

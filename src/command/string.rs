@@ -287,7 +287,8 @@ impl CommandExecute for GetRangeCommand {
         let key = Sds::from_str(&self.key);
         if let Some(value) = store.get(&key)? {
             if let Value::Str(ref s) = value {
-                // Получаем результат из s.as_str() и обрабатываем возможную ошибку
+                // Получаем результат из s.as_str() и обрабатываем возможную
+                // ошибку
                 let s = s.as_str().map_err(|_| StoreError::InvalidType)?; // Преобразуем ошибку в StoreError
                 let len = i64::try_from(s.len()).map_err(|_| StoreError::InvalidType)?;
                 // Приведение отрицательных индексов

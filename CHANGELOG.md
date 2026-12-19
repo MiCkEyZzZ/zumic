@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     values from the storage engine.
 
 - **network/zsp** (initial slice of #306)
+  - Fixed unbounded container preallocation in ZSP decoder by enforcing
+    `MAX_CONTAINER_LEN` for array/dict/set/push/zset lengths.
   - Added protocol versioning and negotiation
     (`src/network/zsp/version.rs`): `ProtocolVersion`, `Features`,
     `ProtocolContext`, `Hello`, and `ServerCaps`.
@@ -78,6 +80,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (fixed 1024×`u64` word map + cardinality), and `Runs` (RLE ranges).
   - Added automatic container selection and rebalancing (`from_words`,
     `optimize`/`rebalance`) based on cardinality/run count/size thresholds.
+  - Added `bitmap_ops` libFuzzer target (`fuzz/fuzz_targets/bitmap_ops.rs`)
+    that exercises `Bitmap` and `CompressedBitmap` with randomized
+    set/get/bitcount operations and checks for equivalent results.
+  - Added `bitmap_search` libFuzzer target
+    (`fuzz/fuzz_targets/bitmap_search.rs`) that checks bit-position search
+    helpers (`find_first/last_set/clear`) against a naive reference and
+    compares dense/compressed search results.
+  - Added `adaptive_ops` libFuzzer target
+    (`fuzz/fuzz_targets/adaptive_ops.rs`) that compares `Bitmap` and
+    `AdaptiveBitmap` across randomized set/get/bitcount operations.
+  - Added `bitcount_bounds` libFuzzer target
+    (`fuzz/fuzz_targets/bitcount_bounds.rs`) that checks `bitcount` results
+    against a naive reference across boundary and range cases.
+  - Added dense `Bitmap` search methods: `find_first_set`,
+    `find_first_clear`, `find_last_set`, and `find_last_clear` (wrapping
+    bitmap search helpers), with unit tests covering bounds and empty ranges.
+  - Added `CompressedBitmap::byte_len()` helper.
   - Implemented core API: `new`, `from_bytes`, `set_bit`/`get_bit`,
     `bit_len`, `bitcount` (range), `bitcount_all`, `read_bytes`, `to_dense`,
     `optimize`, and `memory_usage` (with container heap accounting).
@@ -88,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `AdaptiveBitmap` (dense/compressed `Repr` switch) that auto-selects
     storage based on sparse-gap/growth thresholds and periodically rechecks
     whether dense storage becomes cheaper.
+  - Added a Criterion benchmark for bitmap bit-position search
+    (`benches/benches/bitmap_benchmark/bitmap_search.rs`) covering dense and
+    adaptive `first/last_set/clear` cases (including 50% dense patterns), plus
+    naive and bitcount baselines.
   - Added `BitmapStats` (`logical_bytes`, `memory_bytes`, per-container counts)
     with `stats()` on `CompressedBitmap`/`AdaptiveBitmap` and
     `BitmapStats::compression_ratio`, plus `Bitmap::memory_usage` for the
@@ -119,6 +142,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `BitcountStrategy` variants against a reference across lengths and data
     patterns, word/vector boundaries, a 1 MiB random input, the full
     `BIT_COUNT_TABLE`, and the `best_strategy` decision table.
+
+- **ci/fuzz**
+  - Updated the CI fuzz job to run declared libFuzzer targets via a matrix
+    (`decode_value`, `encode_roundtrip`, `zsp_handshake`,
+    `zsp_versioned_decode`, `bitmap_ops`, `bitmap_search`, `adaptive_ops`,
+    `bitcount_bounds`).
+  - Fixed `adaptive_ops` fuzz target: bounded offsets/ranges and corrected the
+    final invariant to compare logical length and bits.
+  - Fixed `encode_roundtrip` fuzz target compile/API issues (`Unstructured`
+    typo, `zumic::*` type imports, `QuickList`/`Sds`-typed values).
 
 - **database/sds**
   - Added allocation-free numeric conversions for `Sds`:
@@ -686,6 +719,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Server::start()` only after the listener is bound.
 
 ### Fixed
+
+- **database/bitmap**
+  - Fixed `AdaptiveBitmap::find_last_clear` to use last-clear search (instead
+    of last-set) in `bitmap_search.rs`.
+  - Added AVX2 reverse byte scanning for dense `last_*` bit-position search and
+    documented position-dependent BITPOS search cost.
 
 - **docs**
   - Fixed wire-vs-CLI output confusion in `README.md` and `docs/COMMANDS.md`

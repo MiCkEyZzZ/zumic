@@ -176,7 +176,8 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
         return Ok(None);
     }
 
-    // Decode the frame and immediately convert it into an owned `PubSubCommand`.
+    // Decode the frame and immediately convert it into an owned
+    // `PubSubCommand`.
     let (cmd_opt, consumed) = {
         let mut slice: &[u8] = &data[..];
         let mut decoder = ZspDecoder::new();
@@ -229,7 +230,8 @@ pub fn decode_command(data: &mut Bytes) -> Result<Option<PubSubCommand>, RecvErr
                         let channel_bytes = extract_binary_string(&items[1])?;
                         let channel = String::from_utf8_lossy(&channel_bytes).to_string();
 
-                        // Build an owned `PubSubMessage`, then convert it to `MessagePayload`.
+                        // Build an owned `PubSubMessage`, then convert it to
+                        // `MessagePayload`.
                         let pubsub_msg = if items.len() == 3 {
                             // Legacy format: assume bytes.
                             let d = extract_binary_string(&items[2])?;

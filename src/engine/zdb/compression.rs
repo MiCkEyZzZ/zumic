@@ -58,8 +58,8 @@ mod tests {
     #[test]
     fn test_compress_decompress_roundtrip_small() {
         let data = b"short data";
-        // даже если мы не будем использовать compress_block при write, сама библиотека
-        // работает
+        // даже если мы не будем использовать compress_block при write, сама
+        // библиотека работает
         let compressed = compress_block(data).expect("compress failed");
         let decompressed = decompress_block(&compressed).expect("decompress failed");
 

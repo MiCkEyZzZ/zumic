@@ -267,8 +267,8 @@ impl fmt::Display for StatusCode {
         &self,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        // Если включён feature "strum", используем human-readable имя (AsRefStr).
-        // Иначе — Debug-имя.
+        // Если включён feature "strum", используем human-readable имя
+        // (AsRefStr). Иначе — Debug-имя.
         #[cfg(feature = "strum")]
         {
             write!(f, "{} ({})", self.as_ref(), self.code())

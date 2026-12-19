@@ -8,10 +8,10 @@ use zumic::{
     Value,
 };
 
-/// Простая генерация произвольного Value из `Unstructed`.
+/// Простая генерация произвольного Value из `Unstructured`.
 /// Ограничиваем рекурсию глубиной.
 fn arb_value(
-    u: &mut Unstructed<'_>,
+    u: &mut Unstructured<'_>,
     depth: usize,
 ) -> arbitrary::Result<Value> {
     if depth == 0 {
@@ -50,8 +50,8 @@ fn arb_value(
             Ok(Value::Float(f))
         }
         4 => {
-            let s = u.arbitrary()?;
-            Ok(Value::Str(s.into()))
+            let s: String = u.arbitrary()?;
+            Ok(Value::Str(zumic::Sds::from(s)))
         }
         5 => {
             let len = u.int_in_range::<u8>(0..=6)? as usize;
@@ -64,45 +64,45 @@ fn arb_value(
             Ok(Value::Array(v))
         }
         6 => {
-            // simple List (vector of sds-like strings)
+            // simple List (QuickList of Sds)
             let len = u.int_in_range::<u8>(0..=6)? as usize;
-            let mut list = Vec::new();
+            let mut list = zumic::QuickList::new(64);
             for _ in 0..len {
                 let s: String = u.arbitrary()?;
-                list.push(s.into());
+                list.push_back(zumic::Sds::from(s));
             }
             Ok(Value::List(list))
         }
         7 => {
-            // Set - use Vec then convert
+            // Set
             let len = u.int_in_range::<u8>(0..=6)? as usize;
-            let mut set = std::collections::HashSet::new();
+            let mut set = std::collections::HashSet::<zumic::Sds>::new();
             for _ in 0..len {
                 let s: String = u.arbitrary()?;
-                set.insert(s.into());
+                set.insert(zumic::Sds::from(s));
             }
             Ok(Value::Set(set))
         }
         8 => {
             // Hash: small map with string values only (to match read expectations)
             let len = u.int_in_range::<u8>(0..=6)? as usize;
-            let mut map = crate::SmartHash::new();
+            let mut map = zumic::SmartHash::new();
             for _ in 0..len {
                 let k: String = u.arbitrary()?;
                 let v: String = u.arbitrary()?;
-                map.insert(k.into(), v.into());
+                map.insert(zumic::Sds::from(k), zumic::Sds::from(v));
             }
             Ok(Value::Hash(map))
         }
         9 => {
             // ZSet: a few elements with f64 scores
             let len = u.int_in_range::<u8>(0..=6)? as usize;
-            let mut dict = crate::Dict::new();
-            let mut sorted = crate::SkipList::new();
+            let mut dict = zumic::Dict::new();
+            let mut sorted = zumic::SkipList::new();
             for _ in 0..len {
                 let k: String = u.arbitrary()?;
                 let score = u.arbitrary::<f64>()?;
-                let sds = k.into();
+                let sds: zumic::Sds = zumic::Sds::from(k);
                 dict.insert(sds.clone(), score);
                 sorted.insert(ordered_float::OrderedFloat(score), sds);
             }
@@ -111,7 +111,7 @@ fn arb_value(
         _ => {
             // Bitmap / HLL / SStream are harder; fallback to Str
             let s: String = u.arbitrary()?;
-            Ok(Value::Str(s.into()))
+            Ok(Value::Str(zumic::Sds::from(s)))
         }
     }
 }

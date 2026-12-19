@@ -336,7 +336,8 @@ impl Storage for InPersistentStore {
             data.insert(key_b.to_vec(), val_b);
 
             if was_new {
-                // Берём ссылку на metrics, чтобы не перемещать Option<ShardMetrics>
+                // Берём ссылку на metrics, чтобы не перемещать
+                // Option<ShardMetrics>
                 if let Some(metrics) = shard.metrics.as_ref() {
                     metrics.increment_key_count();
                 }
@@ -368,7 +369,8 @@ impl Storage for InPersistentStore {
         let shard = self.index.get_shard(key_b);
         let existed = shard.write(|data| {
             if data.remove(key_b).is_some() {
-                // Берём ссылку на метрики, чтобы не перемещать Option<ShardMetrics>
+                // Берём ссылку на метрики, чтобы не перемещать
+                // Option<ShardMetrics>
                 if let Some(metrics) = shard.metrics.as_ref() {
                     metrics.decrement_key_count();
                 }
@@ -603,7 +605,8 @@ impl Storage for InPersistentStore {
                     let to_was_new = !data.contains_key(to_b);
                     data.insert(to_b.to_vec(), val.clone());
 
-                    // Берём ссылку на metrics, чтобы не перемещать Option<ShardMetrics>
+                    // Берём ссылку на metrics, чтобы не перемещать
+                    // Option<ShardMetrics>
                     if let Some(metrics) = shard.metrics.as_ref() {
                         metrics.decrement_key_count();
                         if to_was_new {
@@ -639,7 +642,8 @@ impl Storage for InPersistentStore {
 
                     to_map.insert(to_b.to_vec(), val.clone());
 
-                    // Здесь тоже берём ссылки на метрики (as_ref), чтобы не перемещать их
+                    // Здесь тоже берём ссылки на метрики (as_ref), чтобы не
+                    // перемещать их
                     if let Some(m) = self.index.all_shards()[from_shard_id].metrics.as_ref() {
                         m.decrement_key_count();
                     }
@@ -755,7 +759,8 @@ impl Storage for InPersistentStore {
 
                 data.clear();
 
-                // Берём ссылку на metrics, чтобы не перемещать Option<ShardMetrics>
+                // Берём ссылку на metrics, чтобы не перемещать
+                // Option<ShardMetrics>
                 if let Some(metrics) = shard.metrics.as_ref() {
                     metrics.key_count.fetch_sub(old_count, Ordering::Relaxed);
                 }
@@ -803,8 +808,8 @@ impl Storage for InPersistentStore {
 
             let added = !existed;
 
-            // Сериализуем все записи через итератор (gs.iter()), для детерминированности
-            // сортируем по имени.
+            // Сериализуем все записи через итератор (gs.iter()), для
+            // детерминированности сортируем по имени.
             let mut entries_vec: Vec<(String, Value)> = gs
                 .iter()
                 .map(|(m, p)| {
@@ -997,7 +1002,8 @@ impl Storage for InPersistentStore {
     ) -> StoreResult<usize> {
         let key_b = key.as_bytes();
         let shard = self.index.get_shard(key_b);
-        // результат и буфер для новой сериализации чтобы залогировать в AOF позже
+        // результат и буфер для новой сериализации чтобы залогировать в AOF
+        // позже
         let mut added = 0usize;
         let mut new_buf_opt: Option<Vec<u8>> = None;
         let mut was_new_key = false;
@@ -1439,7 +1445,8 @@ mod tests {
         let stats_big = store.sharding_info().1;
 
         assert_eq!(stats_big.total_keys, 3010); // 10 старых + 3000 новых
-                                                // теперь должно быть нормальное распределение
+                                                // теперь должно быть нормальное
+                                                // распределение
         assert!(
             stats_big.balance_ratio() <= 2.0,
             "shards are too imbalanced: ratio={}",
@@ -1451,8 +1458,8 @@ mod tests {
 
     #[test]
     fn test_aof_replay_and_cross_shard_rename() -> StoreResult<()> {
-        // создаём отдельный temp file, чтобы можно было переоткрыть store и проверить
-        // replay
+        // создаём отдельный temp file, чтобы можно было переоткрыть store и
+        // проверить replay
         let temp_file = NamedTempFile::new()?;
         let config = PersistentStoreConfig {
             sharding: ShardingConfig {
@@ -1469,8 +1476,8 @@ mod tests {
 
         // 1) open, write, rename across shards
         let store = InPersistentStore::new(temp_file.path(), config.clone())?;
-        // гарантируем разные шарды — пробуем искать пару ключей, которые попадают в
-        // разные шарды
+        // гарантируем разные шарды — пробуем искать пару ключей, которые
+        // попадают в разные шарды
         let k1 = Sds::from_str("k_0");
         let mut k2 = Sds::from_str("k_1");
 
@@ -1540,7 +1547,8 @@ mod tests {
         let m1 = Sds::from_str("m1");
         let m2 = Sds::from_str("m2");
 
-        // добавляем две точки: (0,0) и (0,1) в метрах примерно 111km? (примерно)
+        // добавляем две точки: (0,0) и (0,1) в метрах примерно 111km?
+        // (примерно)
         store.geo_add(&key, 0.0, 0.0, &m1)?;
         store.geo_add(&key, 0.0, 1.0, &m2)?;
 

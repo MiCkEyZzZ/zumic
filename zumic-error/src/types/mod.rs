@@ -189,7 +189,8 @@ mod tests {
 
     #[test]
     fn test_from_utf8_error_conversion() {
-        // формируем байты в рантайме, чтобы не вызывать lint о "invalid literal"
+        // формируем байты в рантайме, чтобы не вызывать lint о "invalid
+        // literal"
         let bytes = vec![0xff];
         let bad = std::str::from_utf8(&bytes).unwrap_err();
         let stack: crate::StackError = bad.into();

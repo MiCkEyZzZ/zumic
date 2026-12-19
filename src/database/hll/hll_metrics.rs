@@ -198,8 +198,8 @@ impl HllMetrics {
     }
 
     /// Resets all metrics to their initial state.
-    // IMPORTANT: `reset` does not synchronize with other threads. If metrics are
-    // updated concurrently, values may change immediately after the reset.
+    // IMPORTANT: `reset` does not synchronize with other threads. If metrics
+    // are updated concurrently, values may change immediately after the reset.
     pub fn reset(&self) {
         self.inner.total_created.store(0, Ordering::Relaxed);
         self.inner.sparse_count.store(0, Ordering::Relaxed);

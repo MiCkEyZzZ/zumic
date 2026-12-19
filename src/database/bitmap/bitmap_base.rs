@@ -6,33 +6,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::{
     bitmap_compressed::CompressedBitmap,
+    bitmap_search::{
+        find_first_clear_bytes, find_first_set_bytes, find_last_clear_bytes, find_last_set_bytes,
+    },
     bitmap_simd::{bitcount_auto, bitcount_with_strategy, BitcountStrategy, CpuFeatures},
     BIT_COUNT_TABLE,
 };
 
 /// A dynamically sized bit array supporting bitwise operations and set-bit
 /// counting.
-///
-/// Bit offsets follow the Redis convention: offset `0` addresses the most
-/// significant bit of the first byte. The backing buffer grows automatically
-/// when a bit beyond the current length is set. Set-bit counting picks the best
-/// available strategy (AVX2, POPCNT, or a lookup table) at runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bitmap {
     /// Backing byte storage; each byte holds eight bits.
     pub bytes: Vec<u8>,
 
     /// Cached CPU features used to choose the optimal bitcount strategy.
-    ///
-    /// Skips serialization and is recomputed when needed.
     #[serde(skip)]
     pub strategy: Option<BitcountStrategy>,
 }
 
 impl Bitmap {
     /// Creates a new empty `Bitmap`.
-    ///
-    /// The backing buffer grows automatically when bits are set.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -43,9 +37,6 @@ impl Bitmap {
 
     /// Creates a `Bitmap` sized for `bits` bits, with every bit initialized to
     /// zero.
-    ///
-    /// # Arguments
-    /// * `bits` — number of bits to reserve space for.
     #[must_use]
     pub fn with_capacity(bits: usize) -> Self {
         let byte_len = bits.div_ceil(8);
@@ -56,12 +47,6 @@ impl Bitmap {
     }
 
     /// Sets the bit at `bit_offset` to `value`.
-    ///
-    /// The backing buffer grows automatically when the offset is beyond the
-    /// current length.
-    ///
-    /// # Returns
-    /// `true` if the bit was previously set, otherwise `false`.
     pub fn set_bit(
         &mut self,
         bit_offset: usize,
@@ -88,8 +73,6 @@ impl Bitmap {
     }
 
     /// Returns the value of the bit at `bit_offset`.
-    ///
-    /// Returns `false` if the offset is outside the current length.
     #[must_use]
     pub fn get_bit(
         &self,
@@ -103,13 +86,11 @@ impl Bitmap {
         }
 
         let byte = self.bytes[byte_index];
+
         (byte >> (7 - bit_index)) & 1 == 1
     }
 
     /// Counts the set (`true`) bits in the half-open range `[start, end)`.
-    ///
-    /// Uses SIMD instructions (AVX2, POPCNT) when available, automatically
-    /// selecting the optimal implementation.
     #[must_use]
     pub fn bitcount(
         &self,
@@ -158,9 +139,6 @@ impl Bitmap {
 
     /// Counts the set bits in the half-open range `[start, end)` using an
     /// explicit strategy.
-    ///
-    /// Unlike [`bitcount`](Self::bitcount), this does not auto-detect the CPU;
-    /// the caller chooses how the middle bytes are counted.
     #[must_use]
     pub fn bitcount_with_strategy(
         &self,
@@ -236,6 +214,46 @@ impl Bitmap {
     #[must_use]
     pub fn compress(&self) -> CompressedBitmap {
         CompressedBitmap::from(self)
+    }
+
+    /// Finds the first set bit in `[start, end)`.
+    #[must_use]
+    pub fn find_first_set(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_first_set_bytes(&self.bytes, start, end)
+    }
+
+    /// Finds the first clear bit in `[start, end)`.
+    #[must_use]
+    pub fn find_first_clear(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_first_clear_bytes(&self.bytes, start, end)
+    }
+
+    /// Finds the last set bit in `[start, end)`.
+    #[must_use]
+    pub fn find_last_set(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_last_set_bytes(&self.bytes, start, end)
+    }
+
+    /// Finds the last clear bit in `[start, end)`.
+    #[must_use]
+    pub fn find_last_clear(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_last_clear_bytes(&self.bytes, start, end)
     }
 }
 
@@ -423,7 +441,6 @@ mod tests {
         bitmap.set_bit(8, true);
 
         assert_eq!(bitmap.as_bytes(), &[0b1000_0001, 0b1000_0000]);
-
         assert!(bitmap.get_bit(0));
         assert!(!bitmap.get_bit(1));
         assert!(bitmap.get_bit(7));
@@ -596,5 +613,85 @@ mod tests {
 
         assert!(bitmap.memory_usage() >= std::mem::size_of::<Bitmap>() + bitmap.as_bytes().len());
         assert!(bitmap.memory_usage() > empty.memory_usage());
+    }
+
+    #[test]
+    fn test_find_first_set() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        // empty bitmap -> no set bits
+        assert_eq!(bitmap.find_first_set(0, 16), None);
+        assert_eq!(bitmap.find_first_set(0, 0), None);
+        assert_eq!(bitmap.find_first_set(5, 5), None);
+
+        bitmap.set_bit(2, true);
+        bitmap.set_bit(4, true);
+        bitmap.set_bit(15, true);
+
+        assert_eq!(bitmap.find_first_set(0, 16), Some(2));
+        assert_eq!(bitmap.find_first_set(2, 16), Some(2));
+        assert_eq!(bitmap.find_first_set(3, 16), Some(4));
+        assert_eq!(bitmap.find_first_set(5, 16), Some(15));
+        assert_eq!(bitmap.find_first_set(5, 15), None); // end is exclusive
+        assert_eq!(bitmap.find_first_set(16, 32), None); // start beyond len
+    }
+
+    #[test]
+    fn test_find_first_clear() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        // all clear
+        assert_eq!(bitmap.find_first_clear(0, 16), Some(0));
+
+        // set all bits in range
+        for bit in 0..16 {
+            bitmap.set_bit(bit, true);
+        }
+        assert_eq!(bitmap.find_first_clear(0, 16), None);
+
+        bitmap.set_bit(5, false);
+        bitmap.set_bit(10, false);
+
+        assert_eq!(bitmap.find_first_clear(0, 16), Some(5));
+        assert_eq!(bitmap.find_first_clear(6, 16), Some(10));
+        assert_eq!(bitmap.find_first_clear(0, 5), None); // end is exclusive
+    }
+
+    #[test]
+    fn test_find_last_set() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        assert_eq!(bitmap.find_last_set(0, 16), None);
+
+        bitmap.set_bit(2, true);
+        bitmap.set_bit(4, true);
+        bitmap.set_bit(15, true);
+
+        assert_eq!(bitmap.find_last_set(0, 16), Some(15));
+        assert_eq!(bitmap.find_last_set(0, 15), Some(4)); // end is exclusive
+        assert_eq!(bitmap.find_last_set(0, 5), Some(4));
+        assert_eq!(bitmap.find_last_set(0, 4), Some(2));
+        assert_eq!(bitmap.find_last_set(0, 2), None);
+        assert_eq!(bitmap.find_last_set(16, 32), None);
+    }
+
+    #[test]
+    fn test_find_last_clear() {
+        let mut bitmap = Bitmap::with_capacity(16);
+
+        // all clear -> last clear is end-1
+        assert_eq!(bitmap.find_last_clear(0, 16), Some(15));
+
+        for bit in 0..16 {
+            bitmap.set_bit(bit, true);
+        }
+        assert_eq!(bitmap.find_last_clear(0, 16), None);
+
+        bitmap.set_bit(3, false);
+        bitmap.set_bit(12, false);
+
+        assert_eq!(bitmap.find_last_clear(0, 16), Some(12));
+        assert_eq!(bitmap.find_last_clear(0, 12), Some(3)); // end is exclusive
+        assert_eq!(bitmap.find_last_clear(4, 12), None);
     }
 }

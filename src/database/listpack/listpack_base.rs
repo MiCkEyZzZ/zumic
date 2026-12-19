@@ -117,8 +117,8 @@ impl ListPack {
             return Some(element);
         }
 
-        // Рецентрируем если накопилось слишком много неиспользуемого пространства
-        // Порог: если head сдвинулся больше чем на 50% от capacity
+        // Рецентрируем если накопилось слишком много неиспользуемого
+        // пространства Порог: если head сдвинулся больше чем на 50% от capacity
         if self.head > self.data.len() / 2 {
             self.recenter();
         }
@@ -133,7 +133,8 @@ impl ListPack {
         }
 
         // Для нахождения последнего элемента нужно просканировать все элементы
-        // TODO: Issue #L5 - добавить backlen encoding для O(1) reverse traversal
+        // TODO: Issue #L5 - добавить backlen encoding для O(1) reverse
+        // traversal
 
         let mut pos = self.head;
         let mut last_start = pos;
@@ -456,8 +457,8 @@ impl ListPack {
         let need = used + extra;
 
         // Проверяем нужно ли вообще расширять
-        // Нужно учесть: можем вставлять в начало (head - extra) или в конец (tail +
-        // extra)
+        // Нужно учесть: можем вставлять в начало (head - extra) или в конец
+        // (tail + extra)
         let space_before = self.head;
         let space_after = self.data.len() - self.tail;
 

@@ -237,7 +237,8 @@ impl Settings {
 
         let mut settings: Settings = builder.build()?.try_deserialize()?;
 
-        // Обратная совместимость: если logging.level пустой, используем log_level
+        // Обратная совместимость: если logging.level пустой, используем
+        // log_level
         if settings.logging.level == "info" && settings.log_level != "info" {
             settings.logging.level = settings.log_level.clone();
         }

@@ -700,7 +700,8 @@ impl AofLog {
                             eprintln!("AOF replay warning: {e}, skipping record at position {pos}");
                         }
                         self.metrics_replay_skipped.fetch_add(1, Ordering::Relaxed);
-                        // Попытка перейти к следующей потенциальной записи с помощью эвристики.
+                        // Попытка перейти к следующей потенциальной записи с
+                        // помощью эвристики.
                         if let Some(next_pos) = self.find_next_valid_record(buf, pos) {
                             pos = next_pos;
 
@@ -980,7 +981,8 @@ impl AofLog {
                 ));
             }
             let v = record_data[pos..pos + vlen].to_vec();
-            // pos = pos.checked_add(vlen).unwrap(); // not necessary after last read
+            // pos = pos.checked_add(vlen).unwrap(); // not necessary after last
+            // read
             Some(v)
         } else {
             None
@@ -997,7 +999,8 @@ impl AofLog {
         buf: &[u8],
         start_pos: usize,
     ) -> Option<usize> {
-        // Простая эвристика: ищем следующий байт, который может быть валидной операцией
+        // Простая эвристика: ищем следующий байт, который может быть валидной
+        // операцией
         for pos in start_pos + 1..buf.len() {
             let potential_op = buf[pos];
             if potential_op == 1 || potential_op == 2 {
@@ -1113,7 +1116,8 @@ mod tests {
             );
             assert_eq!(background_metrics.flush_errors, 0);
 
-            // Append another record immediately before explicit synchronization.
+            // Append another record immediately before explicit
+            // synchronization.
             log.append_set(b"shutdown_key", b"shutdown_value")?;
 
             let flush_count_before_sync = log.metrics().flush_count;
@@ -1139,7 +1143,8 @@ mod tests {
                 "background flusher continued after sync"
             );
 
-            // Verify that synchronized records are readable before AofLog is dropped.
+            // Verify that synchronized records are readable before AofLog is
+            // dropped.
             let mut reader = AofLog::open(path, SyncPolicy::No, CorruptionPolicy::Log)?;
 
             let mut records = Vec::new();
@@ -1235,8 +1240,8 @@ mod tests {
 
         clog.rewrite(&path, live_map.clone())?;
 
-        // После перезаписи журнал должен содержать только фактический SET для каждого
-        // ключа
+        // После перезаписи журнал должен содержать только фактический SET для
+        // каждого ключа
         let mut seq = Vec::new();
         let mut rlog2 = AofLog::open(&path, SyncPolicy::Always, CorruptionPolicy::Log)?;
 

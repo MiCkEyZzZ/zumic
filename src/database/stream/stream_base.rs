@@ -199,7 +199,8 @@ mod tests {
         assert_eq!(slice2[0].id, id2);
         assert_eq!(slice2[1].id, id3);
 
-        // Диапазон от минимального до максимального id должен вернуть все записи
+        // Диапазон от минимального до максимального id должен вернуть все
+        // записи
         let before = StreamId {
             ms_time: 0,
             sequence: 0,

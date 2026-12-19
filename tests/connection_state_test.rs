@@ -156,7 +156,8 @@ async fn test_full_connection_lifecycle_with_admin() -> anyhow::Result<()> {
             println!("Test 8: Connection states");
             let snapshots = registry.all_snapshots();
             for snapshot in &snapshots {
-                // Все должны быть в Idle состоянии (кроме Processing во время команды)
+                // Все должны быть в Idle состоянии (кроме Processing во время
+                // команды)
                 assert!(
                     snapshot.state == "idle" || snapshot.state == "processing",
                     "Unexpected state: {}",

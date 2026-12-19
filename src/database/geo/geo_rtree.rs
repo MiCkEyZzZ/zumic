@@ -470,7 +470,8 @@ impl RTree {
                 // Вставляем новую запись
                 all_entries.push(entry);
 
-                // Если не нужно делить — просто возвращаем обратно и обновляем bbox
+                // Если не нужно делить — просто возвращаем обратно и обновляем
+                // bbox
                 if all_entries.len() <= MAX_ENTRIES {
                     if let RTreeNode::Leaf { entries, .. } = node {
                         *entries = all_entries;
@@ -525,7 +526,8 @@ impl RTree {
                     }
                 }
 
-                // Положим первую группу обратно в узел и создадим новый узел для второй
+                // Положим первую группу обратно в узел и создадим новый узел
+                // для второй
                 if let RTreeNode::Leaf { entries, .. } = node {
                     *entries = group1;
                 }
@@ -548,7 +550,8 @@ impl RTree {
 
             // ---- ВНУТРЕННИЙ ----
             RTreeNode::Internal { children, .. } => {
-                // Сначала вычисляем лучший ребёнок по текущим children (пока они ещё доступны)
+                // Сначала вычисляем лучший ребёнок по текущим children (пока
+                // они ещё доступны)
                 let best_idx = Self::choose_subtree(children, &entry);
 
                 // Берём владение над вектором children
@@ -558,7 +561,8 @@ impl RTree {
                     unreachable!()
                 };
 
-                // Рекурсивно вставляем в выбранного ребёнка (old_children — owned)
+                // Рекурсивно вставляем в выбранного ребёнка (old_children —
+                // owned)
                 let split_child = Self::insert_recursive(&mut old_children[best_idx], entry);
 
                 if let Some(new_child) = split_child {
@@ -576,7 +580,8 @@ impl RTree {
                     return None;
                 }
 
-                // Split internal: извлекаем два seed'а (удаляем больший индекс первым)
+                // Split internal: извлекаем два seed'а (удаляем больший индекс
+                // первым)
                 let (seed1, seed2) = Self::pick_seeds_internal(&old_children);
 
                 let (first_child, second_child) = if seed1 > seed2 {
@@ -928,7 +933,8 @@ impl RTree {
         let mut results: BinaryHeap<ResultItem> = BinaryHeap::new();
 
         while let Some(item) = pq.pop() {
-            // Pruning: если текущая дистанция больше k-го результата, пропускаем
+            // Pruning: если текущая дистанция больше k-го результата,
+            // пропускаем
             if results.len() >= k {
                 // peek даёт самый далёкий в настоящий момент (max-heap)
                 if item.dist > results.peek().unwrap().dist {

@@ -567,7 +567,8 @@ mod tests {
         assert!(user.check_idx(cat_read, lookup_cmd_idx("wharever")));
         assert!(user.check_idx(cat_write, lookup_cmd_idx("any")));
         assert!(user.check_idx(cat_admin, lookup_cmd_idx("config")));
-        // команды: незнакомая команда idx == None — но по категориям всё разрешено.
+        // команды: незнакомая команда idx == None — но по категориям всё
+        // разрешено.
         assert!(user.check_idx(cat_read, lookup_cmd_idx("randomcmd")));
         assert!(user.check_idx(cat_write, lookup_cmd_idx("randomcmd")));
         assert!(user.check_idx(cat_admin, lookup_cmd_idx("randomcmd")));
@@ -596,7 +597,8 @@ mod tests {
         let cat_read = parse_category("read");
         let cat_write = parse_category("write");
 
-        // read-команды любые (lookup_cmd_idx("kin") == None → проверка по категории)
+        // read-команды любые (lookup_cmd_idx("kin") == None → проверка по
+        // категории)
         assert!(u.check_idx(cat_read, lookup_cmd_idx("kin")));
         // write-команды не из списка
         assert!(!u.check_idx(cat_write, lookup_cmd_idx("kin")));

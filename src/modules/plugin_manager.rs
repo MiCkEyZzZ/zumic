@@ -297,7 +297,8 @@ mod tests {
     #[test]
     fn test_manager_add_and_init_native() {
         let mut manager = Manager::new();
-        let mut registry = CommandRegistry::new(); // Assumes a `new` method exists.
+        let mut registry = CommandRegistry::new(); // Assumes a `new` method
+                                                   // exists.
         let mut ctx = DbContext::new_inmemory();
         let dummy = Box::new(DummyModule::new());
 

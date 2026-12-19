@@ -360,9 +360,9 @@ impl<const P: usize, H: HllHasher> Hll<P, H> {
         (index, rho)
     }
 
-    // NOTE: методы `get_register` и `set_register` в данный момент не используются.
-    // Они сохранены как внутренние всп. ф-ии для возможной унификации логики
-    // доступа к Sparse/Dense в будущем.
+    // NOTE: методы `get_register` и `set_register` в данный момент не
+    // используются. Они сохранены как внутренние всп. ф-ии для возможной
+    // унификации логики доступа к Sparse/Dense в будущем.
 
     /// Reads the 6-bit register at `index`.
     #[allow(dead_code)]
@@ -746,8 +746,8 @@ mod tests {
         let estimate = hll.estimate_cardinality();
         let error = (estimate - expected).abs() / expected;
 
-        // The standard HLL error is approximately 1.04 / sqrt(m), or 0.81% for m =
-        // 16384. Verify that the estimation error remains within 5%.
+        // The standard HLL error is approximately 1.04 / sqrt(m), or 0.81% for
+        // m = 16384. Verify that the estimation error remains within 5%.
         assert!(
             error < 0.05,
             "Error: {:.2}%, estimate: {}",

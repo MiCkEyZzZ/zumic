@@ -33,7 +33,8 @@ fn sparse_hll_strategy() -> impl Strategy<Value = Hll> {
 // Генератор HLL с большим количеством элементов (dense)
 fn dense_hll_strategy() -> impl Strategy<Value = Hll> {
     element_vec_strategy().prop_map(|elements| {
-        let mut hll = Hll::with_threshold(100); // Низкий порог для быстрой конверсии
+        let mut hll = Hll::with_threshold(100); // Низкий порог для быстрой
+                                                // конверсии
         for elem in elements {
             hll.add(&elem);
         }

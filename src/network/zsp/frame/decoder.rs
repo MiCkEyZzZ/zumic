@@ -23,6 +23,9 @@ pub const MAX_BULK_LENGTH: usize = 512 * 1024 * 1024;
 /// Maximum permitted array nesting depth (32 levels).
 pub const MAX_ARRAY_DEPTH: usize = 32;
 
+/// Maximum number of elements/pairs in container frames.
+pub const MAX_CONTAINER_LEN: usize = 1024 * 1024;
+
 /// Represents the incremental state of a ZSP decoder.
 #[derive(Debug)]
 pub enum ZspDecodeState<'a> {
@@ -475,7 +478,12 @@ impl<'a> ZspDecoder<'a> {
             -1 | 0 => Ok(Some(ZspFrame::Array(Vec::new()))),
             len if len > 0 => {
                 let len = usize::try_from(len).expect("length must be non-negative");
-                let mut items = Vec::with_capacity(len);
+                if len > MAX_CONTAINER_LEN {
+                    return Err(ZspDecodeError::InvalidData(format!(
+                        "Array length too large ({len} > {MAX_CONTAINER_LEN})"
+                    )));
+                }
+                let mut items = Vec::with_capacity(len.min(4096));
                 let mut remaining = len;
 
                 while remaining > 0 {
@@ -533,7 +541,12 @@ impl<'a> ZspDecoder<'a> {
             0 => Ok(Some(ZspFrame::Map(HashMap::new()))),
             len if len > 0 => {
                 let len = usize::try_from(len).expect("length must be non-negative");
-                let mut items = HashMap::with_capacity(len);
+                if len > MAX_CONTAINER_LEN {
+                    return Err(ZspDecodeError::InvalidData(format!(
+                        "Dictionary length too large ({len} > {MAX_CONTAINER_LEN})"
+                    )));
+                }
+                let mut items = HashMap::with_capacity(len.min(4096));
                 let mut remaining = len;
                 let mut pending_key = None;
 
@@ -616,7 +629,12 @@ impl<'a> ZspDecoder<'a> {
             0 => Ok(Some(ZspFrame::Set(HashSet::new()))),
             len if len > 0 => {
                 let len = usize::try_from(len).expect("length must be non-negative");
-                let mut items = HashSet::with_capacity(len);
+                if len > MAX_CONTAINER_LEN {
+                    return Err(ZspDecodeError::InvalidData(format!(
+                        "Set length too large ({len} > {MAX_CONTAINER_LEN})"
+                    )));
+                }
+                let mut items = HashSet::with_capacity(len.min(4096));
                 let mut remaining = len;
 
                 if let Some(set) = self.continue_set(slice, &mut items, &mut remaining)? {
@@ -669,7 +687,12 @@ impl<'a> ZspDecoder<'a> {
             0 => Ok(Some(ZspFrame::Push(Vec::new()))),
             len if len > 0 => {
                 let len = usize::try_from(len).expect("length must be non-negative");
-                let mut items = Vec::with_capacity(len);
+                if len > MAX_CONTAINER_LEN {
+                    return Err(ZspDecodeError::InvalidData(format!(
+                        "Push length too large ({len} > {MAX_CONTAINER_LEN})"
+                    )));
+                }
+                let mut items = Vec::with_capacity(len.min(4096));
                 let mut remaining = len;
 
                 if let Some(push) = self.continue_push(slice, &mut items, &mut remaining)? {
@@ -722,7 +745,12 @@ impl<'a> ZspDecoder<'a> {
             -1 | 0 => Ok(Some(ZspFrame::ZSet(Vec::new()))),
             len if len > 0 => {
                 let len = usize::try_from(len).expect("length must be non-negative");
-                let mut items = Vec::with_capacity(len);
+                if len > MAX_CONTAINER_LEN {
+                    return Err(ZspDecodeError::InvalidData(format!(
+                        "ZSet length too large ({len} > {MAX_CONTAINER_LEN})"
+                    )));
+                }
+                let mut items = Vec::with_capacity(len.min(4096));
                 let mut pending_member = None;
                 let mut remaining = len;
 
@@ -896,7 +924,8 @@ mod tests {
     #[test]
     fn test_single_item_dictionary() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%1\r\n+key\r\n+value\r\n".to_vec(); // A single key-value pair.
+        let data = b"%1\r\n+key\r\n+value\r\n".to_vec(); // A single key-value
+                                                         // pair.
         let mut slice = data.as_slice();
         let frame = decoder.decode(&mut slice).unwrap().unwrap();
 
@@ -936,7 +965,8 @@ mod tests {
     #[test]
     fn test_invalid_dictionary_key() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%1\r\n-err\r\n+value\r\n".to_vec(); // Error: the key must be a string.
+        let data = b"%1\r\n-err\r\n+value\r\n".to_vec(); // Error: the key must
+                                                         // be a string.
         let mut slice = data.as_slice();
         let result = decoder.decode(&mut slice);
         assert!(result.is_err());
@@ -945,7 +975,9 @@ mod tests {
     #[test]
     fn test_incomplete_dictionary() {
         let mut decoder = ZspDecoder::new();
-        let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Not enough data for the second entry.
+        let data = b"%2\r\n+key1\r\n+value1\r\n".to_vec(); // Not enough data
+                                                           // for the second
+                                                           // entry.
         let mut slice = data.as_slice();
         let result = decoder.decode(&mut slice);
         assert!(matches!(result, Ok(None))); // Expect Ok(None).

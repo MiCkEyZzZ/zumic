@@ -309,7 +309,8 @@ impl AdvancedRebalancer {
         // Plan migrations from overloaded to underloaded shards
         for (overloaded_shard, _) in overloaded.iter().take(self.config.migration_batch_size / 2) {
             for (underloaded_shard, _) in underloaded.iter().take(2) {
-                // Find slots to migrate (simplified - would use actual slot analysis)
+                // Find slots to migrate (simplified - would use actual slot
+                // analysis)
                 for slot in 0..100 {
                     // Simplified range
                     if self.slot_manager.get_slot_shard(slot) == Some(*overloaded_shard) {

@@ -112,8 +112,9 @@ impl ZspEncoder {
                 }
                 Ok(out)
             }
-            // ZSP: Map (Dictionary) - %2\r\n+key1\r\n+val1\r\n+key2\r\n+val2\r\n
-            // Empty maps are %0\r\n; keys are encoded as bulk strings.
+            // ZSP: Map (Dictionary) -
+            // %2\r\n+key1\r\n+val1\r\n+key2\r\n+val2\r\n Empty maps are %0\r\n;
+            // keys are encoded as bulk strings.
             ZspFrame::Map(ref items) => {
                 if items.is_empty() {
                     // Return an empty map for an empty dictionary.
@@ -163,7 +164,8 @@ impl ZspEncoder {
                 let mut out = format!("^{}\r\n", entries.len()).into_bytes();
 
                 for (member, score) in entries {
-                    // Encode the member as a bulk string, which is safer than a simple string.
+                    // Encode the member as a bulk string, which is safer than a
+                    // simple string.
                     let member_bytes = member.as_bytes();
                     out.extend(format!("${}\r\n", member_bytes.len()).into_bytes());
                     out.extend(member_bytes);
