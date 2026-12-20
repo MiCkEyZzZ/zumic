@@ -1,4 +1,7 @@
-//! Shared lookup tables for bitmap operations.
+//! Shared lookup tables and limits for bitmap operations.
+
+/// Maximum bitmap size in bytes.
+pub const MAX_BITMAP_BYTES: usize = 100 * 1024 * 1024;
 
 /// Lookup table mapping each byte value (`0..=255`) to its number of set bits.
 pub const BIT_COUNT_TABLE: [u8; 256] = [
