@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `FieldOffset`, `FieldOp`, and `FieldStore`/`BitIo` access for
     reading/writing integer fields in bitmap storage.
   - Added `get_field` / `set_field` / `incr_field` / `decr_field` (and
-    corresponding `Bitmap` methods) for reading, writing, and
+    corresponding bitmap methods) for reading, writing, and
     incrementing/decrementing signed and unsigned bit fields (1..=64 bits) with
     big/little-endian decoding, offset/alignment validation, and
     `WRAP`/`SAT`/`FAIL` overflow handling.
@@ -23,8 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `GET`/`SET`/`INCRBY`/`OVERFLOW` operation sequences, including slot offsets
     (`#N`) and `FAIL` overflow replies.
   - Extended bit-field support to `CompressedBitmap` and `AdaptiveBitmap`.
+  - Enforced little-endian field layout only for byte-aligned fields whose
+    width is a multiple of 8.
+  - Added bitmap growth size-limit validation (`MAX_BITMAP_BYTES`) before
+    allocation for bit-field writes.
   - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
-    width/type, out-of-range offsets, alignment violations, and overflow.
+    width/type, out-of-range offsets, alignment/layout violations, overflow,
+    and bitmap-too-large growth.
 
 ## [v0.6.0] - 2026-12-19
 
