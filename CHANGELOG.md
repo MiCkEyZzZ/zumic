@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
     width/type, out-of-range offsets, alignment/layout violations, overflow,
     and bitmap-too-large growth.
+  - Initial advanced bitwise operations (`src/database/bitmap/bitmap_ops.rs`):
+    - Added `BitOp` (`And`/`Or`/`Xor`/`Not`) and `LengthMode`
+      (`Native`/`Longest`) with `bitop()` over any number of bitmaps;
+      `Not` accepts exactly one operand and result size is checked against
+      `MAX_BITMAP_BYTES`.
+    - Added an optional `parallel` cargo feature (optional `rayon`
+      dependency) with a chunked parallel path for large bitmaps; results
+      match the sequential implementation.
+    - Added `OpsError` for invalid operand counts, oversized results, and
+      bit-pattern validation.
 
 ## [v0.6.0] - 2026-12-19
 

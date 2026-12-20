@@ -47,6 +47,44 @@ pub enum FieldError {
     Overflow,
 }
 
+/// Errors of the operations in this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpsError {
+    /// No input bitmaps were given
+    NoInputs,
+
+    /// `NOT` takes exactly one operand
+    NotRequiresOneInput {
+        /// Number of operands that were given
+        inputs: usize,
+    },
+
+    /// The result would be longer than the bitmap size limit
+    ResultTooLarge {
+        /// Required size in bytes
+        requested_bytes: usize,
+
+        /// Maximum allowed size in bytes
+        limit_bytes: usize,
+    },
+
+    /// A pattern must contain at least one bit
+    EmptyPattern,
+
+    /// A pattern claims more bits than the supplied bytes hold
+    PatternTooLong {
+        /// Requested number of bits
+        requested_bits: usize,
+
+        /// Bits available in the supplied bytes
+        available_bits: usize,
+    },
+
+    /// A pattern string contains characters other than `0`, `1` and `_`, or a
+    /// numeric pattern has an unsupported width
+    InvalidPattern,
+}
+
 impl fmt::Display for FieldError {
     fn fmt(
         &self,
@@ -75,4 +113,36 @@ impl fmt::Display for FieldError {
     }
 }
 
+impl fmt::Display for OpsError {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        match self {
+            Self::NoInputs => write!(f, "at least one input bitmap is required"),
+            Self::NotRequiresOneInput { inputs } => {
+                write!(f, "NOT takes exactly one operand, got {inputs}")
+            }
+            Self::ResultTooLarge {
+                requested_bytes,
+                limit_bytes,
+            } => write!(
+                f,
+                "result would be {requested_bytes} bytes, limit is {limit_bytes} bytes"
+            ),
+            Self::EmptyPattern => write!(f, "pattern must contain at least one bit"),
+            Self::PatternTooLong {
+                requested_bits,
+                available_bits,
+            } => write!(
+                f,
+                "pattern needs {requested_bits} bits but only {available_bits} are available"
+            ),
+            Self::InvalidPattern => write!(f, "invalid bit pattern"),
+        }
+    }
+}
+
 impl std::error::Error for FieldError {}
+
+impl std::error::Error for OpsError {}

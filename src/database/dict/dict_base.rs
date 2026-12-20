@@ -1,13 +1,4 @@
 //! Core dictionary (hash table) implementation.
-//!
-//! Provides [`Dict`], a hash table with incremental rehashing, automatic
-//! growth/shrink, pluggable hashing, and an
-//! [`Entry`](crate::database::entry::Entry) API for in-place mutation.
-//!
-//! The dictionary keeps two tables: `ht[0]` is the primary table and `ht[1]` is
-//! used as the destination while a rehash is in progress. Rehashing moves a
-//! bounded number of entries per operation so that no single call performs the
-//! full migration.
 
 use std::{
     fmt::{self, Debug},
@@ -105,9 +96,6 @@ impl<K, V> DictNode<K, V> {
 
 impl<K, V> HashTable<K, V> {
     /// Creates a table with capacity for `cap` buckets.
-    ///
-    /// The capacity is rounded up to a power of two (at least
-    /// [`INITIAL_SIZE`]). A `cap` of zero produces an uninitialized table.
     fn with_capacity(cap: usize) -> Self {
         if cap == 0 {
             return HashTable {
@@ -119,6 +107,7 @@ impl<K, V> HashTable<K, V> {
 
         let sz = cap.next_power_of_two().max(INITIAL_SIZE);
         let mut buckets = Vec::with_capacity(sz);
+
         buckets.resize_with(sz, || None);
 
         HashTable {
@@ -389,7 +378,6 @@ where
 
         let hash = self.make_hash(&key);
         let rehashing = self.is_rehashing();
-
         let ht_ptr = self.ht.as_mut_ptr();
 
         unsafe {
@@ -745,6 +733,7 @@ where
 
                 let hash = hasher.hash_one(&e.key);
                 let slot = (hash as usize) & new_table.size_mask;
+
                 e.next = new_table.buckets[slot].take();
                 new_table.buckets[slot] = Some(e);
                 new_table.used += 1;
