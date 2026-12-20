@@ -2,7 +2,13 @@
 
 use std::str::FromStr;
 
-use crate::{database::error::FieldError, Bitmap};
+use crate::{
+    database::{
+        bitmap_compressed::{AdaptiveBitmap, CompressedBitmap, Repr},
+        error::FieldError,
+    },
+    Bitmap,
+};
 
 macro_rules! impl_field_methods {
     ($t:ty) => {
@@ -52,6 +58,19 @@ macro_rules! impl_field_methods {
             ) -> Result<i128, FieldError> {
                 incr_field(self, offset, ty, delta, overflow, opts)
             }
+
+            /// Runs a `BITFIELD` command; see [`bitfield`].
+            ///
+            /// # Errors
+            ///
+            /// - [`FieldError`].
+            pub fn bitfield(
+                &mut self,
+                ops: &[FieldOp],
+                opts: FieldOptions,
+            ) -> Result<Vec<Option<i128>>, FieldError> {
+                bitfield(self, ops, opts)
+            }
         }
     };
 }
@@ -71,6 +90,22 @@ pub trait FieldStore {
         &mut self,
         byte: usize,
         data: &[u8],
+    );
+}
+
+/// Bit-level access used by stores that cannot be patched byte-wise.
+pub trait BitIo {
+    /// Returns the bit value at `offset`.
+    fn bit(
+        &self,
+        offset: usize,
+    ) -> bool;
+
+    /// Sets the bit at `offset` to `value`.
+    fn put(
+        &mut self,
+        offset: usize,
+        value: bool,
     );
 }
 
@@ -114,6 +149,56 @@ pub enum Overflow {
 
     /// Leave the field untouched and report [`FieldError::Overflow`].
     Fail,
+}
+
+/// Field position: a bit offset, or a slot index `#N`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldOffset {
+    /// Absolute bit offset
+    Bit(usize),
+
+    /// `n * width` bits.
+    Slot(usize),
+}
+
+/// One step of a [`bitfield`] command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldOp {
+    /// Reads a field
+    Get {
+        /// Field type
+        ty: FieldType,
+
+        /// Field type
+        offset: FieldOffset,
+    },
+
+    /// Writes a field and returns the old value
+    Set {
+        /// Field type
+        ty: FieldType,
+
+        /// Field position
+        offset: FieldOffset,
+
+        /// New value
+        value: i128,
+    },
+
+    /// Adds `delta` (negative for decrement) and returns the new value
+    IncrBy {
+        /// Field type
+        ty: FieldType,
+
+        /// Field position
+        offset: FieldOffset,
+
+        /// Signed increment
+        delta: i128,
+    },
+
+    /// Sets the overflow mode of the following `Set` and `IncrBy` steps
+    Overflow(Overflow),
 }
 
 /// Integer type of a field: signedness and width in bits.
@@ -231,6 +316,25 @@ impl FieldType {
     }
 }
 
+impl FieldOffset {
+    /// Resolves to an absolute bit offset for a field of `width` bits.
+    ///
+    /// # Errors
+    ///
+    /// - [`FieldError::OffsetOutOfRange`]
+    pub fn resolve(
+        self,
+        width: u8,
+    ) -> Result<usize, FieldError> {
+        match self {
+            Self::Bit(bit) => Ok(bit),
+            Self::Slot(n) => n
+                .checked_mul(usize::from(width))
+                .ok_or(FieldError::OffsetOutOfRange),
+        }
+    }
+}
+
 impl FromStr for FieldType {
     type Err = FieldError;
 
@@ -277,6 +381,79 @@ impl FieldStore for Bitmap {
         }
 
         self.bytes[byte..end].copy_from_slice(data);
+    }
+}
+
+impl FieldStore for CompressedBitmap {
+    fn read_window(
+        &self,
+        byte: usize,
+        out: &mut [u8],
+    ) {
+        self.read_bytes(byte, out);
+    }
+
+    fn write_window(
+        &mut self,
+        byte: usize,
+        data: &[u8],
+    ) {
+        write_bits_diff(self, byte, data);
+    }
+}
+
+impl BitIo for CompressedBitmap {
+    fn bit(
+        &self,
+        offset: usize,
+    ) -> bool {
+        self.get_bit(offset)
+    }
+
+    fn put(
+        &mut self,
+        offset: usize,
+        value: bool,
+    ) {
+        self.set_bit(offset, value);
+    }
+}
+
+impl FieldStore for AdaptiveBitmap {
+    fn read_window(
+        &self,
+        byte: usize,
+        out: &mut [u8],
+    ) {
+        match &self.repr {
+            Repr::Dense(dense) => dense.read_window(byte, out),
+            Repr::Compressed(packed) => packed.read_bytes(byte, out),
+        }
+    }
+
+    fn write_window(
+        &mut self,
+        byte: usize,
+        data: &[u8],
+    ) {
+        write_bits_diff(self, byte, data);
+    }
+}
+
+impl BitIo for AdaptiveBitmap {
+    fn bit(
+        &self,
+        offset: usize,
+    ) -> bool {
+        self.get_bit(offset)
+    }
+
+    fn put(
+        &mut self,
+        offset: usize,
+        value: bool,
+    ) {
+        self.set_bit(offset, value);
     }
 }
 
@@ -351,6 +528,57 @@ pub fn decr_field<S: FieldStore + ?Sized>(
     incr_field(store, offset, ty, delta.saturating_neg(), overflow, opts)
 }
 
+/// Runs a `BITFIELD` command.
+///
+/// # Errors
+///
+/// - Range or alignment errors of any step.
+pub fn bitfield<S: FieldStore + ?Sized>(
+    store: &mut S,
+    ops: &[FieldOp],
+    opts: FieldOptions,
+) -> Result<Vec<Option<i128>>, FieldError> {
+    for op in ops {
+        match *op {
+            FieldOp::Get { ty, offset }
+            | FieldOp::Set { ty, offset, .. }
+            | FieldOp::IncrBy { ty, offset, .. } => {
+                validate(offset.resolve(ty.width)?, ty, opts)?;
+            }
+            FieldOp::Overflow(_) => {}
+        }
+    }
+
+    let mut mode = Overflow::Wrap;
+    let mut replies = Vec::new();
+
+    for op in ops {
+        let reply = match *op {
+            FieldOp::Overflow(next) => {
+                mode = next;
+                continue;
+            }
+            FieldOp::Get { ty, offset } => {
+                Ok(get_inner(store, offset.resolve(ty.width)?, ty, opts))
+            }
+            FieldOp::Set { ty, offset, value } => {
+                set_inner(store, offset.resolve(ty.width)?, ty, value, mode, opts)
+            }
+            FieldOp::IncrBy { ty, offset, delta } => {
+                incr_inner(store, offset.resolve(ty.width)?, ty, delta, mode, opts)
+            }
+        };
+
+        replies.push(match reply {
+            Ok(value) => Some(value),
+            Err(FieldError::Overflow) => None,
+            Err(e) => return Err(e),
+        });
+    }
+
+    Ok(replies)
+}
+
 const fn mask(width: u32) -> u64 {
     if width >= 64 {
         u64::MAX
@@ -385,6 +613,32 @@ const fn encode(
     ]);
 
     raw & mask(ty.width as u32)
+}
+
+/// Writes only the bits that changed, then touches the last bit so the logical
+/// length covers the window, exactly like the dense `resize`. Going through
+/// `set_bit` keeps the adaptive switching and the container rebalancing.
+fn write_bits_diff<S: BitIo>(
+    store: &mut S,
+    byte: usize,
+    data: &[u8],
+) {
+    let base = byte * 8;
+
+    for (i, &b) in data.iter().enumerate() {
+        for k in 0..8 {
+            let new = (b >> (7 - k)) & 1 == 1;
+            let pos = base + i * 8 + k;
+
+            if store.bit(pos) != new {
+                store.put(pos, new);
+            }
+        }
+    }
+
+    if let Some(&last) = data.last() {
+        store.put(base + data.len() * 8 - 1, last & 1 == 1);
+    }
 }
 
 fn get_inner<S: FieldStore + ?Sized>(
@@ -626,6 +880,8 @@ fn validate(
 }
 
 impl_field_methods!(Bitmap);
+impl_field_methods!(CompressedBitmap);
+impl_field_methods!(AdaptiveBitmap);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Tests
@@ -634,7 +890,10 @@ impl_field_methods!(Bitmap);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Bitmap;
+    use crate::{
+        database::bitmap_compressed::{AdaptiveBitmap, CompressedBitmap},
+        Bitmap,
+    };
 
     const BIG: FieldOptions = FieldOptions {
         endian: Endianness::Big,
@@ -713,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn test_get_matches_reference_for_all_width() {
+    fn test_get_matches_reference_for_all_widths() {
         let bm = dense(random_bytes(5, 32));
 
         for width in 1..=64u8 {
@@ -906,6 +1165,82 @@ mod tests {
     }
 
     #[test]
+    fn test_redis_bitfield_overflow_example() {
+        let mut bm = Bitmap::new();
+        let u2 = FieldType::new(false, 2).unwrap();
+        let ops = [
+            FieldOp::IncrBy {
+                ty: u2,
+                offset: FieldOffset::Bit(100),
+                delta: 1,
+            },
+            FieldOp::Overflow(Overflow::Sat),
+            FieldOp::IncrBy {
+                ty: u2,
+                offset: FieldOffset::Bit(102),
+                delta: 1,
+            },
+        ];
+        let expected = [[1, 1], [2, 2], [3, 3], [0, 3]];
+
+        for pair in expected {
+            let replies = bm.bitfield(&ops, BIG).unwrap();
+
+            assert_eq!(replies, vec![Some(pair[0]), Some(pair[1])]);
+        }
+    }
+
+    #[test]
+    fn test_bitfield_fail_replies_none_and_continues() {
+        let mut bm = Bitmap::new();
+        let ops = [
+            FieldOp::Overflow(Overflow::Fail),
+            FieldOp::Set {
+                ty: FieldType::U8,
+                offset: FieldOffset::Slot(0),
+                value: 300,
+            },
+            FieldOp::Set {
+                ty: FieldType::U8,
+                offset: FieldOffset::Slot(1),
+                value: 7,
+            },
+            FieldOp::Get {
+                ty: FieldType::U8,
+                offset: FieldOffset::Slot(1),
+            },
+        ];
+
+        assert_eq!(
+            bitfield(&mut bm, &ops, BIG),
+            Ok(vec![None, Some(0), Some(7)])
+        );
+        assert_eq!(bm.bytes, [0, 7]);
+    }
+
+    #[test]
+    fn test_invalid_step_leaves_bitmap_untouched() {
+        let mut bm = Bitmap::new();
+        let ops = [
+            FieldOp::Set {
+                ty: FieldType::U8,
+                offset: FieldOffset::Bit(0),
+                value: 1,
+            },
+            FieldOp::Get {
+                ty: FieldType::U8,
+                offset: FieldOffset::Bit(usize::MAX),
+            },
+        ];
+
+        assert_eq!(
+            bitfield(&mut bm, &ops, BIG),
+            Err(FieldError::OffsetOutOfRange)
+        );
+        assert!(bm.bytes.is_empty());
+    }
+
+    #[test]
     fn test_alignment_validation() {
         let slot = FieldOptions {
             alignment: Alignment::Slot,
@@ -962,5 +1297,63 @@ mod tests {
         assert_eq!("x8".parse::<FieldType>(), Err(FieldError::InvalidType));
         assert_eq!("u".parse::<FieldType>(), Err(FieldError::InvalidType));
         assert_eq!("".parse::<FieldType>(), Err(FieldError::InvalidType));
+    }
+
+    #[test]
+    fn test_all_stores_agree_on_random_operations() {
+        for seed in 1..=3u64 {
+            let mut state = seed * 7919;
+            let mut a = Bitmap::new();
+            let mut b = CompressedBitmap::new();
+            let mut c = AdaptiveBitmap::new();
+
+            for _ in 0..400 {
+                let width = 1 + (next(&mut state) % 64) as u8;
+                let ty = FieldType::new(next(&mut state).is_multiple_of(2), width).unwrap();
+                let offset = (next(&mut state) % 200_000) as usize;
+                let value = i128::from(next(&mut state).cast_signed());
+                let delta = i128::from((next(&mut state) % 2000).cast_signed()) - 1000;
+                let overflow = match next(&mut state) % 3 {
+                    0 => Overflow::Wrap,
+                    1 => Overflow::Sat,
+                    _ => Overflow::Fail,
+                };
+                let opts = if next(&mut state).is_multiple_of(2) {
+                    BIG
+                } else {
+                    LITTLE
+                };
+
+                if next(&mut state).is_multiple_of(2) {
+                    let r = a.set_field(offset, ty, value, overflow, opts);
+
+                    assert_eq!(b.set_field(offset, ty, value, overflow, opts), r);
+                    assert_eq!(c.set_field(offset, ty, value, overflow, opts), r);
+                } else {
+                    let r = a.incr_field(offset, ty, delta, overflow, opts);
+
+                    assert_eq!(b.incr_field(offset, ty, delta, overflow, opts), r);
+                    assert_eq!(c.incr_field(offset, ty, delta, overflow, opts), r);
+                }
+
+                assert_eq!(b.get_field(offset, ty, opts), a.get_field(offset, ty, opts));
+            }
+
+            assert_eq!(b.to_dense().bytes, a.bytes);
+            assert_eq!(b.byte_len(), a.bytes.len());
+            assert_eq!(c.bitcount(0, usize::MAX), a.bitcount_all());
+        }
+    }
+
+    #[test]
+    fn test_adaptive_far_field_stays_compressed() {
+        let mut bm = AdaptiveBitmap::new();
+
+        bm.set_field(1 << 30, FieldType::U16, 0xABCD, Overflow::Fail, BIG)
+            .unwrap();
+
+        assert!(bm.is_compressed());
+        assert_eq!(bm.get_field(1 << 30, FieldType::U16, BIG), Ok(0xABCD));
+        assert!(bm.stats().memory_bytes < 1024);
     }
 }

@@ -11,17 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **database/bitmap**
   - Added bitmap bit-field operations (`src/database/bitmap/bitmap_field.rs`):
-    `FieldType`, `FieldOptions`, `Endianness`/`Alignment`, `Overflow`, and
-    `FieldStore` window access for reading/writing integer fields in bitmap
-    storage.
-  - Added `get_field` / `Bitmap::get_field` for reading signed and unsigned
-    bit fields (1..=64 bits) with big/little-endian decoding and
-    offset/alignment validation.
-  - Added `set_field` / `Bitmap::set_field` for writing bit fields with
-    `WRAP`/`SAT`/`FAIL` overflow handling, returning the previous field value.
-  - Added `incr_field` / `decr_field` (and `Bitmap::incr_field`) for
-    incrementing/decrementing bit fields with overflow handling, returning the
-    new field value.
+    `FieldType`, `FieldOptions`, `Endianness`/`Alignment`, `Overflow`,
+    `FieldOffset`, `FieldOp`, and `FieldStore`/`BitIo` access for
+    reading/writing integer fields in bitmap storage.
+  - Added `get_field` / `set_field` / `incr_field` / `decr_field` (and
+    corresponding `Bitmap` methods) for reading, writing, and
+    incrementing/decrementing signed and unsigned bit fields (1..=64 bits) with
+    big/little-endian decoding, offset/alignment validation, and
+    `WRAP`/`SAT`/`FAIL` overflow handling.
+  - Added `bitfield` / `Bitmap::bitfield` for executing BITFIELD-style
+    `GET`/`SET`/`INCRBY`/`OVERFLOW` operation sequences, including slot offsets
+    (`#N`) and `FAIL` overflow replies.
+  - Extended bit-field support to `CompressedBitmap` and `AdaptiveBitmap`.
   - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
     width/type, out-of-range offsets, alignment violations, and overflow.
 
