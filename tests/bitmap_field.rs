@@ -5,8 +5,8 @@ use zumic::{
         bitmap::error::FieldError,
         bitmap_compressed::{AdaptiveBitmap, CompressedBitmap},
         bitmap_field::{
-            bitfield, decr_field, get_field, incr_field, set_field, Alignment, Endianness,
-            FieldOffset, FieldOp, FieldOptions, FieldType, Overflow, MAX_FIELD_END_BITS,
+            bitfield, decr_field, incr_field, Alignment, Endianness, FieldOffset, FieldOp,
+            FieldOptions, FieldType, Overflow, MAX_FIELD_END_BITS,
         },
     },
     Bitmap,
