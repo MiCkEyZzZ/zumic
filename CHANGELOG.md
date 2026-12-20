@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     offset/alignment validation.
   - Added `set_field` / `Bitmap::set_field` for writing bit fields with
     `WRAP`/`SAT`/`FAIL` overflow handling, returning the previous field value.
+  - Added `incr_field` / `decr_field` (and `Bitmap::incr_field`) for
+    incrementing/decrementing bit fields with overflow handling, returning the
+    new field value.
   - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
     width/type, out-of-range offsets, alignment violations, and overflow.
 

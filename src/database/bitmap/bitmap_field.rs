@@ -36,6 +36,22 @@ macro_rules! impl_field_methods {
             ) -> Result<i128, FieldError> {
                 set_field(self, offset, ty, value, overflow, opts)
             }
+
+            /// Adds to a field and returns the new value; see [`incr_field`].
+            ///
+            /// # Errors
+            ///
+            /// See [`FieldError`].
+            pub fn incr_field(
+                &mut self,
+                offset: usize,
+                ty: FieldType,
+                delta: i128,
+                overflow: Overflow,
+                opts: FieldOptions,
+            ) -> Result<i128, FieldError> {
+                incr_field(self, offset, ty, delta, overflow, opts)
+            }
         }
     };
 }
@@ -300,6 +316,41 @@ pub fn set_field<S: FieldStore + ?Sized>(
     set_inner(store, offset, ty, value, overflow, opts)
 }
 
+/// Adds `delta` to a field and returns the new value. A negative `delta` is a
+/// decrement.
+///
+/// # Errors
+///
+/// Same as [`set_field`]; nothing is written on error.
+pub fn incr_field<S: FieldStore + ?Sized>(
+    store: &mut S,
+    offset: usize,
+    ty: FieldType,
+    delta: i128,
+    overflow: Overflow,
+    opts: FieldOptions,
+) -> Result<i128, FieldError> {
+    validate(offset, ty, opts)?;
+    incr_inner(store, offset, ty, delta, overflow, opts)
+}
+
+/// Subtracts [`incr_field`].
+///
+/// # Errors
+///
+/// - [`incr_field`].
+pub fn decr_field<S: FieldStore + ?Sized>(
+    store: &mut S,
+    offset: usize,
+    ty: FieldType,
+    delta: i128,
+    overflow: Overflow,
+    opts: FieldOptions,
+) -> Result<i128, FieldError> {
+    // -i128::MIN does not exist, so negate with saturation.
+    incr_field(store, offset, ty, delta.saturating_neg(), overflow, opts)
+}
+
 const fn mask(width: u32) -> u64 {
     if width >= 64 {
         u64::MAX
@@ -345,6 +396,21 @@ fn get_inner<S: FieldStore + ?Sized>(
     decode(load(store, offset, ty, opts.endian), ty)
 }
 
+fn incr_inner<S: FieldStore + ?Sized>(
+    store: &mut S,
+    offset: usize,
+    ty: FieldType,
+    delta: i128,
+    overflow: Overflow,
+    opts: FieldOptions,
+) -> Result<i128, FieldError> {
+    let current = get_inner(store, offset, ty, opts);
+    let new = add(current, delta, ty, overflow)?;
+
+    store_raw(store, offset, ty, opts.endian, encode(new, ty));
+    Ok(new)
+}
+
 fn set_inner<S: FieldStore + ?Sized>(
     store: &mut S,
     offset: usize,
@@ -376,6 +442,24 @@ fn fit(
         Overflow::Fail => Err(FieldError::Overflow),
         Overflow::Sat => Ok(if value < min { min } else { max }),
         Overflow::Wrap => Ok(decode(encode(value, ty), ty)),
+    }
+}
+
+/// `current + delta` under the overflow mode, correct even when the sum itself
+/// overflow `i128`.
+fn add(
+    current: i128,
+    delta: i128,
+    ty: FieldType,
+    overflow: Overflow,
+) -> Result<i128, FieldError> {
+    match current.checked_add(delta) {
+        Some(sum) => fit(sum, ty, overflow),
+        None => match overflow {
+            Overflow::Fail => Err(FieldError::Overflow),
+            Overflow::Sat => Ok(if delta > 0 { ty.max() } else { ty.min() }),
+            Overflow::Wrap => Ok(decode(encode(current.wrapping_add(delta), ty), ty)),
+        },
     }
 }
 
@@ -738,6 +822,48 @@ mod tests {
             Err(FieldError::Overflow)
         );
         assert_eq!(bm.bytes, before);
+    }
+
+    #[test]
+    fn test_incr_and_decr() {
+        let mut bm = Bitmap::new();
+        let u4 = FieldType::new(false, 4).unwrap();
+
+        assert_eq!(bm.incr_field(5, u4, 3, Overflow::Wrap, BIG), Ok(3));
+        assert_eq!(bm.incr_field(5, u4, 14, Overflow::Wrap, BIG), Ok(1)); // 17 mod 16
+        assert_eq!(bm.incr_field(5, u4, 100, Overflow::Sat, BIG), Ok(15));
+        assert_eq!(
+            bm.incr_field(5, u4, 1, Overflow::Fail, BIG),
+            Err(FieldError::Overflow)
+        );
+        assert_eq!(bm.get_field(5, u4, BIG), Ok(15));
+        assert_eq!(
+            super::decr_field(&mut bm, 5, u4, 20, Overflow::Sat, BIG),
+            Ok(0)
+        );
+        assert_eq!(
+            super::decr_field(&mut bm, 5, u4, 1, Overflow::Wrap, BIG),
+            Ok(15)
+        );
+    }
+
+    #[test]
+    fn test_extreme_deltas_do_not_panic() {
+        let mut bm = Bitmap::new();
+
+        for overflow in [Overflow::Wrap, Overflow::Sat, Overflow::Fail] {
+            let _ = bm.incr_field(0, FieldType::I64, i128::MAX, overflow, BIG);
+            let _ = bm.incr_field(0, FieldType::I64, i128::MIN, overflow, BIG);
+            let _ = bm.set_field(0, FieldType::U64, i128::MIN, overflow, BIG);
+        }
+
+        bm.set_field(0, FieldType::I64, i128::MAX, Overflow::Sat, BIG)
+            .unwrap();
+
+        assert_eq!(
+            bm.get_field(0, FieldType::I64, BIG),
+            Ok(i128::from(i64::MAX))
+        );
     }
 
     #[test]
