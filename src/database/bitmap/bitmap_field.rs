@@ -1237,7 +1237,7 @@ mod tests {
             bitfield(&mut bm, &ops, BIG),
             Err(FieldError::OffsetOutOfRange)
         );
-        assert!(bm.bytes.is_empty());
+        assert_eq!(bm.bytes, [] as [u8; 0]);
     }
 
     #[test]
