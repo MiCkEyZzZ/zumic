@@ -1,7 +1,4 @@
 //! Core [`HyperLogLog`] type and builder.
-//!
-//! Provides the precision-parameterized [`Hll`], its sparse/dense encoding
-//! switch, cardinality estimation, merging, and precision helpers.
 
 use serde::{Deserialize, Serialize};
 

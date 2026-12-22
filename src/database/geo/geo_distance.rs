@@ -1,8 +1,4 @@
 //! Distance calculations for geographic coordinates.
-//!
-//! Provides distance units and ellipsoid models, several algorithms
-//! (Haversine, Vincenty, great-circle, Manhattan, and Euclidean), and helpers
-//! to annotate results with estimated error and to recommend a method.
 
 use std::f64::consts::PI;
 

@@ -1,7 +1,4 @@
 //! Sparse [`HyperLogLog`] register storage.
-//!
-//! Stores only non-zero registers in a [`BTreeMap`] and tracks the threshold
-//! at which the HLL should convert to the dense representation.
 
 use std::collections::BTreeMap;
 

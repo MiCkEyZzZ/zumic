@@ -1,7 +1,4 @@
 //! R-tree spatial index for geographic entries.
-//!
-//! Provides [`BoundingBox`], an R-tree with insertion, bulk loading, range
-//! queries, and branch-and-bound k-nearest-neighbor search.
 
 use std::{cmp::Ordering, collections::BinaryHeap};
 

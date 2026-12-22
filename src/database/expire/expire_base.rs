@@ -1,7 +1,4 @@
 //! Time-to-live registry for expiring keys.
-//!
-//! [`ExpireMap`] stores per-key deadlines and lazily purges expired entries
-//! using a min-heap ordered by deadline.
 
 use std::{
     cmp::Reverse,

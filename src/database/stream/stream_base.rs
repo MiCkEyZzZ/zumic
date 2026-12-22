@@ -1,7 +1,4 @@
 //! Append-only stream of time-ordered entries.
-//!
-//! Provides [`StreamId`] identifiers, [`StreamEntry`] values, and the
-//! [`Stream`] collection with insertion, range queries, and ordered iteration.
 
 use std::{
     collections::{HashMap, VecDeque},

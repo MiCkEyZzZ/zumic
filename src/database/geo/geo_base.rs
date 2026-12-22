@@ -1,8 +1,4 @@
 //! Core geospatial types and the [`GeoSet`] collection.
-//!
-//! Provides geographic points and entries, radius and bounding-box query
-//! options, and a named member set backed by both an R-tree and geohash
-//! buckets.
 
 use std::collections::HashMap;
 

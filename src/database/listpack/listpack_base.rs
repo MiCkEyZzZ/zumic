@@ -1,9 +1,4 @@
 //! Compact byte-string list backed by a single buffer.
-//!
-//! [`ListPack`] stores variable-length elements contiguously between a moving
-//! head and tail, each prefixed with a varint length and followed by a `0xFF`
-//! terminator. Supports push/pop at both ends, indexed access, iteration, and
-//! in-place removal.
 
 /// A compact list of byte strings stored in a single contiguous buffer.
 #[derive(Clone)]

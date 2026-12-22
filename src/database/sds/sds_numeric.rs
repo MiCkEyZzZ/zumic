@@ -1,7 +1,4 @@
 //! Numeric conversions for [`Sds`].
-//!
-//! Formats integers and floats without heap allocation and parses numeric
-//! values with overflow detection.
 
 use std::fmt;
 

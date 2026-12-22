@@ -13,7 +13,7 @@ use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
 };
 
-use crate::database::entry::{Entry, OccupiedEntry, VacantEntry};
+use crate::database::dict_entry::{Entry, OccupiedEntry, VacantEntry};
 
 /// Initial table size (a power of two).
 const INITIAL_SIZE: usize = 4;

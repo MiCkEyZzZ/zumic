@@ -58,6 +58,69 @@ impl BitOp {
     }
 }
 
+impl Bitmap {
+    /// Applies `op` to any number of bitmaps; see [bitop].
+    ///
+    /// # Errors
+    ///
+    /// See [bitop].
+    pub fn bitop(
+        op: BitOp,
+        inputs: &[&Self],
+        mode: LengthMode,
+    ) -> Result<Self, OpsError> {
+        bitop(op, inputs, mode)
+    }
+
+    /// Applies `op` to `self` and `others` in place. `self` is the first
+    /// operand and keeps its allocation when it does not have to grow.
+    ///
+    /// For [`BitOp::Not`], `others` must be empty.
+    ///
+    /// # Errors
+    ///
+    /// - See [`bitop`]; `self` is untouched on error.
+    pub fn bitop_assign(
+        &mut self,
+        op: BitOp,
+        others: &[&Self],
+        mode: LengthMode,
+    ) -> Result<(), OpsError> {
+        let len = {
+            let mut slices = Vec::with_capacity(others.len() + 1);
+
+            slices.push(self.bytes.as_slice());
+            slices.extend(others.iter().map(|b| b.bytes.as_slice()));
+
+            plan(op, &slices, mode)?
+        };
+
+        self.bytes.resize(len, 0);
+
+        match op.fold() {
+            Some(fold) => {
+                for other in others {
+                    combine(&mut self.bytes, &other.bytes, fold);
+                }
+            }
+            None => {
+                for byte in &mut self.bytes {
+                    *byte = !*byte;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Inverts every bit in place.
+    pub fn not_in_place(&mut self) {
+        for byte in &mut self.bytes {
+            *byte = !*byte;
+        }
+    }
+}
+
 /// Applies `op` to any number of bitmaps and returns a new bitmap.
 ///
 /// # Errors
@@ -71,6 +134,43 @@ pub fn bitop(
     mode: LengthMode,
 ) -> Result<Bitmap, OpsError> {
     bitop_impl(op, inputs, mode, false).map(|(bitmap, _)| bitmap)
+}
+
+/// Like [`bitop`], but splits long results across threads when the `parallel`
+/// feature is enabled. Without the feature it is the same as [`bitop`].
+///
+/// # Errors
+///
+/// - Same as [`bitop`].
+pub fn bitop_parallel(
+    op: BitOp,
+    inputs: &[&Bitmap],
+    mode: LengthMode,
+) -> Result<Bitmap, OpsError> {
+    bitop_impl(op, inputs, mode, true).map(|(bitmap, _)| bitmap)
+}
+
+/// Like [`bitop`], but writes into `out` and reuses its allocation. `out` is
+/// left intouched on error.
+///
+/// # Errors
+///
+/// - Same as [`bitop`].
+pub fn bitop_into(
+    out: &mut Bitmap,
+    op: BitOp,
+    inputs: &[&Bitmap],
+    mode: LengthMode,
+) -> Result<(), OpsError> {
+    let slices: Vec<&[u8]> = inputs.iter().map(|b| b.bytes.as_slice()).collect();
+    let len = plan(op, &slices, mode)?;
+
+    out.bytes.clear();
+    out.bytes.resize(len, 0);
+
+    run(&mut out.bytes, op, &slices, false);
+
+    Ok(())
 }
 
 fn combine(
@@ -316,5 +416,150 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_native_mode_matches_operators() {
+        let mut state = 5;
+        let a = random_bitmap(&mut state, 30);
+        let b = random_bitmap(&mut state, 17);
+        let c = random_bitmap(&mut state, 42);
+
+        assert_eq!(
+            bitop(BitOp::And, &[&a, &b, &c], LengthMode::Native)
+                .unwrap()
+                .bytes,
+            (&(&a & &b) & &c).bytes
+        );
+
+        assert_eq!(
+            bitop(BitOp::Or, &[&a, &b, &c], LengthMode::Native)
+                .unwrap()
+                .bytes,
+            (&(&a | &b) | &c).bytes
+        );
+        assert_eq!(
+            bitop(BitOp::Xor, &[&a, &b, &c], LengthMode::Native)
+                .unwrap()
+                .bytes,
+            (&(&a ^ &b) ^ &c).bytes
+        );
+    }
+
+    #[test]
+    fn test_not_and_errors() {
+        let a = Bitmap {
+            bytes: vec![0b1010_0000, 0xFF],
+            strategy: None,
+        };
+
+        assert_eq!(
+            bitop(BitOp::Not, &[&a], LengthMode::Native).unwrap().bytes,
+            vec![0b0101_1111, 0x00]
+        );
+        assert_eq!(
+            bitop(BitOp::Not, &[&a, &a], LengthMode::Native),
+            Err(OpsError::NotRequiresOneInput { inputs: 2 })
+        );
+        assert_eq!(
+            bitop(BitOp::And, &[], LengthMode::Native),
+            Err(OpsError::NoInputs)
+        );
+    }
+
+    #[test]
+    fn test_single_input_is_identity() {
+        let mut state = 1;
+        let a = random_bitmap(&mut state, 20);
+
+        for op in [BitOp::And, BitOp::Or, BitOp::Xor] {
+            assert_eq!(bitop(op, &[&a], LengthMode::Native).unwrap(), a);
+        }
+    }
+
+    #[test]
+    fn test_result_size_limit_is_checked_before_allocation() {
+        let big = Bitmap {
+            bytes: vec![0u8; MAX_BITMAP_BYTES + 1],
+            strategy: None,
+        };
+
+        assert_eq!(
+            bitop(BitOp::Or, &[&big], LengthMode::Native),
+            Err(OpsError::ResultTooLarge {
+                requested_bytes: MAX_BITMAP_BYTES + 1,
+                limit_bytes: MAX_BITMAP_BYTES
+            })
+        );
+    }
+
+    #[test]
+    fn test_bitop_into_reuses_allocation_and_keeps_out_on_error() {
+        let mut state = 3;
+        let a = random_bitmap(&mut state, 100);
+        let b = random_bitmap(&mut state, 60);
+        let mut out = Bitmap {
+            bytes: Vec::with_capacity(4096),
+            strategy: None,
+        };
+        let ptr = out.bytes.as_ptr();
+
+        bitop_into(&mut out, BitOp::Xor, &[&a, &b], LengthMode::Native).unwrap();
+
+        assert_eq!(out.bytes, (&a ^ &b).bytes);
+        assert_eq!(out.bytes.as_ptr(), ptr, "allocation was not reused");
+
+        let before = out.bytes.clone();
+
+        assert_eq!(
+            bitop_into(&mut out, BitOp::Not, &[&a, &b], LengthMode::Native),
+            Err(OpsError::NotRequiresOneInput { inputs: 2 })
+        );
+        assert_eq!(out.bytes, before);
+    }
+
+    #[test]
+    fn test_in_place_matches_out_of_place() {
+        let mut state = 9;
+        let a_bitmap = random_bitmap(&mut state, 25);
+        let b_bitmap = random_bitmap(&mut state, 40);
+        let c_bitmap = random_bitmap(&mut state, 10);
+
+        for op in [BitOp::And, BitOp::Or, BitOp::Xor] {
+            for mode in [LengthMode::Native, LengthMode::Longest] {
+                let mut x = a_bitmap.clone();
+
+                x.bitop_assign(op, &[&b_bitmap, &c_bitmap], mode).unwrap();
+
+                assert_eq!(
+                    x,
+                    bitop(op, &[&a_bitmap, &b_bitmap, &c_bitmap], mode).unwrap(),
+                    "{op:?} {mode:?}"
+                );
+            }
+        }
+
+        let mut x = a_bitmap.clone();
+
+        x.bitop_assign(BitOp::Not, &[], LengthMode::Native).unwrap();
+
+        assert_eq!(
+            x,
+            bitop(BitOp::Not, &[&a_bitmap], LengthMode::Native).unwrap()
+        );
+
+        let mut x = a_bitmap.clone();
+
+        assert_eq!(
+            x.bitop_assign(BitOp::Not, &[&b_bitmap], LengthMode::Native),
+            Err(OpsError::NotRequiresOneInput { inputs: 2 })
+        );
+        assert_eq!(x, a_bitmap);
+
+        let mut y = a_bitmap.clone();
+
+        y.not_in_place();
+
+        assert_eq!(y, (!&a_bitmap));
     }
 }

@@ -1,7 +1,4 @@
 //! Geospatial data structures.
-//!
-//! Re-exports the geographic set, geohash helpers, and R-tree spatial index,
-//! and exposes module-level version and statistics helpers.
 
 pub mod geo_base;
 pub mod geo_distance;

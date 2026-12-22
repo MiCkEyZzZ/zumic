@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       (`Native`/`Longest`) with `bitop()` over any number of bitmaps;
       `Not` accepts exactly one operand and result size is checked against
       `MAX_BITMAP_BYTES`.
+    - Added `Bitmap::bitop()` / `Bitmap::bitop_assign()` / `Bitmap::not_in_place()`
+      convenience methods for out-of-place and in-place bitwise operations.
+    - Added `bitop_into()` (writes into an existing bitmap, reusing its
+      allocation) and `bitop_parallel()` (uses the chunked parallel path when
+      the `parallel` feature is enabled).
     - Added an optional `parallel` cargo feature (optional `rayon`
       dependency) with a chunked parallel path for large bitmaps; results
       match the sequential implementation.

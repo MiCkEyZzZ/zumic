@@ -1,13 +1,15 @@
 //! Segmented list with bounded segment sizes and indexed access.
-//!
-//! [`QuickList`] splits its elements across a sequence of [`VecDeque`]
-//! segments, maintaining cumulative segment offsets for `O(log n)` lookup and
-//! a small access cache for sequential reads. Supports push/pop at both ends,
-//! lazy index rebuilding, automatic segment optimization, and serde.
 
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Deserializer, Serialize};
+
+// Это гибрид двусвязанный список узлов, внутри каждого из которых находится
+// компактный Listpack.
+// Главная идея не создавать отдельный объект и отдельное выделение памяти для
+// каждого элемента списка.
+//
+// LPUSH, RPUSH, LPOP, RPOP
 
 /// Segmented list with bounded segment sizes and optimized element access.
 #[derive(Clone, Debug, Serialize, PartialEq)]
