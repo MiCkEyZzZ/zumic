@@ -1,5 +1,7 @@
 //! Advanced bitwise operations for bitmaps.
 
+use std::ops::{BitAndAssign, BitOrAssign, BitXorAssign};
+
 use crate::{
     database::{error::OpsError, MAX_BITMAP_BYTES},
     Bitmap,
@@ -118,6 +120,51 @@ impl Bitmap {
         for byte in &mut self.bytes {
             *byte = !*byte;
         }
+    }
+
+    /// In-place form of the operators, with their length rules.
+    fn assign_native(
+        &mut self,
+        fold: Fold,
+        rhs: &Self,
+    ) {
+        let len = match fold {
+            Fold::And => self.bytes.len().min(rhs.bytes.len()),
+            Fold::Or | Fold::Xor => self.bytes.len().max(rhs.bytes.len()),
+        };
+
+        self.bytes.resize(len, 0);
+
+        combine(&mut self.bytes, &rhs.bytes, fold);
+    }
+}
+
+impl BitAndAssign<&Bitmap> for Bitmap {
+    /// In-place `AND`, truncating to the shorter operand.
+    fn bitand_assign(
+        &mut self,
+        rhs: &Bitmap,
+    ) {
+        self.assign_native(Fold::And, rhs);
+    }
+}
+
+impl BitOrAssign<&Bitmap> for Bitmap {
+    /// In-place `OR`, padding the shorter operand with zeros.
+    fn bitor_assign(
+        &mut self,
+        rhs: &Bitmap,
+    ) {
+        self.assign_native(Fold::Or, rhs);
+    }
+}
+
+impl BitXorAssign<&Bitmap> for Bitmap {
+    fn bitxor_assign(
+        &mut self,
+        rhs: &Bitmap,
+    ) {
+        self.assign_native(Fold::Xor, rhs);
     }
 }
 
@@ -561,5 +608,37 @@ mod tests {
         y.not_in_place();
 
         assert_eq!(y, (!&a_bitmap));
+    }
+
+    #[test]
+    fn test_assign_operators_match_binary_operators() {
+        let mut state = 4;
+        let a = random_bitmap(&mut state, 33);
+        let b = random_bitmap(&mut state, 12);
+
+        let mut x = a.clone();
+
+        x &= &b;
+
+        assert_eq!(x, &a & &b);
+
+        let mut x = a.clone();
+
+        x |= &b;
+
+        assert_eq!(x, &a | &b);
+
+        let mut x = a.clone();
+
+        x ^= &b;
+
+        assert_eq!(x, &a ^ &b);
+
+        // the other way round: the shorter one is the left operand
+        let mut x = b.clone();
+
+        x |= &a;
+
+        assert_eq!(x, &b | &a);
     }
 }

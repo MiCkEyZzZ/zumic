@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added `bitop_into()` (writes into an existing bitmap, reusing its
       allocation) and `bitop_parallel()` (uses the chunked parallel path when
       the `parallel` feature is enabled).
+    - Implemented in-place bitwise assign operators for `Bitmap`
+      (`BitAndAssign` / `BitOrAssign` / `BitXorAssign`) with native length
+      semantics (`AND` truncates to the shorter operand; `OR`/`XOR` pad the
+      shorter operand with zeros).
     - Added an optional `parallel` cargo feature (optional `rayon`
       dependency) with a chunked parallel path for large bitmaps; results
       match the sequential implementation.
