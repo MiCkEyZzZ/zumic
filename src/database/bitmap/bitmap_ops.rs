@@ -3,7 +3,7 @@
 use std::ops::{BitAndAssign, BitOrAssign, BitXorAssign};
 
 use crate::{
-    database::{error::OpsError, MAX_BITMAP_BYTES},
+    database::{bitmap_simd::bitcount_auto, error::OpsError, MAX_BITMAP_BYTES},
     Bitmap,
 };
 
@@ -13,6 +13,9 @@ pub const PARALLEL_MIN_BYTES: usize = 1 << 20;
 
 /// Work unit of the parallel paths.
 pub const PARALLEL_CHUNK_BYTES: usize = 256 * 1024;
+
+/// Block size used to count combined bytes without allocating the result.
+const COUNT_BLOCK_BYTES: usize = 4096;
 
 /// Bitwise operation over bitmap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +142,71 @@ impl Bitmap {
     }
 }
 
+impl Bitmap {
+    /// Number of bit positions where `self` and `other` differ. The shorter
+    /// bitmap is padded with zeros.
+    #[must_use]
+    pub fn hamming_distance(
+        &self,
+        other: &Self,
+    ) -> usize {
+        count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, false)
+    }
+
+    /// Like [`Self::hamming_distance`], using threads for long bitmap when the
+    /// `parallel` feature is enabled.
+    #[must_use]
+    pub fn hamming_distance_parallel(
+        &self,
+        other: &Self,
+    ) -> usize {
+        count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, true)
+    }
+}
+
+impl Bitmap {
+    /// Shifts every bit `n` offers towards offset `0`, filling the end with
+    /// zeros. Bits shifted past offset `0` are lost; the length is
+    /// unchanged.
+    pub fn shift_left(
+        &mut self,
+        n: usize,
+    ) {
+        shift_left_bytes(&mut self.bytes, n);
+    }
+
+    /// Shifts every bit `n` offsets towards the end, filling the start with
+    /// zeros. Bits shifted past the end are lost; the length is unchanged.
+    pub fn shift_right(
+        &mut self,
+        n: usize,
+    ) {
+        shift_right_bytes(&mut self.bytes, n);
+    }
+
+    /// Like [`Self::shift_left`], but the bits that fall off offset `0` wrap
+    /// around to the end.
+    pub fn rotate_left(
+        &mut self,
+        n: usize,
+    ) {
+        rotate_left_bytes(&mut self.bytes, n);
+    }
+
+    /// Like [`Self::shift_right`], but the bits that fall off the end wrap
+    /// around to offset `0`.
+    pub fn rotate_right(
+        &mut self,
+        n: usize,
+    ) {
+        let bits = self.bit_len();
+
+        if bits > 0 {
+            rotate_left_bytes(&mut self.bytes, bits - n % bits);
+        }
+    }
+}
+
 impl BitAndAssign<&Bitmap> for Bitmap {
     /// In-place `AND`, truncating to the shorter operand.
     fn bitand_assign(
@@ -220,6 +288,106 @@ pub fn bitop_into(
     Ok(())
 }
 
+fn shift_left_bytes(
+    bytes: &mut [u8],
+    n: usize,
+) {
+    let len = bytes.len();
+
+    if len == 0 || n == 0 {
+        return;
+    }
+    if n >= len * 8 {
+        bytes.fill(0);
+        return;
+    }
+
+    let (bs, b) = (n / 8, n % 8);
+
+    if b == 0 {
+        bytes.copy_within(bs.., 0);
+    } else {
+        // Ascending order only reads bytes that are not overwritten yet.
+        for i in 0..len - bs {
+            let high = bytes[i + bs] << b;
+            let low = if i + bs + 1 < len {
+                bytes[i + bs + 1] >> (8 - b)
+            } else {
+                0
+            };
+
+            bytes[i] = high | low;
+        }
+    }
+
+    bytes[len - bs..].fill(0);
+}
+
+fn shift_right_bytes(
+    bytes: &mut [u8],
+    n: usize,
+) {
+    let len = bytes.len();
+
+    if len == 0 || n == 0 {
+        return;
+    }
+    if n >= len * 8 {
+        bytes.fill(0);
+        return;
+    }
+
+    let (bs, b) = (n / 8, n % 8);
+
+    if b == 0 {
+        bytes.copy_within(..len - bs, bs);
+    } else {
+        // Descending order only reads bytes that are not overwritten yet.
+        for i in (bs..len).rev() {
+            let high = bytes[i - bs] >> b;
+            let low = if i > bs {
+                bytes[i - bs - 1] << (8 - b)
+            } else {
+                0
+            };
+
+            bytes[i] = high | low;
+        }
+    }
+
+    bytes[..bs].fill(0);
+}
+
+fn rotate_left_bytes(
+    bytes: &mut [u8],
+    n: usize,
+) {
+    let len = bytes.len();
+
+    if len == 0 {
+        return;
+    }
+
+    let n = n % (len * 8);
+
+    if n == 0 {
+        return;
+    }
+
+    let (bs, b) = (n / 8, n % 8);
+
+    bytes.rotate_left(bs);
+
+    if b != 0 {
+        let first = bytes[0];
+
+        for i in 0..len - 1 {
+            bytes[i] = (bytes[i] << b) | (bytes[i + 1] >> (8 - b));
+        }
+        bytes[len - 1] = (bytes[len - 1] << b) | (first >> (8 - b));
+    }
+}
+
 fn combine(
     dst: &mut [u8],
     src: &[u8],
@@ -247,6 +415,66 @@ fn combine(
             }
         }
     }
+}
+
+fn count_combined<F: Fn(u8, u8) -> u8 + Sync>(
+    a: &[u8],
+    b: &[u8],
+    f: F,
+    tail: bool,
+    parallel: bool,
+) -> usize {
+    let n = a.len().min(b.len());
+    #[cfg(feature = "parallel")]
+    let body = if parallel && n >= PARALLEL_MIN_BYTES {
+        use rayon::prelude::*;
+
+        a[..n]
+            .par_chunks(PARALLEL_CHUNK_BYTES)
+            .zip(b[..n].par_chunks(PARALLEL_CHUNK_BYTES))
+            .map(|(x, y)| count_body(x, y, &f))
+            .sum::<usize>()
+    } else {
+        count_body(&a[..n], &b[..n], &f)
+    };
+    #[cfg(not(feature = "parallel"))]
+    let body = {
+        let _ = parallel;
+
+        count_body(&a[..n], &b[..n], &f)
+    };
+
+    body + if tail { count_tail(a, b) } else { 0 }
+}
+
+fn count_body<F: Fn(u8, u8) -> u8>(
+    a: &[u8],
+    b: &[u8],
+    f: &F,
+) -> usize {
+    let mut buf = [0u8; COUNT_BLOCK_BYTES];
+    let mut total = 0;
+
+    for (ca, cb) in a.chunks(COUNT_BLOCK_BYTES).zip(b.chunks(COUNT_BLOCK_BYTES)) {
+        let out = &mut buf[..ca.len()];
+
+        for ((o, &x), &y) in out.iter_mut().zip(ca).zip(cb) {
+            *o = f(x, y);
+        }
+
+        total += bitcount_auto(out);
+    }
+
+    total
+}
+
+fn count_tail(
+    a: &[u8],
+    b: &[u8],
+) -> usize {
+    let n = a.len().min(b.len());
+
+    bitcount_auto(if a.len() > n { &a[n..] } else { &b[n..] })
 }
 
 /// Computes bytes `offset..offset + dst.len()` of the folded result.
@@ -428,6 +656,24 @@ mod tests {
             }
         }
 
+        out
+    }
+
+    fn reference_shift(
+        bytes: &[u8],
+        n: usize,
+        pick: impl Fn(usize, usize, usize) -> Option<usize>,
+    ) -> Vec<u8> {
+        let bits = bytes.len() * 8;
+        let mut out = vec![0u8; bytes.len()];
+
+        for i in 0..bits {
+            if let Some(src) = pick(i, n, bits) {
+                if bit(bytes, src) {
+                    out[i / 8] |= 0x80 >> (i % 8);
+                }
+            }
+        }
         out
     }
 
@@ -640,5 +886,126 @@ mod tests {
         x |= &a;
 
         assert_eq!(x, &b | &a);
+    }
+
+    #[test]
+    fn test_parallel_equals_sequential_on_long_inputs() {
+        let mut state = 77;
+        let len = PARALLEL_MIN_BYTES + PARALLEL_CHUNK_BYTES + 12_345;
+        let a = random_bitmap(&mut state, len);
+        let b = random_bitmap(&mut state, len - 1_000);
+        let c = random_bitmap(&mut state, len + 777);
+
+        for op in [BitOp::And, BitOp::Or, BitOp::Xor] {
+            assert_eq!(
+                bitop_parallel(op, &[&a, &b, &c], LengthMode::Native).unwrap(),
+                bitop(op, &[&a, &b, &c], LengthMode::Native).unwrap(),
+                "{op:?}"
+            );
+        }
+        assert_eq!(
+            bitop_parallel(BitOp::Not, &[&a], LengthMode::Native).unwrap(),
+            bitop(BitOp::Not, &[&a], LengthMode::Native).unwrap()
+        );
+        assert_eq!(a.hamming_distance_parallel(&b), a.hamming_distance(&b));
+    }
+
+    #[test]
+    fn test_shifts_and_rotations_match_reference() {
+        let mut state = 21;
+
+        for len in 1..=9 {
+            let original = random_bitmap(&mut state, len);
+
+            for n in 0..=len * 8 + 9 {
+                let mut x = original.clone();
+
+                x.shift_left(n);
+
+                assert_eq!(
+                    x.bytes,
+                    reference_shift(&original.bytes, n, |i, n, bits| (i + n < bits)
+                        .then_some(i + n)),
+                    "shl len={len} n={n}"
+                );
+
+                let mut x = original.clone();
+
+                x.shift_right(n);
+
+                assert_eq!(
+                    x.bytes,
+                    reference_shift(&original.bytes, n, |i, n, _| (i >= n).then(|| i - n)),
+                    "shr len={len} n={n}"
+                );
+
+                let mut x = original.clone();
+
+                x.rotate_left(n);
+
+                assert_eq!(
+                    x.bytes,
+                    reference_shift(&original.bytes, n, |i, n, bits| Some((i + n) % bits)),
+                    "rol len={len} n={n}"
+                );
+
+                let mut x = original.clone();
+
+                x.rotate_right(n);
+
+                assert_eq!(
+                    x.bytes,
+                    reference_shift(&original.bytes, n, |i, n, bits| Some(
+                        (i + bits - n % bits) % bits
+                    )),
+                    "ror len={len} n={n}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_shift_examples_and_empty() {
+        let mut x = Bitmap {
+            bytes: vec![0b1000_0001, 0b0000_0001],
+            strategy: None,
+        };
+
+        x.shift_left(1);
+
+        assert_eq!(x.bytes, vec![0b0000_0010, 0b0000_0010]);
+
+        let mut x = Bitmap {
+            bytes: vec![0b1000_0001, 0b0000_0001],
+            strategy: None,
+        };
+
+        x.rotate_left(1);
+
+        assert_eq!(x.bytes, vec![0b0000_0010, 0b0000_0011]);
+
+        let mut empty = Bitmap::new();
+
+        empty.shift_left(5);
+        empty.shift_right(5);
+        empty.rotate_left(5);
+        empty.rotate_right(5);
+
+        assert!(empty.bytes.is_empty());
+    }
+
+    #[test]
+    fn test_rotation_roundtrip() {
+        let mut state = 8;
+        let original = random_bitmap(&mut state, 37);
+
+        for n in [0, 1, 7, 8, 13, 100, 295, 296, 297, 10_000] {
+            let mut x = original.clone();
+
+            x.rotate_left(n);
+            x.rotate_right(n);
+
+            assert_eq!(x, original, "n={n}");
+        }
     }
 }

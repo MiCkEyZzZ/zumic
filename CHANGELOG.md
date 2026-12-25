@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       (`BitAndAssign` / `BitOrAssign` / `BitXorAssign`) with native length
       semantics (`AND` truncates to the shorter operand; `OR`/`XOR` pad the
       shorter operand with zeros).
+    - Added `Bitmap::hamming_distance()` / `hamming_distance_parallel()` to
+      count differing bit positions (shorter bitmap padded with zeros).
+    - Added in-place bit shifts and rotations on `Bitmap`
+      (`shift_left` / `shift_right` / `rotate_left` / `rotate_right`);
+      shifts fill with zeros, rotations wrap, and bitmap length is unchanged.
     - Added an optional `parallel` cargo feature (optional `rayon`
       dependency) with a chunked parallel path for large bitmaps; results
       match the sequential implementation.
