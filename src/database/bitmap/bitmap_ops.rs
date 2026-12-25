@@ -991,7 +991,7 @@ mod tests {
         empty.rotate_left(5);
         empty.rotate_right(5);
 
-        assert!(empty.bytes.is_empty());
+        assert_eq!(empty.bytes, [] as [u8; 0]);
     }
 
     #[test]

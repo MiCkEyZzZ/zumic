@@ -124,7 +124,7 @@ fn init_slow_log(config: &LoggingConfig) -> Result<(), Box<dyn std::error::Error
 }
 
 /// Legacy helper kept for backward compatibility.
-#[deprecated(note = "Use init_logging() instead")]
+#[deprecated(since = "0.6.0", note = "Use init_logging() instead")]
 pub fn init_logging_simple() {
     let config = LoggingConfig::default();
 

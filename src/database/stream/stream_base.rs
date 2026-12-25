@@ -87,11 +87,13 @@ impl Stream {
     }
 
     /// Returns the number of entries in the stream.
+    #[allow(clippy::missing_const_for_fn)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns whether the stream contains no entries.
+    #[allow(clippy::missing_const_for_fn)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
