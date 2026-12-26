@@ -1,7 +1,10 @@
 //! Advanced bitwise operations for bitmaps.
 
 use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
     ops::{BitAndAssign, BitOrAssign, BitXorAssign},
+    rc::Rc,
     str::FromStr,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
@@ -16,6 +19,11 @@ use crate::{
     },
     Bitmap,
 };
+
+thread_local! {
+    static THREAD_OPS_ENABLED: Cell<bool> = const { Cell::new(false) };
+    static THREAD_OPS_METRICS: RefCell<Option<Rc<OpsMetrics>>> = const { RefCell::new(None) };
+}
 
 /// Bitmap at least this long are processed in parallel by the `parallel`
 /// functions when the cargo feature in enabled.
@@ -62,6 +70,35 @@ enum Fold {
     Xor,
 }
 
+/// Category of a recorded bit operation.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpsKind {
+    /// `AND` fold (including `bitop`, `and_count`, and in-place `&=`).
+    #[default]
+    And,
+
+    /// `OR` fold (including `bitop`, `or_count`, and in-place `|=`).
+    Or,
+
+    /// `XOR` fold (including `bitop` and in-place `^=`).
+    Xor,
+
+    /// `NOT` / inversion.
+    Not,
+
+    /// Hamming distance.
+    Hamming,
+
+    /// Bit shifts.
+    Shift,
+
+    /// Bit rotations.
+    Rotate,
+
+    /// Bit-pattern searches.
+    Pattern,
+}
+
 /// A bit sequence to look for, most significant bit first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BitPattern {
@@ -78,9 +115,9 @@ pub struct PatternMatches<'a> {
     overlapping: bool,
 }
 
-/// Lock-free counters of bit operations.
+/// Lock-free counters for one operation category.
 #[derive(Debug, Default)]
-pub struct OpsMetrics {
+struct OpsCounters {
     operations: AtomicU64,
     parallel_operations: AtomicU64,
     bytes_processed: AtomicU64,
@@ -89,9 +126,12 @@ pub struct OpsMetrics {
     busy_nanos: AtomicU64,
 }
 
-/// A point-in-time copy of [`OpsMetrics`].
+/// A point-in-time copy of the counters for one [`OpsKind`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct OpsSnapshot {
+pub struct OpsKindSnapshot {
+    /// Category of these counters.
+    pub kind: OpsKind,
+
     /// Number of operations.
     pub operations: u64,
 
@@ -109,6 +149,37 @@ pub struct OpsSnapshot {
 
     /// Wall time spent in the operations, in nanoseconds.
     pub busy_nanos: u64,
+}
+
+/// A point-in-time copy of [`OpsMetrics`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpsSnapshot {
+    /// Number of operations across all categories.
+    pub operations: u64,
+
+    /// Operations that ran on the parallel path.
+    pub parallel_operations: u64,
+
+    /// Total input bytes read.
+    pub bytes_processed: u64,
+
+    /// Total bytes of result buffers allocated.
+    pub bytes_allocated: u64,
+
+    /// Number of result buffers allocated.
+    pub allocations: u64,
+
+    /// Wall time spent in the operations, in nanoseconds.
+    pub busy_nanos: u64,
+
+    /// Per-category counters.
+    pub by_kind: [OpsKindSnapshot; 8],
+}
+
+/// Lock-free counters of bit operations, split by [`OpsKind`].
+#[derive(Debug, Default)]
+pub struct OpsMetrics {
+    by_kind: [OpsCounters; 8],
 }
 
 impl BitOp {
@@ -150,6 +221,8 @@ impl Bitmap {
         others: &[&Self],
         mode: LengthMode,
     ) -> Result<(), OpsError> {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + others.iter().map(|b| b.bytes.len()).sum::<usize>();
         let len = {
             let mut slices = Vec::with_capacity(others.len() + 1);
 
@@ -174,14 +247,27 @@ impl Bitmap {
             }
         }
 
+        end_ops(
+            started,
+            OpsKind::from_op(op),
+            bytes_in,
+            self.bytes.capacity(),
+            false,
+        );
+
         Ok(())
     }
 
     /// Inverts every bit in place.
     pub fn not_in_place(&mut self) {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len();
+
         for byte in &mut self.bytes {
             *byte = !*byte;
         }
+
+        end_ops(started, OpsKind::Not, bytes_in, 0, false);
     }
 
     /// In-place form of the operators, with their length rules.
@@ -190,6 +276,8 @@ impl Bitmap {
         fold: Fold,
         rhs: &Self,
     ) {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + rhs.bytes.len();
         let len = match fold {
             Fold::And => self.bytes.len().min(rhs.bytes.len()),
             Fold::Or | Fold::Xor => self.bytes.len().max(rhs.bytes.len()),
@@ -198,6 +286,7 @@ impl Bitmap {
         self.bytes.resize(len, 0);
 
         combine(&mut self.bytes, &rhs.bytes, fold);
+        end_ops(started, OpsKind::from_fold(fold), bytes_in, 0, false);
     }
 }
 
@@ -209,7 +298,13 @@ impl Bitmap {
         &self,
         other: &Self,
     ) -> usize {
-        count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, false)
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + other.bytes.len();
+        let result = count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, false);
+
+        end_ops(started, OpsKind::Hamming, bytes_in, 0, false);
+
+        result
     }
 
     /// Like [`Self::hamming_distance`], using threads for long bitmap when the
@@ -219,7 +314,19 @@ impl Bitmap {
         &self,
         other: &Self,
     ) -> usize {
-        count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, true)
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + other.bytes.len();
+        let result = count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, true);
+
+        end_ops(
+            started,
+            OpsKind::Hamming,
+            bytes_in,
+            0,
+            used_parallel(self.bytes.len().min(other.bytes.len()), true),
+        );
+
+        result
     }
 
     /// Number of bits set in both bitmap, i.e, `bitcount` of the `AND`.
@@ -228,7 +335,13 @@ impl Bitmap {
         &self,
         other: &Self,
     ) -> usize {
-        count_combined(&self.bytes, &other.bytes, |x, y| x & y, false, false)
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + other.bytes.len();
+        let result = count_combined(&self.bytes, &other.bytes, |x, y| x & y, false, false);
+
+        end_ops(started, OpsKind::And, bytes_in, 0, false);
+
+        result
     }
 
     /// Number of bits set in at least one bitmap, i.e. `bitcount` of the `OR`.
@@ -237,7 +350,13 @@ impl Bitmap {
         &self,
         other: &Self,
     ) -> usize {
-        count_combined(&self.bytes, &other.bytes, |x, y| x | y, true, false)
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + other.bytes.len();
+        let result = count_combined(&self.bytes, &other.bytes, |x, y| x | y, true, false);
+
+        end_ops(started, OpsKind::Or, bytes_in, 0, false);
+
+        result
     }
 }
 
@@ -249,7 +368,11 @@ impl Bitmap {
         &mut self,
         n: usize,
     ) {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len();
+
         shift_left_bytes(&mut self.bytes, n);
+        end_ops(started, OpsKind::Shift, bytes_in, 0, false);
     }
 
     /// Shifts every bit `n` offsets towards the end, filling the start with
@@ -258,7 +381,11 @@ impl Bitmap {
         &mut self,
         n: usize,
     ) {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len();
+
         shift_right_bytes(&mut self.bytes, n);
+        end_ops(started, OpsKind::Shift, bytes_in, 0, false);
     }
 
     /// Like [`Self::shift_left`], but the bits that fall off offset `0` wrap
@@ -267,7 +394,11 @@ impl Bitmap {
         &mut self,
         n: usize,
     ) {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len();
+
         rotate_left_bytes(&mut self.bytes, n);
+        end_ops(started, OpsKind::Rotate, bytes_in, 0, false);
     }
 
     /// Like [`Self::shift_right`], but the bits that fall off the end wrap
@@ -276,11 +407,15 @@ impl Bitmap {
         &mut self,
         n: usize,
     ) {
+        let started = begin_ops();
+        let bytes_in = self.bytes.len();
         let bits = self.bit_len();
 
         if bits > 0 {
             rotate_left_bytes(&mut self.bytes, bits - n % bits);
         }
+
+        end_ops(started, OpsKind::Rotate, bytes_in, 0, false);
     }
 }
 
@@ -293,14 +428,35 @@ impl Bitmap {
         start: usize,
         end: usize,
     ) -> Option<usize> {
-        find_pattern_bytes(&self.bytes, pattern, start, end)
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + pattern.bytes.len();
+        let result = find_pattern_bytes_inner(&self.bytes, pattern, start, end);
+
+        end_ops(started, OpsKind::Pattern, bytes_in, 0, false);
+
+        result
     }
 
     /// Iterates over all occurrences of `pattern`. With `overlapping` set,
-    /// iccurrences may share bits; otherwise the  search resumes after each
+    /// occurrences may share bits; otherwise the search resumes after each
     /// match.
     #[must_use]
     pub fn find_pattern_iter<'a>(
+        &'a self,
+        pattern: &'a BitPattern,
+        overlapping: bool,
+    ) -> PatternMatches<'a> {
+        end_ops(
+            begin_ops(),
+            OpsKind::Pattern,
+            self.bytes.len() + pattern.bytes.len(),
+            0,
+            false,
+        );
+        self.find_pattern_iter_inner(pattern, overlapping)
+    }
+
+    fn find_pattern_iter_inner<'a>(
         &'a self,
         pattern: &'a BitPattern,
         overlapping: bool,
@@ -320,7 +476,13 @@ impl Bitmap {
         pattern: &BitPattern,
         overlapping: bool,
     ) -> usize {
-        self.find_pattern_iter(pattern, overlapping).count()
+        let started = begin_ops();
+        let bytes_in = self.bytes.len() + pattern.bytes.len();
+        let result = self.find_pattern_iter_inner(pattern, overlapping).count();
+
+        end_ops(started, OpsKind::Pattern, bytes_in, 0, false);
+
+        result
     }
 }
 
@@ -401,10 +563,8 @@ impl CompressedBitmap {
     }
 }
 
-impl OpsMetrics {
-    /// Creates zeroed counters.
-    #[must_use]
-    pub const fn new() -> Self {
+impl OpsCounters {
+    const fn new() -> Self {
         Self {
             operations: AtomicU64::new(0),
             parallel_operations: AtomicU64::new(0),
@@ -415,10 +575,12 @@ impl OpsMetrics {
         }
     }
 
-    /// Reads all counters.
-    #[must_use]
-    pub fn snapshot(&self) -> OpsSnapshot {
-        OpsSnapshot {
+    fn snapshot(
+        &self,
+        kind: OpsKind,
+    ) -> OpsKindSnapshot {
+        OpsKindSnapshot {
+            kind,
             operations: self.operations.load(Ordering::Relaxed),
             parallel_operations: self.parallel_operations.load(Ordering::Relaxed),
             bytes_processed: self.bytes_processed.load(Ordering::Relaxed),
@@ -428,8 +590,7 @@ impl OpsMetrics {
         }
     }
 
-    /// Sets all counters back to zero.
-    pub fn reset(&self) {
+    fn reset(&self) {
         for counter in [
             &self.operations,
             &self.parallel_operations,
@@ -464,15 +625,179 @@ impl OpsMetrics {
     }
 }
 
+impl OpsMetrics {
+    /// Creates zeroed counters.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            by_kind: [
+                OpsCounters::new(),
+                OpsCounters::new(),
+                OpsCounters::new(),
+                OpsCounters::new(),
+                OpsCounters::new(),
+                OpsCounters::new(),
+                OpsCounters::new(),
+                OpsCounters::new(),
+            ],
+        }
+    }
+
+    /// Enables recording from all bit ops on the current thread and returns a
+    /// handle to its counters. Recording is off by default, so the hot path
+    /// only checks a thread-local flag.
+    #[must_use]
+    pub fn enable_thread() -> Rc<Self> {
+        let metrics = Rc::new(Self::new());
+
+        THREAD_OPS_METRICS.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&metrics)));
+        THREAD_OPS_ENABLED.with(|flag| flag.set(true));
+
+        metrics
+    }
+
+    /// Disables recording on the current thread.
+    pub fn disable_thread() {
+        THREAD_OPS_ENABLED.with(|flag| flag.set(false));
+        THREAD_OPS_METRICS.with(|cell| *cell.borrow_mut() = None);
+    }
+
+    /// Reads all counters.
+    #[must_use]
+    pub fn snapshot(&self) -> OpsSnapshot {
+        let mut total = OpsSnapshot {
+            by_kind: std::array::from_fn(|i| self.by_kind[i].snapshot(OpsKind::ALL[i])),
+            ..OpsSnapshot::default()
+        };
+
+        for kind in &total.by_kind {
+            total.operations += kind.operations;
+            total.parallel_operations += kind.parallel_operations;
+            total.bytes_processed += kind.bytes_processed;
+            total.bytes_allocated += kind.bytes_allocated;
+            total.allocations += kind.allocations;
+            total.busy_nanos += kind.busy_nanos;
+        }
+
+        total
+    }
+
+    /// Sets all counters back to zero.
+    pub fn reset(&self) {
+        for counter in &self.by_kind {
+            counter.reset();
+        }
+    }
+
+    fn record(
+        &self,
+        kind: OpsKind,
+        bytes_in: usize,
+        bytes_out: usize,
+        parallel: bool,
+        elapsed: Duration,
+    ) {
+        let index = match kind {
+            OpsKind::And => 0,
+            OpsKind::Or => 1,
+            OpsKind::Xor => 2,
+            OpsKind::Not => 3,
+            OpsKind::Hamming => 4,
+            OpsKind::Shift => 5,
+            OpsKind::Rotate => 6,
+            OpsKind::Pattern => 7,
+        };
+
+        self.by_kind[index].record(bytes_in, bytes_out, parallel, elapsed);
+    }
+}
+
+impl OpsKind {
+    /// Every recorded category.
+    pub const ALL: [Self; 8] = [
+        Self::And,
+        Self::Or,
+        Self::Xor,
+        Self::Not,
+        Self::Hamming,
+        Self::Shift,
+        Self::Rotate,
+        Self::Pattern,
+    ];
+
+    const fn from_op(op: BitOp) -> Self {
+        match op {
+            BitOp::And => Self::And,
+            BitOp::Or => Self::Or,
+            BitOp::Xor => Self::Xor,
+            BitOp::Not => Self::Not,
+        }
+    }
+
+    const fn from_fold(fold: Fold) -> Self {
+        match fold {
+            Fold::And => Self::And,
+            Fold::Or => Self::Or,
+            Fold::Xor => Self::Xor,
+        }
+    }
+}
+
 impl OpsSnapshot {
+    /// Counters for one operation category.
+    #[must_use]
+    pub fn kind(
+        &self,
+        kind: OpsKind,
+    ) -> OpsKindSnapshot {
+        self.by_kind
+            .iter()
+            .find(|k| k.kind == kind)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Operations per second of busy time.
+    #[must_use]
+    pub fn ops_per_sec(&self) -> f64 {
+        ops_rate(self.operations, self.busy_nanos)
+    }
+
     /// Input throughput in MiB per second of busy time.
     #[must_use]
     pub fn throughput_mib_per_sec(&self) -> f64 {
-        if self.busy_nanos == 0 {
-            return 0.0;
-        }
+        throughput(self.bytes_processed, self.busy_nanos)
+    }
+}
 
-        self.bytes_processed as f64 / (1024.0 * 1024.0) / (self.busy_nanos as f64 / 1e9)
+impl OpsKindSnapshot {
+    /// Operations per second of busy time.
+    #[must_use]
+    pub fn ops_per_sec(&self) -> f64 {
+        ops_rate(self.operations, self.busy_nanos)
+    }
+
+    /// Input throughput in MiB per second of busy time.
+    #[must_use]
+    pub fn throughput_mib_per_sec(&self) -> f64 {
+        throughput(self.bytes_processed, self.busy_nanos)
+    }
+}
+
+impl Default for OpsSnapshot {
+    fn default() -> Self {
+        Self {
+            operations: 0,
+            parallel_operations: 0,
+            bytes_processed: 0,
+            bytes_allocated: 0,
+            allocations: 0,
+            busy_nanos: 0,
+            by_kind: std::array::from_fn(|i| OpsKindSnapshot {
+                kind: OpsKind::ALL[i],
+                ..OpsKindSnapshot::default()
+            }),
+        }
     }
 }
 
@@ -509,7 +834,7 @@ impl Iterator for PatternMatches<'_> {
     type Item = usize;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let at = find_pattern_bytes(self.bytes, self.pattern, self.cursor, usize::MAX)?;
+        let at = find_pattern_bytes_inner(self.bytes, self.pattern, self.cursor, usize::MAX)?;
 
         self.cursor = at.saturating_add(if self.overlapping {
             1
@@ -564,7 +889,19 @@ pub fn bitop(
     inputs: &[&Bitmap],
     mode: LengthMode,
 ) -> Result<Bitmap, OpsError> {
-    bitop_impl(op, inputs, mode, false).map(|(bitmap, _)| bitmap)
+    let started = begin_ops();
+    let bytes_in: usize = inputs.iter().map(|b| b.bytes.len()).sum();
+    let (bitmap, used_parallel) = bitop_impl(op, inputs, mode, false)?;
+
+    end_ops(
+        started,
+        OpsKind::from_op(op),
+        bytes_in,
+        bitmap.bytes.capacity(),
+        used_parallel,
+    );
+
+    Ok(bitmap)
 }
 
 /// Like [`bitop`], but splits long results across threads when the `parallel`
@@ -578,11 +915,25 @@ pub fn bitop_parallel(
     inputs: &[&Bitmap],
     mode: LengthMode,
 ) -> Result<Bitmap, OpsError> {
-    bitop_impl(op, inputs, mode, true).map(|(bitmap, _)| bitmap)
+    let started = begin_ops();
+    let bytes_in: usize = inputs.iter().map(|b| b.bytes.len()).sum();
+    let (bitmap, used_parallel) = bitop_impl(op, inputs, mode, true)?;
+
+    end_ops(
+        started,
+        OpsKind::from_op(op),
+        bytes_in,
+        bitmap.bytes.capacity(),
+        used_parallel,
+    );
+
+    Ok(bitmap)
 }
 
 /// Like [`bitop`], but writes into `out` and reuses its allocation. `out` is
-/// left intouched on error.
+/// left untouched on error. Inputs whose buffer overlaps `out` (for example
+/// when `out` is also passed as an input via a raw pointer) are snapshotted
+/// before `out` is resized.
 ///
 /// # Errors
 ///
@@ -593,13 +944,33 @@ pub fn bitop_into(
     inputs: &[&Bitmap],
     mode: LengthMode,
 ) -> Result<(), OpsError> {
-    let slices: Vec<&[u8]> = inputs.iter().map(|b| b.bytes.as_slice()).collect();
+    let started = begin_ops();
+    let bytes_in: usize = inputs.iter().map(|b| b.bytes.len()).sum();
+    let copies: Vec<Cow<'_, [u8]>> = inputs
+        .iter()
+        .map(|b| {
+            if buffers_overlap(&out.bytes, &b.bytes) {
+                Cow::Owned(b.bytes.clone())
+            } else {
+                Cow::Borrowed(b.bytes.as_slice())
+            }
+        })
+        .collect();
+    let slices: Vec<&[u8]> = copies.iter().map(Cow::as_ref).collect();
     let len = plan(op, &slices, mode)?;
 
     out.bytes.clear();
     out.bytes.resize(len, 0);
 
-    run(&mut out.bytes, op, &slices, false);
+    let used_parallel = run(&mut out.bytes, op, &slices, false);
+
+    end_ops(
+        started,
+        OpsKind::from_op(op),
+        bytes_in,
+        out.bytes.capacity(),
+        used_parallel,
+    );
 
     Ok(())
 }
@@ -616,16 +987,16 @@ pub fn bitop_metered(
     mode: LengthMode,
     parallel: bool,
 ) -> Result<Bitmap, OpsError> {
+    let global_started = begin_ops();
     let started = Instant::now();
     let bytes_in: usize = inputs.iter().map(|b| b.bytes.len()).sum();
     let (bitmap, used_parallel) = bitop_impl(op, inputs, mode, parallel)?;
+    let kind = OpsKind::from_op(op);
+    let bytes_out = bitmap.bytes.capacity();
 
-    metrics.record(
-        bytes_in,
-        bitmap.bytes.capacity(),
-        used_parallel,
-        started.elapsed(),
-    );
+    metrics.record(kind, bytes_in, bytes_out, used_parallel, started.elapsed());
+    end_ops(global_started, kind, bytes_in, bytes_out, used_parallel);
+
     Ok(bitmap)
 }
 
@@ -633,6 +1004,83 @@ pub fn bitop_metered(
 /// end]`. `end` is clamped to the length of `bytes`.
 #[must_use]
 pub fn find_pattern_bytes(
+    bytes: &[u8],
+    pattern: &BitPattern,
+    start: usize,
+    end: usize,
+) -> Option<usize> {
+    let started = begin_ops();
+    let result = find_pattern_bytes_inner(bytes, pattern, start, end);
+
+    end_ops(
+        started,
+        OpsKind::Pattern,
+        bytes.len() + pattern.bytes.len(),
+        0,
+        false,
+    );
+
+    result
+}
+
+/// Whether a long operation took the parallel path.
+#[inline]
+const fn used_parallel(
+    len: usize,
+    requested: bool,
+) -> bool {
+    requested && cfg!(feature = "parallel") && len >= PARALLEL_MIN_BYTES
+}
+
+fn ops_rate(
+    operations: u64,
+    busy_nanos: u64,
+) -> f64 {
+    if busy_nanos == 0 {
+        return 0.0;
+    }
+
+    operations as f64 / (busy_nanos as f64 / 1e9)
+}
+
+fn throughput(
+    bytes: u64,
+    busy_nanos: u64,
+) -> f64 {
+    if busy_nanos == 0 {
+        return 0.0;
+    }
+
+    bytes as f64 / (1024.0 * 1024.0) / (busy_nanos as f64 / 1e9)
+}
+
+/// Starts timing an operation only when metrics are enabled on this thread.
+#[inline]
+fn begin_ops() -> Option<(Rc<OpsMetrics>, Instant)> {
+    if !THREAD_OPS_ENABLED.with(Cell::get) {
+        return None;
+    }
+
+    let metrics = THREAD_OPS_METRICS.with(|cell| cell.borrow().as_ref().cloned())?;
+
+    Some((metrics, Instant::now()))
+}
+
+/// Records an operation in this thread's collector when enabled.
+#[inline]
+fn end_ops(
+    started: Option<(Rc<OpsMetrics>, Instant)>,
+    kind: OpsKind,
+    bytes_in: usize,
+    bytes_out: usize,
+    parallel: bool,
+) {
+    if let Some((metrics, started)) = started {
+        metrics.record(kind, bytes_in, bytes_out, parallel, started.elapsed());
+    }
+}
+
+fn find_pattern_bytes_inner(
     bytes: &[u8],
     pattern: &BitPattern,
     start: usize,
@@ -678,6 +1126,21 @@ const fn mask(width: usize) -> u64 {
     } else {
         (1u64 << width) - 1
     }
+}
+
+/// True if two non-empty byte buffers share any address.
+fn buffers_overlap(
+    a: &[u8],
+    b: &[u8],
+) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+
+    let start_a = a.as_ptr() as usize;
+    let start_b = b.as_ptr() as usize;
+
+    start_a < start_b.saturating_add(b.len()) && start_b < start_a.saturating_add(a.len())
 }
 
 fn rest_matches(
@@ -1309,6 +1772,54 @@ mod tests {
     }
 
     #[test]
+    fn test_bitop_into_handles_aliased_input() {
+        // Safe Rust prevents passing `&mut a` and `&a` to the same call; a raw
+        // pointer models the aliasing an unsafe/FFI caller can produce.
+        let mut state = 17;
+        let b = random_bitmap(&mut state, 25);
+
+        for op in [BitOp::And, BitOp::Or, BitOp::Xor, BitOp::Not] {
+            for mode in [LengthMode::Native, LengthMode::Longest] {
+                let mut a = random_bitmap(&mut state, 40);
+                let original = a.clone();
+                let ptr = std::ptr::from_ref(&a);
+                // SAFETY: `ptr` points to a live `Bitmap`; `bitop_into` snapshots
+                // overlapping inputs before resizing `out`.
+                let alias: &Bitmap = unsafe { &*ptr };
+                let aliased_inputs: Vec<&Bitmap> = if op == BitOp::Not {
+                    vec![alias]
+                } else {
+                    vec![alias, &b]
+                };
+                let expected_inputs: Vec<&Bitmap> = if op == BitOp::Not {
+                    vec![&original]
+                } else {
+                    vec![&original, &b]
+                };
+                let expected = bitop(op, &expected_inputs, mode).unwrap();
+
+                bitop_into(&mut a, op, &aliased_inputs, mode).unwrap();
+
+                assert_eq!(a, expected, "{op:?} {mode:?}");
+            }
+        }
+
+        // An error must leave an aliased `out` untouched.
+        let mut a = random_bitmap(&mut state, 40);
+        let before = a.clone();
+        let ptr = std::ptr::from_ref(&a);
+        // SAFETY: `ptr` points to a live `Bitmap` and is not dereferenced after `a`
+        // changes.
+        let alias: &Bitmap = unsafe { &*ptr };
+
+        assert_eq!(
+            bitop_into(&mut a, BitOp::Not, &[alias, &b], LengthMode::Native),
+            Err(OpsError::NotRequiresOneInput { inputs: 2 })
+        );
+        assert_eq!(a, before);
+    }
+
+    #[test]
     fn test_in_place_matches_out_of_place() {
         let mut state = 9;
         let a_bitmap = random_bitmap(&mut state, 25);
@@ -1676,6 +2187,12 @@ mod tests {
         assert_eq!(snap.bytes_processed, 1600);
         assert_eq!(snap.bytes_allocated, out.bytes.capacity() as u64);
         assert_eq!(snap.parallel_operations, 0);
+        assert_eq!(snap.kind(OpsKind::Or).operations, 1);
+        assert_eq!(snap.kind(OpsKind::And).operations, 0);
+        assert_eq!(
+            snap.by_kind.iter().map(|k| k.operations).sum::<u64>(),
+            snap.operations
+        );
 
         // a failed call records nothing
         assert!(bitop_metered(&metrics, BitOp::Not, &[&a, &b], LengthMode::Native, false).is_err());
@@ -1685,5 +2202,74 @@ mod tests {
 
         assert_eq!(metrics.snapshot(), OpsSnapshot::default());
         assert!(OpsSnapshot::default().throughput_mib_per_sec().abs() < f64::EPSILON);
+        assert!(OpsKindSnapshot::default().ops_per_sec().abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn test_thread_metrics_split_by_operation_kind() {
+        let metrics = OpsMetrics::enable_thread();
+        let mut state = 77;
+        let a = random_bitmap(&mut state, 32);
+        let b = random_bitmap(&mut state, 24);
+        let pat: BitPattern = "101".parse().unwrap();
+
+        bitop(BitOp::And, &[&a, &b], LengthMode::Native).unwrap();
+        let mut out = a.clone();
+
+        bitop_into(&mut out, BitOp::Xor, &[&a, &b], LengthMode::Native).unwrap();
+        out.not_in_place();
+        let _ = a.hamming_distance(&b);
+        let _ = a.and_count(&b);
+        let _ = a.or_count(&b);
+        out.shift_left(1);
+        out.rotate_right(1);
+        let _ = a.find_pattern(&pat, 0, usize::MAX);
+        let _ = a.count_pattern(&pat, true);
+        let _ = find_pattern_bytes(&a.bytes, &pat, 0, usize::MAX);
+
+        assert_eq!(
+            a.find_pattern_iter(&pat, false).count(),
+            a.count_pattern(&pat, false)
+        );
+
+        let snap = metrics.snapshot();
+
+        OpsMetrics::disable_thread();
+
+        assert_eq!(snap.kind(OpsKind::And).operations, 2);
+        assert_eq!(snap.kind(OpsKind::Or).operations, 1);
+        assert_eq!(snap.kind(OpsKind::Xor).operations, 1);
+        assert_eq!(snap.kind(OpsKind::Not).operations, 1);
+        assert_eq!(snap.kind(OpsKind::Hamming).operations, 1);
+        assert_eq!(snap.kind(OpsKind::Shift).operations, 1);
+        assert_eq!(snap.kind(OpsKind::Rotate).operations, 1);
+        assert_eq!(snap.kind(OpsKind::Pattern).operations, 5);
+        assert_eq!(snap.operations, 13);
+        assert_eq!(
+            snap.by_kind.iter().map(|k| k.operations).sum::<u64>(),
+            snap.operations
+        );
+        assert!(snap.kind(OpsKind::And).busy_nanos > 0);
+        assert!(snap.ops_per_sec() > 0.0);
+        assert!(snap.kind(OpsKind::And).ops_per_sec() > 0.0);
+        assert!(snap.bytes_processed > 0);
+    }
+
+    #[test]
+    fn test_thread_metrics_disabled_records_nothing() {
+        let metrics = OpsMetrics::enable_thread();
+        let a = Bitmap {
+            bytes: vec![0b1010_1010],
+            strategy: None,
+        };
+
+        OpsMetrics::disable_thread();
+        bitop(BitOp::And, &[&a], LengthMode::Native).unwrap();
+        assert_eq!(metrics.snapshot(), OpsSnapshot::default());
+
+        // Enabling again installs a fresh, zeroed collector.
+        let fresh = OpsMetrics::enable_thread();
+        assert_eq!(fresh.snapshot(), OpsSnapshot::default());
+        OpsMetrics::disable_thread();
     }
 }
