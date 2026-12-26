@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added `OpsError` for invalid operand counts, oversized results, and
       bit-pattern validation.
 
+### Changed
+
+- Moved `zumic-error` crate to `crates/zumic-error` and updated workspace/path references.
+
 ## [v0.6.0] - 2026-12-19
 
 ### Added

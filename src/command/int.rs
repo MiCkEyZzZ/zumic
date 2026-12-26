@@ -164,7 +164,7 @@ fn value_to_i64(value: &Value) -> Result<i64, StoreError> {
 #[inline(never)]
 const fn overflow_err() -> StoreError {
     // TODO(#SDS-14): позже заменим на StoreError::Overflow когда сделаю
-    // реализацию в zumic-error/src/types/storage.rs
+    // реализацию в crates/zumic-error/src/types/storage.rs
     StoreError::InvalidType
 }
 
