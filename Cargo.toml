@@ -18,7 +18,7 @@ publish = false
 resolver = "2"
 members = [
     ".",
-    "zumic-error",
+    "crates/zumic-error",
     "benches",
     "examples",
 ]
@@ -26,7 +26,7 @@ exclude = ["fuzz"]
 
 [workspace.dependencies]
 # Internal crates (referenced by workspace = true in member manifests)
-zumic-error = { path = "zumic-error" }
+zumic-error = { path = "crates/zumic-error" }
 
 arbitrary = { version = "1.3", features = ["derive"] }
 bytes = { version = "1.11.1", features = ["serde"] }

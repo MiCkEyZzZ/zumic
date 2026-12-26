@@ -465,7 +465,7 @@ zumic
 │   ├── skiplist_сoncurrency_tests.rs
 │   ├── zsp_codec.rs
 │   └── zsp_pubsub_integration.rs
-├── zumic-error/
+├── crates/zumic-error/
 │   ├── src/
 │   │   ├── types/
 │   │   │   ├── auth.rs
