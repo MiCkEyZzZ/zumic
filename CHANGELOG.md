@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       count differing bit positions (shorter bitmap padded with zeros).
     - Added `Bitmap::and_count()` / `or_count()` to count set bits in the
       `AND` / `OR` of two bitmaps without materializing the result.
+    - Added `CompressedBitmap::hamming_distance()` to count differing bit
+      positions between compressed bitmaps.
     - Added in-place bit shifts and rotations on `Bitmap`
       (`shift_left` / `shift_right` / `rotate_left` / `rotate_right`);
       shifts fill with zeros, rotations wrap, and bitmap length is unchanged.

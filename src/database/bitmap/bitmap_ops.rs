@@ -6,7 +6,10 @@ use std::{
 };
 
 use crate::{
-    database::{bitmap_error::OpsError, bitmap_simd::bitcount_auto, MAX_BITMAP_BYTES},
+    database::{
+        bitmap_compressed::CompressedBitmap, bitmap_error::OpsError, bitmap_simd::bitcount_auto,
+        MAX_BITMAP_BYTES,
+    },
     Bitmap,
 };
 
@@ -347,6 +350,17 @@ impl BitPattern {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+impl CompressedBitmap {
+    /// Number of bit positions where the bitmaps differ.
+    #[must_use]
+    pub fn hamming_distance(
+        &self,
+        other: &Self,
+    ) -> usize {
+        (self ^ other).bitcount_all()
     }
 }
 
@@ -1489,5 +1503,22 @@ mod tests {
         let a = random_bitmap(&mut state, 100);
 
         assert_eq!(a.hamming_distance(&a), 0);
+    }
+
+    #[test]
+    fn test_compressed_hamming_matches_dense() {
+        let a = Bitmap {
+            bytes: patterned(1, 30_000),
+            strategy: None,
+        };
+        let b = Bitmap {
+            bytes: patterned(2, 21_000),
+            strategy: None,
+        };
+
+        assert_eq!(
+            CompressedBitmap::from(&a).hamming_distance(&CompressedBitmap::from(&b)),
+            a.hamming_distance(&b)
+        );
     }
 }
