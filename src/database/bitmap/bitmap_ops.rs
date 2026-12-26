@@ -181,6 +181,24 @@ impl Bitmap {
     ) -> usize {
         count_combined(&self.bytes, &other.bytes, |x, y| x ^ y, true, true)
     }
+
+    /// Number of bits set in both bitmap, i.e, `bitcount` of the `AND`.
+    #[must_use]
+    pub fn and_count(
+        &self,
+        other: &Self,
+    ) -> usize {
+        count_combined(&self.bytes, &other.bytes, |x, y| x & y, false, false)
+    }
+
+    /// Number of bits set in at least one bitmap, i.e. `bitcount` of the `OR`.
+    #[must_use]
+    pub fn or_count(
+        &self,
+        other: &Self,
+    ) -> usize {
+        count_combined(&self.bytes, &other.bytes, |x, y| x | y, true, false)
+    }
 }
 
 impl Bitmap {
@@ -1441,5 +1459,35 @@ mod tests {
         );
         assert_eq!(BitPattern::from_u64(1, 0), Err(OpsError::InvalidPattern));
         assert_eq!(BitPattern::from_u64(1, 65), Err(OpsError::InvalidPattern));
+    }
+
+    #[test]
+    fn test_hamming_and_counts_match_materialized_results() {
+        let mut state = 13;
+
+        for (la, lb) in [
+            (0, 0),
+            (10, 10),
+            (10, 3),
+            (3, 10),
+            (5000, 4096),
+            (9000, 9000),
+        ] {
+            let a = random_bitmap(&mut state, la);
+            let b = random_bitmap(&mut state, lb);
+
+            assert_eq!(
+                a.hamming_distance(&b),
+                (&a ^ &b).bitcount_all(),
+                "{la}/{lb}"
+            );
+            assert_eq!(a.and_count(&b), (&a & &b).bitcount_all(), "{la}/{lb}");
+            assert_eq!(a.or_count(&b), (&a | &b).bitcount_all(), "{la}/{lb}");
+            assert_eq!(a.hamming_distance(&b), b.hamming_distance(&a));
+        }
+
+        let a = random_bitmap(&mut state, 100);
+
+        assert_eq!(a.hamming_distance(&a), 0);
     }
 }
