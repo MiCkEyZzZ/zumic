@@ -1,8 +1,4 @@
 //! Hashing backends and hash quality benchmarks.
-//!
-//! Provides the [`HllHasher`] trait, [`MurmurHash`], xxHash, and [`SipHash`]
-//! implementations, plus a benchmark helper that measures hash speed and HLL
-//! estimate error.
 
 use std::{hash::Hasher, io::Cursor, time::Instant};
 

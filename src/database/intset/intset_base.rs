@@ -1,8 +1,4 @@
 //! Adaptive set of unique integers.
-//!
-//! Stores values in sorted vectors of `i16`, `i32`, or `i64` and upgrades the
-//! storage width automatically as larger values are inserted. Supports
-//! membership tests, insertion, removal, and ordered iteration.
 
 /// Internal value encoding used by an [`IntSet`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

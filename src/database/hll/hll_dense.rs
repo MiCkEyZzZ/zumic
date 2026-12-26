@@ -1,7 +1,4 @@
 //! Dense [`HyperLogLog`] register storage.
-//!
-//! Stores registers in a packed 6-bit-per-register byte array and supports
-//! register access, sparse conversion, and cardinality estimation.
 
 use serde::{Deserialize, Serialize};
 

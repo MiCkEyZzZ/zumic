@@ -1,12 +1,12 @@
-//! Трансформация и манипуляция для [`Sds`].
+//! Transformation and manipulation helpers for [`Sds`].
 
 use crate::{database::sds_search::find_bytes, Sds};
 
-/// Блок нулей, которым `set_range` дополняет строку до `offset`.
+/// Block of zeros used by `set_range` to fill the gap up to `offset`.
 static ZEROS: [u8; 4096] = [0; 4096];
 
 impl Sds {
-    /// Возвращает копию строки с ASCII-буквами в верхнем регистре.
+    /// Returns a copy of this string with ASCII letters converted to uppercase.
     #[must_use]
     pub fn to_uppercase(&self) -> Sds {
         let mut out = self.clone();
@@ -16,7 +16,7 @@ impl Sds {
         out
     }
 
-    /// Возвращает копию строки с ASCII-буквами в нижнем регистре.
+    /// Returns a copy of this string with ASCII letters converted to lowercase.
     #[must_use]
     pub fn to_lowercase(&self) -> Sds {
         let mut out = self.clone();
@@ -26,50 +26,52 @@ impl Sds {
         out
     }
 
-    /// Переводит ASCII-буквы в верхний регистр на месте, без аллокаций.
+    /// Converts ASCII letters to uppercase in place without allocating.
     #[inline]
     pub fn make_uppercase(&mut self) {
         self.as_mut_slice().make_ascii_uppercase();
     }
 
-    /// Переводит ASCII-буквы в нижний регистр на месте, без аллокаций.
+    /// Converts ASCII letters to lowercase in place without allocating.
     #[inline]
     pub fn make_lowercase(&mut self) {
         self.as_mut_slice().make_ascii_lowercase();
     }
 
-    /// Возвращает копию без пробельных символов с обоих концов.
+    /// Returns a copy with whitespace removed from both ends.
     #[must_use]
     pub fn trim(&self) -> Sds {
         Sds::from_bytes(trim_end_bytes(trim_start_bytes(self.as_slice())))
     }
 
-    /// Возвращает копию без ведущих пробельных символов.
+    /// Returns a copy with leading whitespace removed.
     #[must_use]
     pub fn trim_start(&self) -> Sds {
         Sds::from_bytes(trim_start_bytes(self.as_slice()))
     }
 
-    /// Возвращает копию без замыкающих пробельных символов.
+    /// Returns a copy with trailing whitespace removed.
     #[must_use]
     pub fn trim_end(&self) -> Sds {
         Sds::from_bytes(trim_end_bytes(self.as_slice()))
     }
 
-    /// Заменяет все непересекающиеся вхождения `from` на `to`.
+    /// Replaces all non-overlapping occurrences of `from` with `to`.
     ///
-    /// Вхождения ищутся слева направо, как у `str::replace`: `"aaa"` с заменой
-    /// `"aa"` на `"b"` даёт `"ba"`. Пустой `to` удаляет вхождения.
+    /// Occurrences are searched left-to-right, like `str::replace`: replacing
+    /// `"aa"` with `"b"` in `"aaa"` yields `"ba"`. An empty `to` removes
+    /// occurrences.
     ///
-    /// Пустой `from` ничего не находит, и возвращается копия исходной строки
-    /// (`str::replace` в этом случае вставил бы `to` между всеми символами).
+    /// An empty `from` matches nothing and returns a copy of the original
+    /// string (`str::replace` would insert `to` between every character in
+    /// that case).
     ///
-    /// Результат собирается по заранее вычисленной длине: одна аллокация, а
-    /// если результат помещается в inline — ни одной.
+    /// The result is built with a precomputed length: one allocation, or none
+    /// if the result fits inline.
     ///
     /// # Panics
     ///
-    /// Паникует, если длина результата не помещается в `usize`.
+    /// Panics if the result length overflows `usize`.
     #[must_use]
     pub fn replace(
         &self,
@@ -78,13 +80,13 @@ impl Sds {
     ) -> Sds {
         let haystack = self.as_slice();
 
-        // Нет вхождений (или пустой `from`) - результат равен исходной строке.
+        // No occurrences (or an empty `from`): the result equals the original string.
         if from.is_empty() || find_bytes(haystack, from).is_none() {
             return self.clone();
         }
 
-        // Первый проход: только длина. Тот же `replace_segments`, что и при
-        // сборке, поэтому длина и содержимое не могут разойтись.
+        // First pass: compute only the length. The same `replace_segments`
+        // walk is used during assembly, so length and content cannot diverge.
         let mut new_len = 0usize;
 
         replace_segments(haystack, from, to, |chunk| {
@@ -94,7 +96,7 @@ impl Sds {
         });
 
         if new_len <= Self::INLINE_CAP {
-            // Результат помещается в inline: собираем на стеке, без кучи
+            // The result fits inline: build it on the stack with no heap allocation.
             let mut buf = [0u8; Self::INLINE_CAP];
             let mut n = 0;
 
@@ -106,8 +108,8 @@ impl Sds {
 
             Sds::from_bytes(&buf[..n])
         } else {
-            // Одна аллокация ровно под результат, `from_vec` забирает её без
-            // копирования.
+            // One allocation sized exactly for the result; `from_vec` takes it
+            // without copying.
             let mut out = Vec::with_capacity(new_len);
 
             replace_segments(haystack, from, to, |chunk| out.extend_from_slice(chunk));
@@ -116,11 +118,13 @@ impl Sds {
         }
     }
 
-    /// Записывает `value` начиная с позиции `offset`.
+    /// Writes `value` starting at byte `offset`.
+    ///
+    /// If `offset` is past the current end, the gap is filled with zero bytes.
     ///
     /// # Panics
     ///
-    /// Паникует, если `offset + value.len()` не помещается в `usize`.
+    /// Panics if `offset + value.len()` overflows `usize`.
     pub fn set_range(
         &mut self,
         offset: usize,
@@ -136,18 +140,19 @@ impl Sds {
         let old_len = self.len();
 
         if offset < old_len {
-            // Начало записи внутри строки: перезаписываем пересечение...
+            // The write starts inside the string: overwrite the overlapping part...
             let overlap = value.len().min(old_len - offset);
 
             self.as_mut_slice()[offset..offset + overlap].copy_from_slice(&value[..overlap]);
 
-            // ...а то, что вышло за прежний конец, дописываем
+            // ...and append any remainder that extends past the old end.
             if overlap < value.len() {
                 self.append(&value[overlap..]);
             }
         } else {
-            // Запись целиком за концом: нули в разрыве, затем `value`.
-            // Резервируем всё сразу - не больше одной алолокации.
+            // The write starts at or past the end: fill the gap with zeros,
+            // then append `value`. Reserve everything up front for at most one
+            // allocation.
             self.reserve(end - old_len);
 
             let mut gap = offset - old_len;
@@ -164,7 +169,11 @@ impl Sds {
         }
     }
 
-    /// Возвращает копию диапазона `[start, end]`.
+    /// Returns a copy of the inclusive range `[start, end]`.
+    ///
+    /// Negative indices are counted from the end of the string, Redis-style.
+    /// Out-of-bounds indices are clamped; an empty or inverted range returns an
+    /// empty string.
     #[must_use]
     pub fn get_range(
         &self,
@@ -178,18 +187,17 @@ impl Sds {
     }
 }
 
-// Стандарт C (C99 п.7.4.1.3) определяет isspace так: возвращает истину для
-// пробела, горизонтальной табуляции, перевода строки, вертикальной табуляции,
-// перевода страницы и возврата каретки. В локали "C" (и "POSIX") это ровно
-// шесть перечисленных символов.
+// The C standard (C99 7.4.1.3) defines `isspace` as true for space, horizontal
+// tab, newline, vertical tab, form feed, and carriage return. In the "C" (and
+// "POSIX") locale this is exactly that set of six characters.
 
-/// Пробельный символ в смысле `isspace` из С-локали.
+/// Returns `true` if `b` is a whitespace character in the C locale sense.
 #[inline]
 const fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r')
 }
 
-/// Срез без ведущих пробельных символов.
+/// Returns `bytes` without leading whitespace.
 #[inline]
 fn trim_start_bytes(bytes: &[u8]) -> &[u8] {
     let start = bytes
@@ -200,7 +208,7 @@ fn trim_start_bytes(bytes: &[u8]) -> &[u8] {
     &bytes[start..]
 }
 
-/// Срез без замыкающих пробельных символов.
+/// Returns `bytes` without trailing whitespace.
 #[inline]
 fn trim_end_bytes(bytes: &[u8]) -> &[u8] {
     let end = bytes
@@ -211,8 +219,8 @@ fn trim_end_bytes(bytes: &[u8]) -> &[u8] {
     &bytes[..end]
 }
 
-/// Переводит Redis-диапазон `[start, end]` в полуинтервал `(from, to)` внутри
-/// `0..len`.
+/// Converts a Redis-style inclusive `[start, end]` range into a half-open
+/// `(from, to)` range within `0..len`.
 fn range_bounds(
     len: usize,
     start: isize,
@@ -222,16 +230,15 @@ fn range_bounds(
         return None;
     }
 
-    // Длина любой аллокации не превышает `isize::MAX`, приведение безопасно.
+    // The length of any allocation is at most `isize::MAX`, so the cast is safe.
     let len_i = isize::try_from(len).unwrap();
-    // `len_i + negative` не переполняется: сумма не меньше `isize::MIN`.
+    // `len_i + negative` cannot overflow: the sum is no less than `isize::MIN`.
     let from = if start < 0 { len_i + start } else { start };
     let to = if end < 0 { len_i + end } else { end };
 
-    // Прижимаем границы к строке. Прижатие никогда не лечит перевёрнутый
-    // диапазон (`from` только растёт, `to` только убывает), поэтому `from > to`
-    // после него означает пустой диапазон: перевёрнутый изначально либо целиком
-    // лежащий вне строки - левее или правее.
+    // Clamp bounds to the string. Clamping never fixes an inverted range
+    // (`from` only moves up, `to` only moves down), so `from > to` here means
+    // the range is empty: inverted originally, or entirely outside the string.
     let from = from.max(0);
     let to = to.min(len_i - 1);
 
@@ -245,10 +252,10 @@ fn range_bounds(
     ))
 }
 
-/// Возвращает `sink` фрагменты результата замены по порядку: кусок исходной
-/// строки, `to`, кусок `to`, ..., остаток.
+/// Emits replacement result segments in order: a source chunk, `to`, a source
+/// chunk, `to`, ..., trailing remainder.
 ///
-/// `from` не должен быть пустым.
+/// `from` must not be empty.
 fn replace_segments<F: FnMut(&[u8])>(
     haystack: &[u8],
     from: &[u8],
@@ -289,10 +296,10 @@ mod tests {
     }
 
     fn text(bytes: &[u8]) -> &str {
-        std::str::from_utf8(bytes).expect("тест использует только ASCII")
+        std::str::from_utf8(bytes).expect("test uses ASCII only")
     }
 
-    /// Все строки над `alphabet` длиной `0..=max_len`.
+    /// All strings over `alphabet` with length `0..=max_len`.
     fn all_strings(
         alphabet: &[u8],
         max_len: usize,
@@ -319,7 +326,7 @@ mod tests {
         all
     }
 
-    /// Детерминированный ГПСЧ (xorshift64*), чтобы не тянуть `rand`.
+    /// Deterministic PRNG (xorshift64*) to avoid pulling in `rand`.
     struct XorShift(u64);
 
     impl XorShift {
@@ -343,14 +350,14 @@ mod tests {
         }
     }
 
-    /// Результат должен быть в каноническом представлении: inline тогда и
-    /// только тогда, когда помещается.
+    /// The result must be in canonical representation: inline if and only
+    /// if it fits.
     fn assert_canonical(s: &Sds) {
         s.debug_assert_invariants();
         assert_eq!(
             s.is_inline(),
             s.len() <= Sds::INLINE_CAP,
-            "неканоническое представление при len = {}",
+            "non-canonical representation at len = {}",
             s.len()
         );
     }
@@ -420,12 +427,20 @@ mod tests {
             s.make_uppercase();
 
             assert!(s.as_slice().iter().all(|b| !b.is_ascii_lowercase()));
-            assert_eq!(s.as_slice().as_ptr(), ptr, "make_uppercase не на месте");
+            assert_eq!(
+                s.as_slice().as_ptr(),
+                ptr,
+                "make_uppercase was not in place"
+            );
 
             s.make_lowercase();
 
             assert!(s.as_slice().iter().all(|b| !b.is_ascii_uppercase()));
-            assert_eq!(s.as_slice().as_ptr(), ptr, "make_lowercase не на месте");
+            assert_eq!(
+                s.as_slice().as_ptr(),
+                ptr,
+                "make_lowercase was not in place"
+            );
             assert_eq!(s.is_inline(), was_inline);
 
             s.debug_assert_invariants();
@@ -506,12 +521,12 @@ mod tests {
 
     #[test]
     fn test_trim_does_not_touch_non_ascii_or_nul() {
-        // U+00A0 (неразрывный пробел) в UTF-8 — байты C2 A0.
+        // U+00A0 (no-break space) in UTF-8 is bytes C2 A0.
         let nbsp = Sds::from_bytes(b"\xC2\xA0x\xC2\xA0");
 
         assert_eq!(nbsp.trim().as_slice(), b"\xC2\xA0x\xC2\xA0");
 
-        // NUL — не пробельный символ.
+        // NUL is not a whitespace character.
         let nul = Sds::from_bytes(b"\0 a \0");
 
         assert_eq!(nul.trim().as_slice(), b"\0 a \0");
@@ -541,7 +556,7 @@ mod tests {
 
             assert_eq!(s.trim(), s.trim_start().trim_end());
             assert_eq!(s.trim(), s.trim_end().trim_start());
-            assert_eq!(s.trim().trim(), s.trim(), "trim идемпотентен");
+            assert_eq!(s.trim().trim(), s.trim(), "trim is idempotent");
         }
     }
 
@@ -580,7 +595,11 @@ mod tests {
         let s = sds("abc");
 
         assert_eq!(s.replace(b"x", b"y"), s);
-        assert_eq!(s.replace(b"abcd", b"y"), s, "from длиннее строки");
+        assert_eq!(
+            s.replace(b"abcd", b"y"),
+            s,
+            "from is longer than the string"
+        );
     }
 
     #[test]
@@ -609,7 +628,7 @@ mod tests {
 
     #[test]
     fn test_replace_does_not_rescan_replacement() {
-        // Результат замены не участвует в дальнейшем поиске.
+        // Replacement output is not rescanned for further matches.
         assert_eq!(sds("aa").replace(b"a", b"aa").as_slice(), b"aaaa");
     }
 
@@ -640,7 +659,7 @@ mod tests {
 
     #[test]
     fn test_replace_growth_crosses_inline_boundary() {
-        // 20 байт -> 40 байт: inline превращается в heap.
+        // 20 bytes -> 40 bytes: inline becomes heap.
         let s = filled(b'a', 20);
 
         assert!(s.is_inline());
@@ -655,7 +674,7 @@ mod tests {
 
     #[test]
     fn test_replace_shrinking_crosses_into_inline() {
-        // 60 байт -> 20 байт: heap превращается в inline.
+        // 60 bytes -> 20 bytes: heap becomes inline.
         let s = filled(b'a', 60);
 
         assert!(!s.is_inline());
@@ -671,7 +690,7 @@ mod tests {
     fn test_replace_result_is_canonical_around_inline_cap() {
         for n in Sds::INLINE_CAP.saturating_sub(3)..=Sds::INLINE_CAP + 3 {
             let s = filled(b'a', n);
-            // Результат ровно длиной `n` из слов "b" + "a"*(n-1).
+            // Result is exactly length `n`, made of "b" + "a"*(n-1).
             let r = s.replace(b"a", b"b");
 
             assert_eq!(r.len(), n);
@@ -779,7 +798,11 @@ mod tests {
 
         assert_eq!(s.get_range(-3, -1).as_slice(), b"def");
         assert_eq!(s.get_range(-4, -4).as_slice(), b"c");
-        assert_eq!(s.get_range(-1, -3).as_slice(), b"", "start правее end");
+        assert_eq!(
+            s.get_range(-1, -3).as_slice(),
+            b"",
+            "start is to the right of end"
+        );
     }
 
     #[test]
@@ -805,10 +828,10 @@ mod tests {
     fn test_get_range_entirely_outside_is_empty() {
         let s = sds("abc");
 
-        // Правее строки.
+        // To the right of the string.
         assert!(s.get_range(3, 10).is_empty());
         assert!(s.get_range(100, 200).is_empty());
-        // Левее строки (в части версий Redis тут возвращается первый байт).
+        // To the left of the string (some Redis versions returned the first byte here).
         assert!(s.get_range(-100, -100).is_empty());
         assert!(s.get_range(-100, -50).is_empty());
         assert!(s.get_range(0, -100).is_empty());
@@ -823,11 +846,11 @@ mod tests {
         assert_eq!(
             s.get_range(0, 3).as_slice(),
             b"abc",
-            "end == len прижимается"
+            "end == len is clamped"
         );
         assert!(
             s.get_range(3, 3).is_empty(),
-            "start == len — уже за строкой"
+            "start == len is already past the string"
         );
         assert_eq!(s.get_range(-3, -1).as_slice(), b"abc");
         assert_eq!(s.get_range(-4, -1).as_slice(), b"abc", "start == -len - 1");
@@ -989,7 +1012,7 @@ mod tests {
 
         assert_eq!(s.as_slice(), b"Hello Redis");
 
-        // Несуществующий ключ: строка создаётся с нулевым дополнением.
+        // Missing key case: the string is created with zero padding.
         let mut fresh = Sds::default();
 
         fresh.set_range(6, b"Redis");
@@ -1075,7 +1098,7 @@ mod tests {
 
     #[test]
     fn test_set_range_padding_larger_than_one_zero_block() {
-        // Разрыв больше `ZEROS.len()` — несколько проходов цикла.
+        // Gap larger than `ZEROS.len()` exercises multiple loop iterations.
         let gap = ZEROS.len() * 2 + 123;
         let mut s = Sds::default();
 
@@ -1151,7 +1174,7 @@ mod tests {
         assert_eq!(
             s.as_slice().as_ptr(),
             ptr,
-            "запись внутри строки не должна переаллоцировать"
+            "writing inside the string must not reallocate"
         );
     }
 

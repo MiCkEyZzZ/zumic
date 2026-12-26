@@ -1,7 +1,4 @@
 //! Core `Sds` storage implementation.
-//!
-//! Provides inline storage with heap fallback, construction, access, mutation,
-//! comparison, hashing, and serde support.
 
 use std::{
     borrow::Borrow,

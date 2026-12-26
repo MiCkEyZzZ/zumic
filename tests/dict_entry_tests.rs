@@ -1,4 +1,4 @@
-use zumic::{database::entry::Entry, Dict};
+use zumic::{database::dict_entry::Entry, Dict};
 
 #[test]
 fn test_vacant_or_insert_adds_element() {
