@@ -27,9 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     width is a multiple of 8.
   - Added bitmap growth size-limit validation (`MAX_BITMAP_BYTES`) before
     allocation for bit-field writes.
-  - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
-    width/type, out-of-range offsets, alignment/layout violations, overflow,
-    and bitmap-too-large growth.
+  - Added bitmap field errors (`src/database/bitmap/bitmap_error.rs`) covering
+    invalid width/type, out-of-range offsets, alignment/layout violations,
+    overflow, and bitmap-too-large growth.
   - Initial advanced bitwise operations (`src/database/bitmap/bitmap_ops.rs`):
     - Added `BitOp` (`And`/`Or`/`Xor`/`Not`) and `LengthMode`
       (`Native`/`Longest`) with `bitop()` over any number of bitmaps;
@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added in-place bit shifts and rotations on `Bitmap`
       (`shift_left` / `shift_right` / `rotate_left` / `rotate_right`);
       shifts fill with zeros, rotations wrap, and bitmap length is unchanged.
+    - Added bit-pattern search: `BitPattern` (constructors `from_bytes`,
+      `from_u64`, `FromStr`), `PatternMatches`, and `find_pattern_bytes` plus
+      `Bitmap::find_pattern` / `find_pattern_iter` / `count_pattern` for
+      overlapping or non-overlapping matches within a bit range.
     - Added an optional `parallel` cargo feature (optional `rayon`
       dependency) with a chunked parallel path for large bitmaps; results
       match the sequential implementation.

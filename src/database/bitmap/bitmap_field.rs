@@ -6,7 +6,7 @@ use crate::{
     database::{
         bitmap_common::MAX_BITMAP_BYTES,
         bitmap_compressed::{AdaptiveBitmap, CompressedBitmap, Repr},
-        error::FieldError,
+        bitmap_error::FieldError,
     },
     Bitmap,
 };

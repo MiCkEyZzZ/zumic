@@ -1,9 +1,12 @@
 //! Advanced bitwise operations for bitmaps.
 
-use std::ops::{BitAndAssign, BitOrAssign, BitXorAssign};
+use std::{
+    ops::{BitAndAssign, BitOrAssign, BitXorAssign},
+    str::FromStr,
+};
 
 use crate::{
-    database::{bitmap_simd::bitcount_auto, error::OpsError, MAX_BITMAP_BYTES},
+    database::{bitmap_error::OpsError, bitmap_simd::bitcount_auto, MAX_BITMAP_BYTES},
     Bitmap,
 };
 
@@ -50,6 +53,22 @@ enum Fold {
     And,
     Or,
     Xor,
+}
+
+/// A bit sequence to look for, most significant bit first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BitPattern {
+    bytes: Vec<u8>,
+    bits: usize,
+}
+
+/// Iterator over the position where a pattern occurs.
+#[derive(Debug, Clone)]
+pub struct PatternMatches<'a> {
+    bytes: &'a [u8],
+    pattern: &'a BitPattern,
+    cursor: usize,
+    overlapping: bool,
 }
 
 impl BitOp {
@@ -207,6 +226,112 @@ impl Bitmap {
     }
 }
 
+impl Bitmap {
+    /// Finds the first occurrence of `pattern` inside `[start, end]`.
+    #[must_use]
+    pub fn find_pattern(
+        &self,
+        pattern: &BitPattern,
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        find_pattern_bytes(&self.bytes, pattern, start, end)
+    }
+
+    /// Iterates over all occurrences of `pattern`. With `overlapping` set,
+    /// iccurrences may share bits; otherwise the  search resumes after each
+    /// match.
+    #[must_use]
+    pub fn find_pattern_iter<'a>(
+        &'a self,
+        pattern: &'a BitPattern,
+        overlapping: bool,
+    ) -> PatternMatches<'a> {
+        PatternMatches {
+            bytes: &self.bytes,
+            pattern,
+            cursor: 0,
+            overlapping,
+        }
+    }
+
+    /// Counts occurrences of `pattern`; see [`Self::find_pattern_iter`].
+    #[must_use]
+    pub fn count_pattern(
+        &self,
+        pattern: &BitPattern,
+        overlapping: bool,
+    ) -> usize {
+        self.find_pattern_iter(pattern, overlapping).count()
+    }
+}
+
+impl BitPattern {
+    /// Uses the first `bits` bits of `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// - [`OpsError::EmptyPattern`] for `bits == 0` and
+    /// - [`OpsError::PatternTooLong`] if `bytes` holds fewer than `bits` bits.
+    pub fn from_bytes(
+        bytes: &[u8],
+        bits: usize,
+    ) -> Result<Self, OpsError> {
+        if bits == 0 {
+            return Err(OpsError::EmptyPattern);
+        }
+        if bits > bytes.len().saturating_mul(8) {
+            return Err(OpsError::PatternTooLong {
+                requested_bits: bits,
+                available_bits: bytes.len().saturating_mul(8),
+            });
+        }
+
+        let mut owned = bytes[..bits.div_ceil(8)].to_vec();
+
+        let trailing = bits % 8;
+
+        if trailing != 0 {
+            let last = owned.len() - 1;
+
+            owned[last] &= 0xFFu8 << (8 - trailing);
+        }
+
+        Ok(Self { bytes: owned, bits })
+    }
+
+    /// The low `width` bits of `value`, most significant first.
+    ///
+    /// # Errors
+    ///
+    /// - [`OpsError::InvalidPattern`] unless `1 <= width <= 64`
+    pub fn from_u64(
+        value: u64,
+        width: u8,
+    ) -> Result<Self, OpsError> {
+        if width == 0 || width > 64 {
+            return Err(OpsError::InvalidPattern);
+        }
+
+        let width = usize::from(width);
+        let aligned = (value & mask(width)) << (64 - width);
+
+        Self::from_bytes(&aligned.to_be_bytes(), width)
+    }
+
+    /// Number of bits in the pattern.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.bits
+    }
+
+    /// Always `false`: a pattern has at least one bit.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 impl BitAndAssign<&Bitmap> for Bitmap {
     /// In-place `AND`, truncating to the shorter operand.
     fn bitand_assign(
@@ -233,6 +358,53 @@ impl BitXorAssign<&Bitmap> for Bitmap {
         rhs: &Bitmap,
     ) {
         self.assign_native(Fold::Xor, rhs);
+    }
+}
+
+impl Iterator for PatternMatches<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let at = find_pattern_bytes(self.bytes, self.pattern, self.cursor, usize::MAX)?;
+
+        self.cursor = at.saturating_add(if self.overlapping {
+            1
+        } else {
+            self.pattern.bits
+        });
+
+        Some(at)
+    }
+}
+
+impl FromStr for BitPattern {
+    type Err = OpsError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut bytes = Vec::new();
+        let mut bits = 0usize;
+
+        for c in s.chars() {
+            let bit = match c {
+                '0' => false,
+                '1' => true,
+                '_' => continue,
+                _ => return Err(OpsError::InvalidPattern),
+            };
+
+            if bits.is_multiple_of(8) {
+                bytes.push(0u8);
+            }
+            if bit {
+                let last = bytes.len() - 1;
+
+                bytes[last] |= 0x80 >> (bits % 8);
+            }
+
+            bits += 1;
+        }
+
+        Self::from_bytes(&bytes, bits)
     }
 }
 
@@ -286,6 +458,110 @@ pub fn bitop_into(
     run(&mut out.bytes, op, &slices, false);
 
     Ok(())
+}
+
+/// Finds the first occurrence of `pattern` that lies entirely inside `[start,
+/// end]`. `end` is clamped to the length of `bytes`.
+#[must_use]
+pub fn find_pattern_bytes(
+    bytes: &[u8],
+    pattern: &BitPattern,
+    start: usize,
+    end: usize,
+) -> Option<usize> {
+    let end = end.min(bytes.len().saturating_mul(8));
+    let m = pattern.bits;
+
+    if end < m || start > end {
+        return None;
+    }
+
+    let last_start = end - m;
+    let k = m.min(56);
+    let prefix = read_bits(&pattern.bytes, 0, k);
+
+    for b in start / 8..=last_start / 8 {
+        let window = load_be8(bytes, b);
+
+        for s in 0..8 {
+            let p = b * 8 + s;
+
+            if p < start {
+                continue;
+            }
+            if p > last_start {
+                break;
+            }
+            if (window >> (64 - k - s)) & mask(k) == prefix
+                && (m == k || rest_matches(bytes, pattern, p, k))
+            {
+                return Some(p);
+            }
+        }
+    }
+
+    None
+}
+
+const fn mask(width: usize) -> u64 {
+    if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    }
+}
+
+fn rest_matches(
+    bytes: &[u8],
+    pattern: &BitPattern,
+    at: usize,
+    from: usize,
+) -> bool {
+    let mut done = from;
+
+    while done < pattern.bits {
+        let width = (pattern.bits - done).min(64);
+
+        if read_bits(bytes, at + done, width) != read_bits(&pattern.bytes, done, width) {
+            return false;
+        }
+
+        done += width;
+    }
+
+    true
+}
+
+fn read_bits(
+    bytes: &[u8],
+    offset: usize,
+    width: usize,
+) -> u64 {
+    let first = offset / 8;
+    let last = (offset + width - 1) / 8;
+    let mut acc = 0u128;
+
+    for i in first..=last {
+        acc = (acc << 8) | u128::from(bytes.get(i).copied().unwrap_or(0));
+    }
+
+    let shift = (last - first + 1) * 8 - offset % 8 - width;
+
+    ((acc >> shift) as u64) & mask(width)
+}
+
+fn load_be8(
+    bytes: &[u8],
+    at: usize,
+) -> u64 {
+    let mut chunk = [0u8; 8];
+    let avail = bytes.len().saturating_sub(at).min(8);
+
+    if avail > 0 {
+        chunk[..avail].copy_from_slice(&bytes[at..at + avail]);
+    }
+
+    u64::from_be_bytes(chunk)
 }
 
 fn shift_left_bytes(
@@ -674,6 +950,58 @@ mod tests {
                 }
             }
         }
+
+        out
+    }
+
+    fn naive_find(
+        haystack: &[u8],
+        pattern: &[bool],
+        start: usize,
+        end: usize,
+    ) -> Option<usize> {
+        let end = end.min(haystack.len() * 8);
+        let m = pattern.len();
+
+        if end < m || start > end - m {
+            return None;
+        }
+
+        (start..=end - m).find(|&p| (0..m).all(|j| bit(haystack, p + j) == pattern[j]))
+    }
+
+    fn patterned(
+        seed: u64,
+        len: usize,
+    ) -> Vec<u8> {
+        let mut state = seed;
+        let mut bytes = Vec::with_capacity(len);
+
+        while bytes.len() < len {
+            let run = 1 + next(&mut state) % 40;
+            let kind = next(&mut state) % 3;
+
+            for _ in 0..run.min(len - bytes.len()) {
+                bytes.push(match kind {
+                    0 => 0x00,
+                    1 => 0xFF,
+                    _ => next(&mut state) as u8,
+                });
+            }
+        }
+
+        bytes
+    }
+
+    fn bits_to_bytes(bits: &[bool]) -> Vec<u8> {
+        let mut out = vec![0u8; bits.len().div_ceil(8)];
+
+        for (i, &b) in bits.iter().enumerate() {
+            if b {
+                out[i / 8] |= 0x80 >> (i % 8);
+            }
+        }
+
         out
     }
 
@@ -1007,5 +1335,111 @@ mod tests {
 
             assert_eq!(x, original, "n={n}");
         }
+    }
+
+    #[test]
+    fn test_find_pattern_matches_naive() {
+        let mut state = 31;
+
+        for seed in 1..=3 {
+            let haystack = patterned(seed, 200);
+            let bm = Bitmap {
+                bytes: haystack.clone(),
+                strategy: None,
+            };
+
+            for m in [1usize, 2, 7, 8, 9, 31, 55, 56, 57, 63, 64, 65, 70, 130] {
+                for round in 0..40 {
+                    // Half of the patterns are cut from the haystack, so they
+                    // really occur.
+                    let pattern: Vec<bool> = if round % 2 == 0 {
+                        let at = next(&mut state) % (haystack.len() * 8 - m);
+
+                        (0..m).map(|j| bit(&haystack, at + j)).collect()
+                    } else {
+                        (0..m).map(|_| next(&mut state).is_multiple_of(2)).collect()
+                    };
+                    let pat = BitPattern::from_bytes(&bits_to_bytes(&pattern), m).unwrap();
+                    let start = next(&mut state) % (haystack.len() * 8 + 20);
+                    let end = start + next(&mut state) % (haystack.len() * 8);
+
+                    assert_eq!(
+                        bm.find_pattern(&pat, start, end),
+                        naive_find(&haystack, &pattern, start, end),
+                        "m={m} start={start} end={end}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_pattern_iteration_overlapping_and_not() {
+        // 1111 contains 11 three times overlapping and twice without overlap
+        let bm = Bitmap {
+            bytes: vec![0b1111_0000],
+            strategy: None,
+        };
+        let pat: BitPattern = "11".parse().unwrap();
+
+        assert_eq!(
+            bm.find_pattern_iter(&pat, true).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            bm.find_pattern_iter(&pat, false).collect::<Vec<_>>(),
+            vec![0, 2]
+        );
+        assert_eq!(bm.count_pattern(&pat, true), 3);
+        assert_eq!(bm.count_pattern(&pat, false), 2);
+
+        let none: BitPattern = "101".parse().unwrap();
+
+        assert_eq!(bm.count_pattern(&none, true), 0);
+    }
+
+    #[test]
+    fn test_pattern_across_byte_boundary_and_range_limits() {
+        let bm = Bitmap {
+            bytes: vec![0b0000_0001, 0b1000_0000],
+            strategy: None,
+        };
+        let pat: BitPattern = "11".parse().unwrap();
+
+        assert_eq!(bm.find_pattern(&pat, 0, 16), Some(7));
+        // the occurrence must lie entirely inside the range
+        assert_eq!(bm.find_pattern(&pat, 0, 8), None);
+        assert_eq!(bm.find_pattern(&pat, 8, 16), None);
+        assert_eq!(bm.find_pattern(&pat, 7, 9), Some(7));
+        assert_eq!(bm.find_pattern(&pat, 0, usize::MAX), Some(7));
+    }
+
+    #[test]
+    fn test_pattern_constructors() {
+        assert_eq!(
+            "1010_0001".parse::<BitPattern>().unwrap(),
+            BitPattern::from_bytes(&[0b1010_0001], 8).unwrap()
+        );
+        assert_eq!(
+            BitPattern::from_u64(0b101, 3).unwrap(),
+            "101".parse().unwrap()
+        );
+        assert_eq!(BitPattern::from_u64(u64::MAX, 64).unwrap().len(), 64);
+        // unused trailing bits do not matter
+        assert_eq!(
+            BitPattern::from_bytes(&[0b1011_1111], 3).unwrap(),
+            BitPattern::from_bytes(&[0b1010_0000], 3).unwrap()
+        );
+        assert_eq!("".parse::<BitPattern>(), Err(OpsError::EmptyPattern));
+        assert_eq!("10x1".parse::<BitPattern>(), Err(OpsError::InvalidPattern));
+        assert_eq!(
+            BitPattern::from_bytes(&[0], 9),
+            Err(OpsError::PatternTooLong {
+                requested_bits: 9,
+                available_bits: 8
+            })
+        );
+        assert_eq!(BitPattern::from_u64(1, 0), Err(OpsError::InvalidPattern));
+        assert_eq!(BitPattern::from_u64(1, 65), Err(OpsError::InvalidPattern));
     }
 }

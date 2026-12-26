@@ -2,7 +2,7 @@
 
 use zumic::{
     database::{
-        bitmap::error::FieldError,
+        bitmap::bitmap_error::FieldError,
         bitmap_compressed::{AdaptiveBitmap, CompressedBitmap},
         bitmap_field::{
             bitfield, decr_field, incr_field, Alignment, Endianness, FieldOffset, FieldOp,
