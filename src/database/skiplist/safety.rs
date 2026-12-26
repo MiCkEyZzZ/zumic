@@ -1,7 +1,4 @@
 //! Validation and invariant-checking helpers for skip lists.
-//!
-//! Provides debug assertions, error-returning checks, and the shared
-//! [`ValidationError`] type used by skip list implementations.
 
 use std::fmt::Write;
 

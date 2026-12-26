@@ -1,7 +1,4 @@
 //! Thread-safe metrics collection for [`HyperLogLog`] usage.
-//!
-//! Tracks created instances, sparse/dense counts, conversions, operations, and
-//! memory usage through atomics, with snapshot helpers for reporting.
 
 use std::sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},

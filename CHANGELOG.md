@@ -27,9 +27,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     width is a multiple of 8.
   - Added bitmap growth size-limit validation (`MAX_BITMAP_BYTES`) before
     allocation for bit-field writes.
-  - Added bitmap field errors (`src/database/bitmap/error.rs`) covering invalid
-    width/type, out-of-range offsets, alignment/layout violations, overflow,
-    and bitmap-too-large growth.
+  - Added bitmap field errors (`src/database/bitmap/bitmap_error.rs`) covering
+    invalid width/type, out-of-range offsets, alignment/layout violations,
+    overflow, and bitmap-too-large growth.
+  - Initial advanced bitwise operations (`src/database/bitmap/bitmap_ops.rs`):
+    - Added `BitOp` (`And`/`Or`/`Xor`/`Not`) and `LengthMode`
+      (`Native`/`Longest`) with `bitop()` over any number of bitmaps;
+      `Not` accepts exactly one operand and result size is checked against
+      `MAX_BITMAP_BYTES`.
+    - Added `Bitmap::bitop()` / `Bitmap::bitop_assign()` / `Bitmap::not_in_place()`
+      convenience methods for out-of-place and in-place bitwise operations.
+    - Added `bitop_into()` (writes into an existing bitmap, reusing its
+      allocation) and `bitop_parallel()` (uses the chunked parallel path when
+      the `parallel` feature is enabled).
+    - Implemented in-place bitwise assign operators for `Bitmap`
+      (`BitAndAssign` / `BitOrAssign` / `BitXorAssign`) with native length
+      semantics (`AND` truncates to the shorter operand; `OR`/`XOR` pad the
+      shorter operand with zeros).
+    - Added `Bitmap::hamming_distance()` / `hamming_distance_parallel()` to
+      count differing bit positions (shorter bitmap padded with zeros).
+    - Added `Bitmap::and_count()` / `or_count()` to count set bits in the
+      `AND` / `OR` of two bitmaps without materializing the result.
+    - Added `CompressedBitmap::hamming_distance()` to count differing bit
+      positions between compressed bitmaps.
+    - Added in-place bit shifts and rotations on `Bitmap`
+      (`shift_left` / `shift_right` / `rotate_left` / `rotate_right`);
+      shifts fill with zeros, rotations wrap, and bitmap length is unchanged.
+    - Added bit-pattern search: `BitPattern` (constructors `from_bytes`,
+      `from_u64`, `FromStr`), `PatternMatches`, and `find_pattern_bytes` plus
+      `Bitmap::find_pattern` / `find_pattern_iter` / `count_pattern` for
+      overlapping or non-overlapping matches within a bit range.
+    - Added an optional `parallel` cargo feature (optional `rayon`
+      dependency) with a chunked parallel path for large bitmaps; results
+      match the sequential implementation.
+    - Added `OpsMetrics` / `OpsSnapshot` / `OpsKind` / `OpsKindSnapshot` and
+      `bitop_metered()` for lock-free operation accounting split by operation
+      type (`And`/`Or`/`Xor`/`Not`/`Hamming`/`Shift`/`Rotate`/`Pattern`), with
+      ops/sec and throughput snapshots; basic bit ops record into an opt-in
+      thread-local collector so default production overhead is one flag check.
+    - Added `OpsError` for invalid operand counts, oversized results, and
+      bit-pattern validation.
 
 ## [v0.6.0] - 2026-12-19
 

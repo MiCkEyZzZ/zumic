@@ -1,13 +1,4 @@
 //! Byte-oriented search and splitting for [`Sds`].
-//!
-//! All operations work on raw bytes and do not require valid UTF-8. `find` and
-//! `rfind` return byte offsets, and an empty needle matches at offset `0` and
-//! `len` respectively. `split` and `splitn` never treat an empty separator as
-//! a match.
-//!
-//! Inherent methods shadow their `[u8]` counterparts exposed through `Deref`;
-//! use [`Sds::as_slice`] to reach the slice versions. Substring search runs in
-//! O(n) on typical input and O(n·m) in the worst case.
 
 use std::iter::FusedIterator;
 

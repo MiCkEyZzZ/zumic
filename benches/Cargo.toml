@@ -11,8 +11,11 @@ publish = false
 
 [[bench]]
 name = "zumic-benchmark"
-path = "benches/bitmap_benchmark/bitmap_search.rs"
+path = "benches/bitmap_benchmark/bitmap_ops.rs"
 harness = false
+
+[features]
+parallel = ["zumic/parallel"]
 
 [lints]
 workspace = true

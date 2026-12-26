@@ -1,7 +1,4 @@
 //! Thread-safe skip list wrapper.
-//!
-//! Serializes access to [`SkipList`] with an `RwLock` and exposes basic
-//! contention metrics for monitoring and tests.
 
 use std::{
     fmt::Debug,

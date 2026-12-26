@@ -10,7 +10,7 @@ use std::{
 
 use crate::Bitmap;
 
-pub(crate) const CHUNK_BITS: usize = 1 << 16; // 1 * 12^12 = 65536
+pub(crate) const CHUNK_BITS: usize = 1 << 16; // 1 * 12^16 = 65536
 const CHUNK_BYTES: usize = CHUNK_BITS / 8;
 pub(crate) const WORDS: usize = CHUNK_BITS / 64;
 

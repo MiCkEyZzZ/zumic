@@ -1,7 +1,4 @@
 //! Append-only stream of time-ordered entries.
-//!
-//! Provides [`StreamId`] identifiers, [`StreamEntry`] values, and the
-//! [`Stream`] collection with insertion, range queries, and ordered iteration.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -90,11 +87,13 @@ impl Stream {
     }
 
     /// Returns the number of entries in the stream.
+    #[allow(clippy::missing_const_for_fn)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns whether the stream contains no entries.
+    #[allow(clippy::missing_const_for_fn)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

@@ -311,7 +311,7 @@ impl Default for ServerConfig {
 /// # Errors
 ///
 /// # Panics
-#[deprecated(note = "Use Server struct instead")]
+#[deprecated(since = "0.6.0", note = "Use Server struct instead")]
 pub async fn handle_connection(
     socket: tokio::net::TcpStream,
     engine: Arc<StorageEngine>,

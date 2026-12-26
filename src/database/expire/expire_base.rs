@@ -1,7 +1,4 @@
 //! Time-to-live registry for expiring keys.
-//!
-//! [`ExpireMap`] stores per-key deadlines and lazily purges expired entries
-//! using a min-heap ordered by deadline.
 
 use std::{
     cmp::Reverse,
@@ -47,6 +44,7 @@ impl ExpireMap {
         ttl: Duration,
     ) {
         let deadline = Instant::now() + ttl;
+
         self.deadlines.insert(key.clone(), deadline);
         self.queue.push(Reverse((deadline, key)));
     }
@@ -91,21 +89,27 @@ impl ExpireMap {
     pub fn purge(&mut self) -> Vec<Vec<u8>> {
         let now = Instant::now();
         let mut expired = Vec::new();
+
         while let Some(Reverse((deadline, ref key))) = self.queue.peek() {
             if *deadline > now {
                 break;
             }
+
             let key = key.clone();
+
             self.queue.pop();
+
             // If `deadlines` holds the same deadline and it is in the past,
             // remove the key.
             if let Some(sorted_deadline) = self.deadlines.get(&key) {
                 if *sorted_deadline <= now {
                     self.deadlines.remove(&key);
+
                     expired.push(key);
                 }
             }
         }
+
         expired
     }
 }

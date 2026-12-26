@@ -1,7 +1,4 @@
 //! Geohash encoding, decoding, and cell traversal helpers.
-//!
-//! Provides [`Geohash`] values at selectable precisions, cardinal-neighbor
-//! lookup, parent/child navigation, and bounding-box range generation.
 
 use crate::{database::BoundingBox, GeoPoint};
 

@@ -1,10 +1,4 @@
 //! Entry API for the [`Dict`](crate::database::Dict) hash table.
-//!
-//! Provides [`Entry`], which represents a key slot that is either
-//! [`Occupied`](Entry::Occupied) or [`Vacant`](Entry::Vacant), along with the
-//! corresponding [`OccupiedEntry`] and [`VacantEntry`] views. The API mirrors
-//! [`std::collections::hash_map::Entry`] and enables in-place mutation without
-//! rehashing.
 
 use std::{
     hash::{BuildHasher, Hash, RandomState},

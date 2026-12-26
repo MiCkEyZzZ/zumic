@@ -1,7 +1,4 @@
 //! Core skip list implementation.
-//!
-//! Provides the ordered [`SkipList`] with node links, insertion, search,
-//! removal, and serde support used by the other skip list variants.
 
 use std::{
     fmt::Debug,

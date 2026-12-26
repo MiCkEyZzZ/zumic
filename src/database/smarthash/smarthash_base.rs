@@ -1,8 +1,4 @@
 //! Adaptive hash map with compact and full representations.
-//!
-//! [`SmartHash`] starts as a small vector of key-value pairs and switches to a
-//! [`HashMap`] once it grows past a threshold, lazily downgrading back to the
-//! compact form when it shrinks again.
 
 use std::{
     collections::{hash_map, HashMap},

@@ -1,7 +1,4 @@
 //! Sharded skip list implementation.
-//!
-//! Partitions entries across multiple [`SkipList`] shards, each protected by
-//! its own `RwLock`, to reduce lock contention under concurrent access.
 
 use std::{
     fmt::Debug,

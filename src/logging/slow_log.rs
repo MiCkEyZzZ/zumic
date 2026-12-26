@@ -97,12 +97,14 @@ impl SlowLogHistory {
 
     /// Returns the number of retained entries.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns `true` when no entries are retained.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

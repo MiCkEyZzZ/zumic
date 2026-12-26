@@ -1,7 +1,4 @@
 //! Sparse [`HyperLogLog`] register storage.
-//!
-//! Stores only non-zero registers in a [`BTreeMap`] and tracks the threshold
-//! at which the HLL should convert to the dense representation.
 
 use std::collections::BTreeMap;
 
@@ -68,18 +65,21 @@ impl<const P: usize> HllSparse<P> {
 
     /// Checks whether conversion to the dense representation is needed.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn should_convert_to_dense(&self) -> bool {
         self.registers.len() > self.threshold
     }
 
     /// Checks whether the sparse HLL is empty.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn is_empty(&self) -> bool {
         self.registers.is_empty()
     }
 
     /// Returns the number of stored non-zero registers.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn len(&self) -> usize {
         self.registers.len()
     }
@@ -93,6 +93,7 @@ impl<const P: usize> HllSparse<P> {
     /// Does not include `size_of::<HllSparse>()`, to avoid double counting in
     /// aggregate totals.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn memory_footprint(&self) -> usize {
         // Heuristic: ~32 bytes per BTreeMap node (may be adjusted).
         const BTREE_NODE_OVERHEAD: usize = 32;
@@ -117,6 +118,7 @@ impl<const P: usize> HllSparse<P> {
 
     /// Counts the zero registers out of `total_register` total registers.
     #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn count_zeros(
         &self,
         total_register: usize,
