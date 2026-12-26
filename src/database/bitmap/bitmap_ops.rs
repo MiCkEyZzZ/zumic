@@ -3,7 +3,11 @@
 use std::{
     ops::{BitAndAssign, BitOrAssign, BitXorAssign},
     str::FromStr,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
 };
+
+use tokio::time::Instant;
 
 use crate::{
     database::{
@@ -72,6 +76,39 @@ pub struct PatternMatches<'a> {
     pattern: &'a BitPattern,
     cursor: usize,
     overlapping: bool,
+}
+
+/// Lock-free counters of bit operations.
+#[derive(Debug, Default)]
+pub struct OpsMetrics {
+    operations: AtomicU64,
+    parallel_operations: AtomicU64,
+    bytes_processed: AtomicU64,
+    bytes_allocated: AtomicU64,
+    allocations: AtomicU64,
+    busy_nanos: AtomicU64,
+}
+
+/// A point-in-time copy of [`OpsMetrics`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OpsSnapshot {
+    /// Number of operations.
+    pub operations: u64,
+
+    /// Operations that ran on the parallel path.
+    pub parallel_operations: u64,
+
+    /// Total input bytes read.
+    pub bytes_processed: u64,
+
+    /// Total bytes of result buffers allocated.
+    pub bytes_allocated: u64,
+
+    /// Number of result buffers allocated.
+    pub allocations: u64,
+
+    /// Wall time spent in the operations, in nanoseconds.
+    pub busy_nanos: u64,
 }
 
 impl BitOp {
@@ -364,6 +401,81 @@ impl CompressedBitmap {
     }
 }
 
+impl OpsMetrics {
+    /// Creates zeroed counters.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            operations: AtomicU64::new(0),
+            parallel_operations: AtomicU64::new(0),
+            bytes_processed: AtomicU64::new(0),
+            bytes_allocated: AtomicU64::new(0),
+            allocations: AtomicU64::new(0),
+            busy_nanos: AtomicU64::new(0),
+        }
+    }
+
+    /// Reads all counters.
+    #[must_use]
+    pub fn snapshot(&self) -> OpsSnapshot {
+        OpsSnapshot {
+            operations: self.operations.load(Ordering::Relaxed),
+            parallel_operations: self.parallel_operations.load(Ordering::Relaxed),
+            bytes_processed: self.bytes_processed.load(Ordering::Relaxed),
+            bytes_allocated: self.bytes_allocated.load(Ordering::Relaxed),
+            allocations: self.allocations.load(Ordering::Relaxed),
+            busy_nanos: self.busy_nanos.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Sets all counters back to zero.
+    pub fn reset(&self) {
+        for counter in [
+            &self.operations,
+            &self.parallel_operations,
+            &self.bytes_processed,
+            &self.bytes_allocated,
+            &self.allocations,
+            &self.busy_nanos,
+        ] {
+            counter.store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn record(
+        &self,
+        bytes_in: usize,
+        bytes_out: usize,
+        parallel: bool,
+        elapsed: Duration,
+    ) {
+        self.operations.fetch_add(1, Ordering::Relaxed);
+        self.bytes_processed
+            .fetch_add(bytes_in as u64, Ordering::Relaxed);
+        self.bytes_allocated
+            .fetch_add(bytes_out as u64, Ordering::Relaxed);
+        self.allocations.fetch_add(1, Ordering::Relaxed);
+        self.busy_nanos
+            .fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
+
+        if parallel {
+            self.parallel_operations.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl OpsSnapshot {
+    /// Input throughput in MiB per second of busy time.
+    #[must_use]
+    pub fn throughput_mib_per_sec(&self) -> f64 {
+        if self.busy_nanos == 0 {
+            return 0.0;
+        }
+
+        self.bytes_processed as f64 / (1024.0 * 1024.0) / (self.busy_nanos as f64 / 1e9)
+    }
+}
+
 impl BitAndAssign<&Bitmap> for Bitmap {
     /// In-place `AND`, truncating to the shorter operand.
     fn bitand_assign(
@@ -490,6 +602,31 @@ pub fn bitop_into(
     run(&mut out.bytes, op, &slices, false);
 
     Ok(())
+}
+
+/// Like [`bitop`] or [`bitop_parallel`], and records the call in `metrics`.
+///
+/// # Errors
+///
+/// Same as [`bitop`].
+pub fn bitop_metered(
+    metrics: &OpsMetrics,
+    op: BitOp,
+    inputs: &[&Bitmap],
+    mode: LengthMode,
+    parallel: bool,
+) -> Result<Bitmap, OpsError> {
+    let started = Instant::now();
+    let bytes_in: usize = inputs.iter().map(|b| b.bytes.len()).sum();
+    let (bitmap, used_parallel) = bitop_impl(op, inputs, mode, parallel)?;
+
+    metrics.record(
+        bytes_in,
+        bitmap.bytes.capacity(),
+        used_parallel,
+        started.elapsed(),
+    );
+    Ok(bitmap)
 }
 
 /// Finds the first occurrence of `pattern` that lies entirely inside `[start,
@@ -1520,5 +1657,33 @@ mod tests {
             CompressedBitmap::from(&a).hamming_distance(&CompressedBitmap::from(&b)),
             a.hamming_distance(&b)
         );
+    }
+
+    #[test]
+    fn test_metrics_count_operations_and_allocations() {
+        let metrics = OpsMetrics::new();
+        let mut state = 2;
+        let a = random_bitmap(&mut state, 1000);
+        let b = random_bitmap(&mut state, 600);
+
+        assert_eq!(metrics.snapshot(), OpsSnapshot::default());
+
+        let out = bitop_metered(&metrics, BitOp::Or, &[&a, &b], LengthMode::Native, false).unwrap();
+        let snap = metrics.snapshot();
+
+        assert_eq!(snap.operations, 1);
+        assert_eq!(snap.allocations, 1);
+        assert_eq!(snap.bytes_processed, 1600);
+        assert_eq!(snap.bytes_allocated, out.bytes.capacity() as u64);
+        assert_eq!(snap.parallel_operations, 0);
+
+        // a failed call records nothing
+        assert!(bitop_metered(&metrics, BitOp::Not, &[&a, &b], LengthMode::Native, false).is_err());
+        assert_eq!(metrics.snapshot().operations, 1);
+
+        metrics.reset();
+
+        assert_eq!(metrics.snapshot(), OpsSnapshot::default());
+        assert!(OpsSnapshot::default().throughput_mib_per_sec().abs() < f64::EPSILON);
     }
 }

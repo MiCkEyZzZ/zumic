@@ -60,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added an optional `parallel` cargo feature (optional `rayon`
       dependency) with a chunked parallel path for large bitmaps; results
       match the sequential implementation.
+    - Added `OpsMetrics` / `OpsSnapshot` and `bitop_metered()` for lock-free
+      bitop accounting (operations, parallel operations, bytes processed,
+      bytes allocated, allocations, busy time) and throughput snapshots.
     - Added `OpsError` for invalid operand counts, oversized results, and
       bit-pattern validation.
 
