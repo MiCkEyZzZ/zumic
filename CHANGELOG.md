@@ -75,6 +75,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `DictTable`, `DictNode`, and fallible `try_new`.
   - Added `DictType` trait (`src/database/dict/dict_trait.rs`) for key hashing
     and equality.
+  - Implemented `Dict<K, V, T>` core (`src/database/dict/dict_base.rs`) with
+    construction/configuration, lookup/insert/replace/remove/entry, clear/retain,
+    and `Default`/`Clone`/`Debug`/`PartialEq`.
+  - Added dictionary configuration (`src/database/dict/dict_config.rs`) for
+    capacity, rehash, and auto grow/shrink behavior.
+  - Added hashing strategies (`src/database/dict/dict_hashing.rs`):
+    `StandardDictType` and `FastDictType`.
+  - Added incremental rehashing and resize support
+    (`src/database/dict/dict_rehash.rs`, `src/database/dict/dict_resize.rs`).
+  - Added iteration support (`src/database/dict/dict_iterator.rs`): shared,
+    mutable, and owning iterators, `iter`/`iter_mut`/`keys`/`values`/`drain`,
+    and `IntoIterator`/`FromIterator` impls.
+  - Added scan, random sampling, and stats/validation helpers
+    (`src/database/dict/dict_scan.rs`, `src/database/dict/dict_random.rs`,
+    `src/database/dict/dict_stats.rs`).
+  - Added serde support (`src/database/dict/dict_serde.rs`) for `(key, value)`
+    sequence serialization/deserialization.
+  - Wired `Dict<Sds, f64, StandardDictType>` into storage and ZSP value paths.
 
 ### Changed
 

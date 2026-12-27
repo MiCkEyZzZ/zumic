@@ -1,30 +1,4 @@
 //! Zumic is an experimental in-memory key-value data store written in Rust.
-//!
-//! The crate exposes the pieces used by both server binaries (`zumic` and
-//! `zumic-cli`) and by embedders that want to use the engine directly:
-//!
-//! - [`network`] implements the Tokio TCP server and the ZSP wire protocol, a
-//!   RESP3-like protocol with extensions.
-//! - [`command`] contains the executable command model and dispatch logic.
-//!   Parsed ZSP commands are converted into [`command::Command`] values and run
-//!   against a storage backend.
-//! - [`engine`] defines the [`engine::Storage`] trait and the memory,
-//!   persistent (AOF/ZDB), and experimental cluster backends.
-//! - [`database`] provides the in-memory data structures and value types used
-//!   by the engine: SDS, dictionaries, skip lists, sets, hashes, streams,
-//!   bitmaps, geospatial indexes, [`HyperLogLog`], and expiration tracking.
-//! - [`auth`], [`config`], [`logging`], [`modules`], and [`pubsub`] provide
-//!   authentication, configuration loading, structured logging, plugin/WASM
-//!   support, and publish/subscribe messaging.
-//! - [`error`] contains the error and result types shared across modules.
-//!
-//! A typical request flows through the protocol layer, becomes a command, is
-//! dispatched to a [`engine::StorageEngine`], and returns a ZSP frame to the
-//! client. The library root re-exports the most common types so embedders can
-//! usually depend only on `zumic` instead of reaching into individual modules.
-//!
-//! Note: the project is still under active development. Persistent mode is the
-//! most complete backend; cluster mode is a work in progress.
 
 #![deny(missing_docs)]
 #![deny(clippy::all)]
@@ -82,14 +56,15 @@ pub use command::{
 pub use config::settings::{Settings, StorageConfig, StorageType};
 pub use database::{
     haversine_distance, Bitmap, BoundingBox, ConcurrentSkipList, ContentionMetrics,
-    ContentionSnapshot, Dict, DictIter, Direction, ExpireMap, FragmentationInfo, GeoEntry,
-    GeoModuleStats, GeoPoint, GeoSet, Geohash, GeohashPrecision, GeohashStats, HashMetrics, Hll,
-    HllBuilder, HllCompact, HllDefault, HllDense, HllEncoding, HllHasher, HllMaxPrecision,
-    HllPrecise, HllSparse, HllStats, IntSet, IntSetIter, IntSetRangeIter, ListPack, MurmurHasher,
-    Node, QuickList, RTree, RadiusOptions, RangeIter, ReverseIter, Sds, SipHasher, SkipList,
-    SkipListIter, SkipListStatistics, SmartHash, SmartHashIter, Stream, StreamEntry, StreamId,
-    TreeStats, ValidationError, Value, XxHasher, BIT_COUNT_TABLE, DEFAULT_PRECISION,
-    DEFAULT_SPARSE_THRESHOLD, GEO_VERSION, MAX_PRECISION, MIN_PRECISION, SERIALIZATION_VERSION,
+    ContentionSnapshot, Dict, Direction, ExpireMap, FragmentationInfo, GeoEntry, GeoModuleStats,
+    GeoPoint, GeoSet, Geohash, GeohashPrecision, GeohashStats, HashMetrics, Hll, HllBuilder,
+    HllCompact, HllDefault, HllDense, HllEncoding, HllHasher, HllMaxPrecision, HllPrecise,
+    HllSparse, HllStats, IntSet, IntSetIter, IntSetRangeIter, ListPack, MurmurHasher, Node,
+    QuickList, RTree, RadiusOptions, RangeIter, ReverseIter, Sds, SipHasher, SkipList,
+    SkipListIter, SkipListStatistics, SmartHash, SmartHashIter, StandardDictType, Stream,
+    StreamEntry, StreamId, TreeStats, ValidationError, Value, XxHasher, BIT_COUNT_TABLE,
+    DEFAULT_PRECISION, DEFAULT_SPARSE_THRESHOLD, GEO_VERSION, MAX_PRECISION, MIN_PRECISION,
+    SERIALIZATION_VERSION,
 };
 pub use engine::{
     load_from_zdb, save_to_zdb, AofLog, GlobalShardStats, InMemoryStore, InPersistentStore, Shard,

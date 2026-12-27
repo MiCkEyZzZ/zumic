@@ -206,7 +206,7 @@ impl<K, V> DictTable<K, V> {
         node
     }
 
-    /// Links a new node at the head of its chain in O(1) (as Redis does).
+    /// Links a new node at the head of its chain in O(1).
     /// The caller guarantees that the key is not present.
     pub(crate) fn push_front(
         &mut self,
