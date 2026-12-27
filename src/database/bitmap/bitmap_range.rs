@@ -275,7 +275,7 @@ mod tests {
 
         small.clear_range(0, 1000);
 
-        assert!(small.bytes.is_empty());
+        assert_eq!(small.bytes, [] as [u8; 0]);
 
         // flipping grows
         small.flip_range(0, 10).unwrap();
