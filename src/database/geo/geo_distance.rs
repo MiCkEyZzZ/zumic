@@ -175,7 +175,6 @@ pub fn haversine_distance_sphere(
     let dlon = (p2.lon - p1.lon) * to_rad;
     let lat1 = p1.lat * to_rad;
     let lat2 = p2.lat * to_rad;
-
     let a = (dlat * 0.5).sin().powi(2) + lat1.cos() * lat2.cos() * (dlon * 0.5).sin().powi(2);
     let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
 

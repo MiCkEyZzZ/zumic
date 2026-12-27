@@ -1068,9 +1068,6 @@ impl PartialEq for PqItem<'_> {
     }
 }
 
-/// Marks [`PqItem`] as an equivalence relation on its distance.
-impl Eq for PqItem<'_> {}
-
 impl PartialOrd for PqItem<'_> {
     /// Provides the partial ordering delegated to [`Ord`].
     fn partial_cmp(
@@ -1105,9 +1102,6 @@ impl PartialEq for ResultItem {
     }
 }
 
-/// Marks [`ResultItem`] as an equivalence relation on its distance.
-impl Eq for ResultItem {}
-
 impl PartialOrd for ResultItem {
     /// Provides the partial ordering delegated to [`Ord`].
     fn partial_cmp(
@@ -1130,6 +1124,12 @@ impl Ord for ResultItem {
             .unwrap_or(Ordering::Equal)
     }
 }
+
+/// Marks [`PqItem`] as an equivalence relation on its distance.
+impl Eq for PqItem<'_> {}
+
+/// Marks [`ResultItem`] as an equivalence relation on its distance.
+impl Eq for ResultItem {}
 
 ////////////////////////////////////////////////////////////////////////////////
 // Tests
