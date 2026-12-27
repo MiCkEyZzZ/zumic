@@ -617,7 +617,6 @@ mod tests {
     fn test_different_precisions() {
         let n = 200_000;
         let expected = f64::from(n);
-
         let mut hll4 = Hll::<4>::new();
         let mut hll14 = Hll::<14>::new();
         let mut hll18 = Hll::<18>::new();

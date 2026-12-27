@@ -1,8 +1,4 @@
 //! Dynamically typed value type used by the storage engine.
-//!
-//! Defines [`Value`], the tagged union covering strings, numbers, collections,
-//! bitmaps, and streams, together with ZDB binary serialization and typed
-//! accessor helpers.
 
 use std::{collections::HashSet, io::Cursor};
 
@@ -88,6 +84,7 @@ impl Value {
     ///   underlying decoding error is converted to its string representation.
     pub fn from_bytes(bytes: &[u8]) -> StoreResult<Value> {
         let mut cursor = Cursor::new(bytes);
+
         decode::read_value(&mut cursor).map_err(|e| StoreError::SerdeError(e.to_string()))
     }
 

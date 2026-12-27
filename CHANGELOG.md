@@ -68,6 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added `OpsError` for invalid operand counts, oversized results, and
       bit-pattern validation.
 
+- **database/dict**
+  - Added dictionary error types (`src/database/dict/dict_error.rs`):
+    `ResizeError` and `ValidationError`.
+  - Added dictionary table primitives (`src/database/dict/dict_table.rs`):
+    `DictTable`, `DictNode`, and fallible `try_new`.
+  - Added `DictType` trait (`src/database/dict/dict_trait.rs`) for key hashing
+    and equality.
+
 ### Changed
 
 - Moved `zumic-error` crate to `crates/zumic-error` and updated workspace/path references.

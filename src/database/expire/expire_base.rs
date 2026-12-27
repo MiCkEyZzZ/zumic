@@ -8,10 +8,6 @@ use std::{
 
 /// `ExpireMap` stores keys with a time-to-live (TTL) and automatically purges
 /// expired entries.
-///
-/// Internally uses:
-/// - `deadlines` for fast lookup of active keys.
-/// - `queue` (a min-heap by time) for efficient purging.
 pub struct ExpireMap {
     /// Active key deadlines.
     deadlines: HashMap<Vec<u8>, Instant>,
