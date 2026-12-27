@@ -6,7 +6,7 @@ use std::{
     convert::TryFrom,
 };
 
-use crate::{Dict, QuickList, Sds, SmartHash, Value};
+use crate::{Dict, QuickList, Sds, SmartHash, StandardDictType, Value};
 
 /// Represents a frame supported by the ZSP/RESP3 protocol.
 #[derive(Debug, Clone, PartialEq)]
@@ -237,7 +237,7 @@ pub fn convert_smart_hash<'a>(mut smart: SmartHash) -> Result<ZspFrame<'a>, Stri
 /// - Returns an error if a member key contains invalid UTF-8. The error
 ///   includes details from the UTF-8 decoding failure.
 #[inline]
-pub fn convert_zset<'a>(dict: Dict<Sds, f64>) -> Result<ZspFrame<'a>, String> {
+pub fn convert_zset<'a>(dict: Dict<Sds, f64, StandardDictType>) -> Result<ZspFrame<'a>, String> {
     let mut pairs = Vec::with_capacity(dict.len());
     for (k_sds, &score) in dict.iter() {
         let key = String::from_utf8(k_sds.to_vec()).map_err(|e| format!("ZSet key error: {e}"))?;
@@ -389,8 +389,8 @@ mod tests {
     fn test_convert_zset_to_frame() {
         let mut zs = Dict::new();
 
-        zs.insert(Sds::from_str("foo"), 1.1);
-        zs.insert(Sds::from_str("bar"), 2.2);
+        zs.insert(Sds::from_str("foo"), 1.1).unwrap();
+        zs.insert(Sds::from_str("bar"), 2.2).unwrap();
 
         let result = convert_zset(zs).unwrap();
 
@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn test_convert_zset_with_invalid_utf8_key() {
         let mut zs = Dict::new();
-        zs.insert(Sds::from_vec(vec![0xFF]), 1.0);
+        zs.insert(Sds::from_vec(vec![0xFF]), 1.0).unwrap();
 
         let err = convert_zset(zs).unwrap_err();
 

@@ -876,7 +876,7 @@ fn read_zset_value<R: Read>(
 
         r.read_exact(&mut kb)
             .with_context(|| format!("Failed to read zset key bytes at index {i}"))?;
-        let key = Sds::from_vec(kb);
+        let member = Sds::from_vec(kb);
 
         let score = match version {
             FormatVersion::Legacy => f64::from(
@@ -888,8 +888,14 @@ fn read_zset_value<R: Read>(
                 .with_context(|| format!("Failed to read zset score (f64) at index {i}"))?,
         };
 
-        dict.insert(key.clone(), score);
-        sorted.insert(OrderedFloat(score), key);
+        dict.insert(member.clone(), score)
+            .map_err(|e| ZdbError::ParseError {
+                structure: "ZSet".to_string(),
+                reason: format!("Failed to insert zset key at index {i}: {e}"),
+                offset: Some(offset),
+                key: key.map(str::to_string),
+            })?;
+        sorted.insert(OrderedFloat(score), member);
     }
 
     Ok(Value::ZSet { dict, sorted })

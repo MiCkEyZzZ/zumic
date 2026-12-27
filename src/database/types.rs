@@ -5,7 +5,9 @@ use std::{collections::HashSet, io::Cursor};
 use ordered_float::OrderedFloat;
 use serde::{Deserialize, Serialize};
 
-use super::{Bitmap, Dict, Hll, QuickList, Sds, SkipList, SmartHash, StreamEntry};
+use super::{
+    Bitmap, Dict, Hll, QuickList, Sds, SkipList, SmartHash, StandardDictType, StreamEntry,
+};
 use crate::{
     engine::{decode, encode},
     StoreError, StoreResult,
@@ -41,7 +43,7 @@ pub enum Value {
     /// A sorted set that associates each member with a floating-point score
     ZSet {
         /// Maps each member to its score
-        dict: Dict<Sds, f64>,
+        dict: Dict<Sds, f64, StandardDictType>,
 
         /// Maintains members ordered by score
         sorted: SkipList<OrderedFloat<f64>, Sds>,

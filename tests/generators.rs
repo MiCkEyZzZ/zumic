@@ -121,7 +121,7 @@ pub fn zset_strategy() -> impl Strategy<Value = Value> {
         let mut sorted = SkipList::new(); // Adjust to your actual SkipList type
 
         for (score, key) in pairs {
-            dict.insert(key.clone(), score);
+            dict.insert(key.clone(), score).unwrap();
             sorted.insert(OrderedFloat(score), key); // Adjust based on your
                                                      // implementation
         }

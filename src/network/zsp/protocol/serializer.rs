@@ -111,7 +111,7 @@ fn value_to_frame<'a>(value: Value) -> ZspFrame<'a> {
         Value::ZSet { dict, .. } => {
             let pairs = dict
                 .into_iter()
-                .map(|(k_sds, &score)| {
+                .map(|(k_sds, score)| {
                     let key = String::from_utf8(k_sds.to_vec())
                         .unwrap_or_else(|_| "<invalid utf8>".into());
                     (key, score)
@@ -261,7 +261,8 @@ mod tests {
 
         let key = Sds::from_str("one");
         let score = 1.0;
-        dict.insert(key.clone(), score);
+
+        dict.insert(key.clone(), score).unwrap();
         sorted.insert(ordered_float::OrderedFloat(score), key);
 
         let value = Value::ZSet { dict, sorted };
