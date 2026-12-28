@@ -108,13 +108,13 @@ DEL foo
 
 ```bash
 # by default zumic-cli prints parsed, human-friendly values
-$ cargo run --bin zumic-cli -- SET foo bar
+$ cargo run -p zumic-cli -- SET foo bar
 OK
 
-$ cargo run --bin zumic-cli -- GET foo
+$ cargo run -p zumic-cli -- GET foo
 bar
 
-$ cargo run --bin zumic-cli -- DEL foo
+$ cargo run -p zumic-cli -- DEL foo
 1
 ```
 
@@ -122,7 +122,7 @@ $ cargo run --bin zumic-cli -- DEL foo
 
 ```bash
 # instruct CLI to output raw protocol frames (CLI formatter output)
-$ cargo run --bin zumic-cli -- --output raw -- GET foo
+$ cargo run -p zumic-cli -- --output raw -- GET foo
 +bar
 ```
 
@@ -130,7 +130,7 @@ $ cargo run --bin zumic-cli -- --output raw -- GET foo
 
 ```bash
 # JSON output for integration / scripts
-$ cargo run --bin zumic-cli -- --output json -- GET foo
+$ cargo run -p zumic-cli -- --output json -- GET foo
 "bar"
 ```
 
@@ -146,9 +146,9 @@ $ cargo run --bin zumic-cli -- --output json -- GET foo
 Examples:
 
 ```bash
-cargo run --bin zumic-cli -- --output pretty GET mykey
-cargo run --bin zumic-cli -- --output raw    GET mykey
-cargo run --bin zumic-cli -- --output json   GET mykey
+cargo run -p zumic-cli -- --output pretty GET mykey
+cargo run -p zumic-cli -- --output raw    GET mykey
+cargo run -p zumic-cli -- --output json   GET mykey
 ```
 
 ## Architecture Idea

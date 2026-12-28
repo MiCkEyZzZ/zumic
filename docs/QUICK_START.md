@@ -36,19 +36,19 @@ Default address: `127.0.0.1:6174`
 
 ```zsh
 # Set a value
-cargo run --bin zumic-cli -- SET hello world
+cargo run -p zumic-cli -- SET hello world
 OK
 
 # Get a value
-cargo run --bin zumic-cli -- GET hello
+cargo run -p zumic-cli -- GET hello
 world
 
 # Delete a key
-cargo run --bin zumic-cli -- DEL hello
+cargo run -p zumic-cli -- DEL hello
 1
 
 # Ping the server
-cargo run --bin zumic-cli -- PING
+cargo run -p zumic-cli -- PING
 PONG
 ```
 
@@ -77,10 +77,10 @@ The CLI supports three output formats:
 | `--output json`   | JSON-encoded values      | `"OK"`, `"world"`, `1` |
 
 ```zsh
-cargo run --bin zumic-cli -- --output json GET hello
+cargo run -p zumic-cli -- --output json GET hello
 "world"
 
-cargo run --bin zumic-cli -- --output raw GET hello
+cargo run -p zumic-cli -- --output raw GET hello
 +world
 ```
 

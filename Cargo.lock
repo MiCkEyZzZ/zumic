@@ -4392,6 +4392,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zumic-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "zumic",
+]
+
+[[package]]
 name = "zumic-error"
 version = "0.1.0"
 dependencies = [
