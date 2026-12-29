@@ -22,15 +22,15 @@ SET foo bar
 +OK
 
 # CLI
-cargo run --bin zumic-cli -- SET foo bar
+cargo run -p zumic-cli -- SET foo bar
 OK
 
 # CLI raw
-cargo run --bin zumic-cli -- --output raw SET foo bar
+cargo run -p zumic-cli -- --output raw SET foo bar
 +OK
 
 # CLI json
-cargo run --bin zumic-cli -- --output json SET foo bar
+cargo run -p zumic-cli -- --output json SET foo bar
 "OK"
 ```
 
@@ -46,18 +46,18 @@ GET missing
 $-1
 
 # CLI
-cargo run --bin zumic-cli -- GET foo
+cargo run -p zumic-cli -- GET foo
 bar
 
-cargo run --bin zumic-cli -- GET missing
+cargo run -p zumic-cli -- GET missing
 (nil)
 
 # CLI raw (CLI formatter output)
-cargo run --bin zumic-cli -- --output raw GET foo
+cargo run -p zumic-cli -- --output raw GET foo
 +bar
 
 # CLI json
-cargo run --bin zumic-cli -- --output json GET foo
+cargo run -p zumic-cli -- --output json GET foo
 "bar"
 ```
 
@@ -72,11 +72,11 @@ DEL missing
 :0
 
 # CLI
-cargo run --bin zumic-cli -- DEL foo
+cargo run -p zumic-cli -- DEL foo
 1
 
 # CLI raw
-cargo run --bin zumic-cli -- --output raw DEL foo
+cargo run -p zumic-cli -- --output raw DEL foo
 :1
 ```
 
@@ -88,7 +88,7 @@ MSET k1 v1 k2 v2 k3 v3
 +OK
 
 # CLI
-cargo run --bin zumic-cli -- MSET k1 v1 k2 v2
+cargo run -p zumic-cli -- MSET k1 v1 k2 v2
 OK
 ```
 
@@ -105,7 +105,7 @@ v2
 $-1
 
 # CLI
-cargo run --bin zumic-cli -- MGET k1 k2 missing
+cargo run -p zumic-cli -- MGET k1 k2 missing
 v1
 v2
 (nil)
@@ -123,7 +123,7 @@ GET newkey
 +value
 
 # CLI
-cargo run --bin zumic-cli -- RENAME oldkey newkey
+cargo run -p zumic-cli -- RENAME oldkey newkey
 OK
 ```
 
@@ -159,21 +159,21 @@ INCR nonexistent
 :1
 
 # CLI
-cargo run --bin zumic-cli -- SET counter 10
+cargo run -p zumic-cli -- SET counter 10
 OK
-cargo run --bin zumic-cli -- INCR counter
+cargo run -p zumic-cli -- INCR counter
 11
-cargo run --bin zumic-cli -- INCR counter
+cargo run -p zumic-cli -- INCR counter
 12
-cargo run --bin zumic-cli -- INCR nonexistent
+cargo run -p zumic-cli -- INCR nonexistent
 1
 
 # CLI raw
-cargo run --bin zumic-cli -- --output raw INCR counter
+cargo run -p zumic-cli -- --output raw INCR counter
 :13
 
 # CLI json
-cargo run --bin zumic-cli -- --output json INCR counter
+cargo run -p zumic-cli -- --output json INCR counter
 14
 ```
 
@@ -185,15 +185,15 @@ INCRBY counter 5
 :17
 
 # CLI
-cargo run --bin zumic-cli -- INCRBY counter 5
+cargo run -p zumic-cli -- INCRBY counter 5
 17
 
 # CLI raw
-cargo run --bin zumic-cli -- --output raw INCRBY counter 5
+cargo run -p zumic-cli -- --output raw INCRBY counter 5
 :22
 
 # CLI json
-cargo run --bin zumic-cli -- --output json INCRBY counter 3
+cargo run -p zumic-cli -- --output json INCRBY counter 3
 20
 ```
 
@@ -205,7 +205,7 @@ DECR counter
 :16
 
 # CLI
-cargo run --bin zumic-cli -- DECR counter
+cargo run -p zumic-cli -- DECR counter
 16
 ```
 
@@ -217,11 +217,11 @@ DECRBY counter 6
 :10
 
 # CLI
-cargo run --bin zumic-cli -- DECRBY counter 6
+cargo run -p zumic-cli -- DECRBY counter 6
 10
 
 # CLI json
-cargo run --bin zumic-cli -- --output json DECRBY counter 10
+cargo run -p zumic-cli -- --output json DECRBY counter 10
 10
 ```
 
@@ -240,7 +240,7 @@ SADD myset a   # already exists
 :0
 
 # CLI
-cargo run --bin zumic-cli -- SADD myset a b c
+cargo run -p zumic-cli -- SADD myset a b c
 3
 ```
 
@@ -258,7 +258,7 @@ $1
 c
 
 # CLI
-cargo run --bin zumic-cli -- SMEMBERS myset
+cargo run -p zumic-cli -- SMEMBERS myset
 a
 b
 c
@@ -272,7 +272,7 @@ SCARD myset
 :3
 
 # CLI
-cargo run --bin zumic-cli -- SCARD myset
+cargo run -p zumic-cli -- SCARD myset
 3
 ```
 
@@ -287,7 +287,7 @@ SISMEMBER myset z
 :0
 
 # CLI
-cargo run --bin zumic-cli -- SISMEMBER myset a
+cargo run -p zumic-cli -- SISMEMBER myset a
 1
 ```
 
@@ -299,7 +299,7 @@ SREM myset a b
 :2
 
 # CLI
-cargo run --bin zumic-cli -- SREM myset a
+cargo run -p zumic-cli -- SREM myset a
 1
 ```
 
@@ -352,7 +352,7 @@ GEOADD cities 13.4050 52.5200 berlin
 :1
 
 # CLI
-cargo run --bin zumic-cli -- GEOADD cities 2.3522 48.8566 paris
+cargo run -p zumic-cli -- GEOADD cities 2.3522 48.8566 paris
 1
 ```
 
@@ -368,7 +368,7 @@ $6
 48.8566
 
 # CLI
-cargo run --bin zumic-cli -- GEOPOS cities paris
+cargo run -p zumic-cli -- GEOPOS cities paris
 2.3522 48.8566
 ```
 
@@ -384,7 +384,7 @@ GEODIST cities paris berlin
 +877460.12
 
 # CLI
-cargo run --bin zumic-cli -- GEODIST cities paris berlin km
+cargo run -p zumic-cli -- GEODIST cities paris berlin km
 877.46
 ```
 
@@ -397,7 +397,7 @@ GEORADIUS cities 0 51 1000 km
 ...
 
 # CLI
-cargo run --bin zumic-cli -- GEORADIUS cities 0 51 1000 km
+cargo run -p zumic-cli -- GEORADIUS cities 0 51 1000 km
 paris 551.23 2.3522 48.8566
 ```
 
@@ -416,7 +416,7 @@ PING hello
 +hello
 
 # CLI
-cargo run --bin zumic-cli -- PING
+cargo run -p zumic-cli -- PING
 PONG
 ```
 
@@ -445,7 +445,7 @@ total_keys:1
 total_commands_processed:42
 
 # CLI
-cargo run --bin zumic-cli -- INFO stats
+cargo run -p zumic-cli -- INFO stats
 
 # Stats
 total_keys:6
@@ -466,21 +466,21 @@ SLOWLOG LEN
 :0
 
 # CLI
-cargo run --bin zumic-cli -- SLOWLOG LEN
+cargo run -p zumic-cli -- SLOWLOG LEN
 0
 
 SLOWLOG GET 10
 *0
 
 # CLI
-cargo run --bin zumic-cli -- SLOWLOG GET 10
+cargo run -p zumic-cli -- SLOWLOG GET 10
 []
 
 SLOWLOG RESET
 +OK
 
 # CLI
-cargo run --bin zumic-cli -- SLOWLOG RESET
+cargo run -p zumic-cli -- SLOWLOG RESET
 OK
 ```
 
