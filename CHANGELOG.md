@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Moved `zumic-error` crate to `crates/zumic-error` and updated workspace/path references.
+- Moved `zumic-cli` into `crates/zumic-cli` as a workspace member and updated
+  project CLI command examples to `cargo run -p zumic-cli -- ...`.
 
 ## [v0.6.0] - 2026-12-19
 
