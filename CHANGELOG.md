@@ -67,10 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       thread-local collector so default production overhead is one flag check.
     - Added `OpsError` for invalid operand counts, oversized results, and
       bit-pattern validation.
-    - Added range operations for dense and compressed bitmaps
+    - Added range operations for dense, compressed, and adaptive bitmaps
       (`src/database/bitmap/bitmap_range.rs`): `set_range`, `clear_range`, and
-      `flip_range` on `Bitmap` and `CompressedBitmap` with byte/word-level
-      range masking, whole-chunk shortcuts, and size-limit checks.
+      `flip_range` on `Bitmap`, `CompressedBitmap`, and `AdaptiveBitmap` with
+      byte/word-level range masking, whole-chunk shortcuts, size-limit checks,
+      and automatic compression before large growth on `AdaptiveBitmap`.
 
 - **database/dict**
   - Added dictionary error types (`src/database/dict/dict_error.rs`):

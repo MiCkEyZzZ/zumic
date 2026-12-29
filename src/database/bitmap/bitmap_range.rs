@@ -2,12 +2,18 @@
 
 use crate::{
     database::{
-        bitmap_compressed::{Chunk, CompressedBitmap, Container, Run, Words, CHUNK_BITS, WORDS},
+        bitmap_compressed::{
+            AdaptiveBitmap, Chunk, CompressedBitmap, Container, Repr, Run, Words, CHUNK_BITS, WORDS,
+        },
         bitmap_error::OpsError,
         MAX_BITMAP_BYTES,
     },
     Bitmap,
 };
+
+/// A dense bitmap that would have to grow by more than this to cover a range is
+/// compressed first, so a huge range never allocates a huge dense buffer.
+const RANGE_COMPRESS_GAP: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RangeOp {
@@ -205,6 +211,75 @@ impl CompressedBitmap {
     }
 }
 
+impl AdaptiveBitmap {
+    /// Sets every bit in `[start, end)`, growing the bitmap to cover `end`.
+    ///
+    /// # Errors
+    ///
+    /// [`OpsError::ResultTooLarge`]; see [`Bitmap::set_range`].
+    pub fn set_range(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) -> Result<(), OpsError> {
+        self.compress_before_growth(end);
+
+        match &mut self.repr {
+            Repr::Dense(dense) => dense.set_range(start, end),
+            Repr::Compressed(packed) => packed.set_range(start, end),
+        }
+    }
+
+    /// Clears every bit in `[start, end)`. The bitmap never grows.
+    pub fn clear_range(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) {
+        match &mut self.repr {
+            Repr::Dense(dense) => dense.clear_range(start, end),
+            Repr::Compressed(packed) => packed.clear_range(start, end),
+        }
+    }
+
+    /// Inverts every bit in `[start, end)`, growing the bitmap to cover `end`.
+    ///
+    /// # Errors
+    ///
+    /// [`OpsError::ResultTooLarge`]; see [`Bitmap::flip_range`].
+    pub fn flip_range(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) -> Result<(), OpsError> {
+        self.compress_before_growth(end);
+
+        match &mut self.repr {
+            Repr::Dense(dense) => dense.flip_range(start, end),
+            Repr::Compressed(packed) => packed.flip_range(start, end),
+        }
+    }
+
+    fn compress_before_growth(
+        &mut self,
+        end: usize,
+    ) {
+        let needed = end.div_ceil(8);
+        let compress = matches!(
+            &self.repr,
+            Repr::Dense(dense) if needed.saturating_sub(dense.bytes.len()) > RANGE_COMPRESS_GAP
+        );
+
+        if compress {
+            if let Repr::Dense(dense) = &self.repr {
+                let packed = CompressedBitmap::from(dense);
+
+                self.repr = Repr::Compressed(packed);
+            }
+        }
+    }
+}
+
 const fn apply_mask(
     byte: &mut u8,
     mask: u8,
@@ -339,7 +414,10 @@ fn transform(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{database::bitmap_compressed::CompressedBitmap, Bitmap};
+    use crate::{
+        database::bitmap_compressed::{AdaptiveBitmap, CompressedBitmap},
+        Bitmap,
+    };
 
     fn next(state: &mut u64) -> usize {
         *state ^= *state << 13;
@@ -566,5 +644,35 @@ mod tests {
 
         assert_eq!(packed.bitcount_all(), 0);
         assert_eq!(packed.stats().run_containers, 0);
+    }
+
+    #[test]
+    fn test_adaptive_ranges_and_huge_range_stays_compressed() {
+        let mut state = 3;
+        let mut adaptive = AdaptiveBitmap::new();
+        let mut dense = Bitmap::new();
+
+        for _ in 0..40 {
+            let start = next(&mut state) % 5_000;
+            let end = start + next(&mut state) % 3_000;
+
+            adaptive.set_range(start, end).unwrap();
+            dense.set_range(start, end).unwrap();
+            adaptive.flip_range(start / 2, end / 2).unwrap();
+            dense.flip_range(start / 2, end / 2).unwrap();
+            adaptive.clear_range(start + 1, end);
+            dense.clear_range(start + 1, end);
+        }
+
+        assert_eq!(adaptive.bitcount(0, usize::MAX), dense.bitcount_all());
+
+        let huge_bits = MAX_BITMAP_BYTES * 8;
+        let mut huge = AdaptiveBitmap::new();
+
+        huge.set_range(0, huge_bits).unwrap();
+
+        assert!(huge.is_compressed());
+        assert_eq!(huge.bitcount(0, usize::MAX), huge_bits);
+        assert!(huge.stats().memory_bytes < 4 * 1024 * 1024);
     }
 }
