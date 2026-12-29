@@ -1,7 +1,11 @@
 //! Range operations and statistics for dense and compressed bitmap.
 
 use crate::{
-    database::{bitmap_error::OpsError, MAX_BITMAP_BYTES},
+    database::{
+        bitmap_compressed::{Chunk, CompressedBitmap, Container, Run, Words, CHUNK_BITS, WORDS},
+        bitmap_error::OpsError,
+        MAX_BITMAP_BYTES,
+    },
     Bitmap,
 };
 
@@ -87,6 +91,120 @@ impl Bitmap {
     }
 }
 
+impl CompressedBitmap {
+    /// Sets every bit in `[start, end]`, growing the bitmap to cover `end`.
+    ///
+    /// # Errors
+    ///
+    /// - [`OpsError::ResultTooLarge`] if the growth would exceed the size
+    ///   limit; the bitmap is untouched then.
+    pub fn set_range(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) -> Result<(), OpsError> {
+        self.range_op(start, end, RangeOp::Set)
+    }
+
+    /// Clears every bit in `[start, end]`. Whole chunks inside the range are
+    /// dropped. The bitmap never grows.
+    pub fn clear_range(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) {
+        let _ = self.range_op(start, end, RangeOp::Clear);
+    }
+
+    /// Inverts every bit in `[start, end]`, growing the bitmap to cover `end`.
+    ///
+    /// # Errors
+    ///
+    /// - [`OpsError::ResultTooLarge`] if the growth would exceed the size
+    ///   limit; the bitmap is untouched then.
+    pub fn flip_range(
+        &mut self,
+        start: usize,
+        end: usize,
+    ) -> Result<(), OpsError> {
+        self.range_op(start, end, RangeOp::Flip)
+    }
+
+    fn range_op(
+        &mut self,
+        start: usize,
+        end: usize,
+        op: RangeOp,
+    ) -> Result<(), OpsError> {
+        let end = if op == RangeOp::Clear {
+            end.min(self.bit_len())
+        } else {
+            end
+        };
+
+        if start >= end {
+            return Ok(());
+        }
+
+        if op != RangeOp::Clear {
+            let needed = end.div_ceil(8);
+
+            if needed > self.len && needed > MAX_BITMAP_BYTES {
+                return Err(OpsError::ResultTooLarge {
+                    requested_bytes: needed,
+                    limit_bytes: MAX_BITMAP_BYTES,
+                });
+            }
+
+            self.len = self.len.max(needed);
+        }
+
+        let first_key = start / CHUNK_BITS;
+        let last_key = (end - 1) / CHUNK_BITS;
+        let lo = self.chunks.partition_point(|c| c.key < first_key);
+        let hi = self.chunks.partition_point(|c| c.key <= last_key);
+        let middle: Vec<Chunk> = self.chunks.drain(lo..hi).collect();
+        let mut rebuilt = Vec::new();
+
+        if op == RangeOp::Clear {
+            // Only existing chunks can change.
+            for chunk in middle {
+                let base = chunk.key * CHUNK_BITS;
+                let from = start.saturating_sub(base);
+                let to = (end - base).min(CHUNK_BITS);
+
+                if let Some(container) = transform(Some(chunk.container), from, to, op) {
+                    rebuilt.push(Chunk {
+                        key: chunk.key,
+                        container,
+                    });
+                }
+            }
+        } else {
+            let mut existing = middle.into_iter().peekable();
+
+            for key in first_key..=last_key {
+                let container = if existing.peek().is_some_and(|c| c.key == key) {
+                    existing.next().map(|c| c.container)
+                } else {
+                    None
+                };
+                let base = key * CHUNK_BITS;
+                let from = start.saturating_sub(base);
+                let to = (end - base).min(CHUNK_BITS);
+
+                if let Some(container) = transform(container, from, to, op) {
+                    rebuilt.push(Chunk { key, container });
+                }
+            }
+        }
+
+        self.chunks.splice(lo..lo, rebuilt).for_each(drop);
+
+        Ok(())
+    }
+}
+
 const fn apply_mask(
     byte: &mut u8,
     mask: u8,
@@ -133,10 +251,95 @@ fn apply_bytes(
     apply_mask(&mut bytes[last], tail, op);
 }
 
+fn zero_words() -> Box<Words> {
+    Box::new([0u64; WORDS])
+}
+
+fn full_container() -> Container {
+    Container::Runs(vec![Run {
+        start: 0,
+        last: u16::MAX,
+    }])
+}
+
+/// Applies `op` to bits `[from, to)` of one 65 536-bit chunk (LSB-first words).
+fn apply_words(
+    words: &mut Words,
+    from: usize,
+    to: usize,
+    op: RangeOp,
+) {
+    let first = from / 64;
+    let last = (to - 1) / 64;
+
+    for (i, word) in words.iter_mut().enumerate().take(last + 1).skip(first) {
+        let mut mask = !0u64;
+
+        if i == first {
+            mask &= !0u64 << (from % 64);
+        }
+        if i == last {
+            mask &= !0u64 >> (63 - (to - 1) % 64);
+        }
+
+        *word = match op {
+            RangeOp::Set => *word | mask,
+            RangeOp::Clear => *word & !mask,
+            RangeOp::Flip => *word ^ mask,
+        };
+    }
+}
+
+/// New contents of one chunk after `op` on bits `[from, to]`; `None` when the
+/// chunk ends up empty. Whole-chunk cases do not touch any words.
+fn transform(
+    existing: Option<Container>,
+    from: usize,
+    to: usize,
+    op: RangeOp,
+) -> Option<Container> {
+    let whole = from == 0 && to == CHUNK_BITS;
+
+    match op {
+        RangeOp::Set => {
+            if whole {
+                return Some(full_container());
+            }
+
+            let mut words = existing.map_or_else(zero_words, |c| c.to_words());
+
+            apply_words(&mut words, from, to, op);
+            Container::from_words(&words)
+        }
+        RangeOp::Clear => {
+            let container = existing?;
+
+            if whole {
+                return None;
+            }
+
+            let mut words = container.to_words();
+
+            apply_words(&mut words, from, to, op);
+            Container::from_words(&words)
+        }
+        RangeOp::Flip => {
+            if whole && existing.is_none() {
+                return Some(full_container());
+            }
+
+            let mut words = existing.map_or_else(zero_words, |c| c.to_words());
+
+            apply_words(&mut words, from, to, op);
+            Container::from_words(&words)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Bitmap;
+    use crate::{database::bitmap_compressed::CompressedBitmap, Bitmap};
 
     fn next(state: &mut u64) -> usize {
         *state ^= *state << 13;
@@ -281,5 +484,87 @@ mod tests {
         small.flip_range(0, 10).unwrap();
 
         assert_eq!(small.bytes, vec![0xFF, 0b1100_0000]);
+    }
+
+    #[test]
+    fn test_size_limit_is_checked_before_growth() {
+        let limit_bits = MAX_BITMAP_BYTES * 8;
+        let too_large = OpsError::ResultTooLarge {
+            requested_bytes: MAX_BITMAP_BYTES + 1,
+            limit_bytes: MAX_BITMAP_BYTES,
+        };
+        let mut dense = Bitmap::new();
+
+        assert_eq!(dense.set_range(0, limit_bits + 1), Err(too_large));
+        assert_eq!(dense.flip_range(0, limit_bits + 1), Err(too_large));
+        assert!(dense.bytes.is_empty());
+
+        let mut packed = CompressedBitmap::new();
+
+        assert_eq!(packed.set_range(0, limit_bits + 1), Err(too_large));
+        assert_eq!(packed.byte_len(), 0);
+
+        // exactly at the limit is fine for the compressed form, and cheap
+        packed.set_range(0, limit_bits).unwrap();
+
+        assert_eq!(packed.bitcount_all(), limit_bits);
+        assert!(packed.memory_usage() < 4 * 1024 * 1024);
+    }
+
+    #[test]
+    fn test_compressed_ranges_match_dense_across_chunks() {
+        for seed in 1..=3u64 {
+            let mut state = seed * 7919;
+            let mut dense = Bitmap::new();
+            let mut packed = CompressedBitmap::new();
+
+            for _ in 0..60 {
+                let start = next(&mut state) % 300_000;
+                let end = start + next(&mut state) % 200_000;
+                let op = match next(&mut state) % 3 {
+                    0 => RangeOp::Set,
+                    1 => RangeOp::Clear,
+                    _ => RangeOp::Flip,
+                };
+
+                apply_dense(&mut dense, start, end, op);
+
+                match op {
+                    RangeOp::Set => packed.set_range(start, end).unwrap(),
+                    RangeOp::Clear => packed.clear_range(start, end),
+                    RangeOp::Flip => packed.flip_range(start, end).unwrap(),
+                }
+
+                assert_eq!(
+                    packed.to_dense().bytes,
+                    dense.bytes,
+                    "seed {seed} {op:?} [{start}, {end})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_whole_chunk_shortcuts() {
+        let mut packed = CompressedBitmap::new();
+
+        packed.set_range(0, CHUNK_BITS * 3).unwrap();
+
+        assert_eq!(packed.stats().run_containers, 3);
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS * 3);
+
+        packed.flip_range(CHUNK_BITS, CHUNK_BITS * 2).unwrap();
+
+        assert_eq!(packed.stats().run_containers, 2);
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS * 2);
+
+        packed.flip_range(CHUNK_BITS, CHUNK_BITS * 2).unwrap();
+
+        assert_eq!(packed.bitcount_all(), CHUNK_BITS * 3);
+
+        packed.clear_range(0, CHUNK_BITS * 3);
+
+        assert_eq!(packed.bitcount_all(), 0);
+        assert_eq!(packed.stats().run_containers, 0);
     }
 }

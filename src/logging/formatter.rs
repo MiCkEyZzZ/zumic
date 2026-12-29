@@ -1,7 +1,4 @@
 //! Formatter selection.
-//!
-//! Dispatches to the compact, JSON, or pretty formatter based on
-//! [`LogFormat`].
 
 use std::io::{self, Stdout};
 

@@ -1,11 +1,4 @@
 //! Background cleanup tasks for expired sessions.
-//!
-//! Provides an asynchronous task that periodically removes expired sessions
-//! from a shared session storage backend.
-//!
-//! The cleanup task uses a Tokio interval and acquires an exclusive storage
-//! lock while performing cleanup. Successful cleanup operations are logged
-//! when at least one expired session has been removed.
 
 use std::{sync::Arc, time::Duration};
 

@@ -1,8 +1,4 @@
 //! Cluster-level storage spanning multiple shards.
-//!
-//! Provides [`InClusterStore`], a distributed key-value store that routes keys
-//! to [`Storage`] shards via a [`SlotManager`], with background rebalancing and
-//! operation metrics.
 
 use std::{
     collections::HashMap,

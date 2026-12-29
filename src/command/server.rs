@@ -1,27 +1,5 @@
 //! Server commands for connectivity checks, runtime information, and lifecycle
 //! management.
-//!
-//! This module provides commands for interacting with the server and querying
-//! or managing the current database state.
-//!
-//! The available commands include:
-//!
-//! - [`PingCommand`] checks server connectivity and optionally returns a custom
-//!   response.
-//! - [`EchoCommand`] returns the supplied message unchanged.
-//! - [`DbSizeCommand`] returns the number of keys in the current database.
-//! - [`InfoCommand`] retrieves server, memory, or statistics information.
-//! - [`TimeCommand`] returns the current Unix timestamp and microseconds.
-//! - [`SelectCommand`] selects a database; currently, only database index `0`
-//!   is supported.
-//! - [`SaveCommand`] saves the database state synchronously.
-//! - [`BgSaveCommand`] saves the database state synchronously; background
-//!   execution is not implemented yet.
-//! - [`ShutdownCommand`] optionally saves the database and requests a graceful
-//!   server shutdown.
-//!
-//! Commands return their results as [`Value`] instances and propagate
-//! storage or argument errors through [`StoreError`].
 
 use std::{
     fmt::Write as _,

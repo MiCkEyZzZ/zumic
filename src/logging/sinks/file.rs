@@ -1,7 +1,4 @@
 //! File logging sink.
-//!
-//! Builds a non-blocking, rotating file writer and starts background
-//! compression and retention tasks.
 
 use std::{
     fs,

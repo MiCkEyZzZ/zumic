@@ -1,8 +1,4 @@
 //! Cluster metrics collection and reporting.
-//!
-//! Provides [`MetricsCollector`] with operation, performance, rebalancing,
-//! and health metrics, together with the [`ClusterMetrics`] aggregation and
-//! [`HealthReport`] generation types.
 
 use std::{
     collections::{HashMap, VecDeque},

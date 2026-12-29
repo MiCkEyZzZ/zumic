@@ -1,6 +1,4 @@
 //! Dynamic library module loader.
-//!
-//! Loads `.so`/`.dll` plugins and binds their `create_module` constructor.
 
 use std::path::Path;
 

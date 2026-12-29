@@ -1,7 +1,4 @@
 //! Log rotation, compression, and retention.
-//!
-//! Provides [`SizeRotatingWriter`] for size-based rotation plus helpers to
-//! gzip old files and apply [`RetentionPolicy`] rules.
 
 use std::{
     fs::{self, File},

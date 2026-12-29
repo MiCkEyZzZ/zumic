@@ -1,8 +1,4 @@
 //! Append-only file (AOF) journal for the storage engine.
-//!
-//! Provides [`AofLog`] for writing set/del operations with checksums and sync
-//! policies, replay and rewrite helpers, integrity validation and repair, plus
-//! the corresponding operations, policies, and metrics types.
 
 use std::{
     fs::{File, OpenOptions},

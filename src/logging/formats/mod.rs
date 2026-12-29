@@ -1,7 +1,4 @@
 //! Log output formats.
-//!
-//! Provides compact, JSON, and pretty formatters together with shared
-//! configuration for timestamps, spans, and custom fields.
 
 pub mod compact;
 pub mod json;

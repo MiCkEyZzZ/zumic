@@ -1,7 +1,4 @@
 //! Log sinks.
-//!
-//! Provides console, file, network (placeholder), rotation, and syslog
-//! (placeholder) outputs.
 
 pub mod console;
 pub mod file;

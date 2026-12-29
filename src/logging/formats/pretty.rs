@@ -1,6 +1,4 @@
 //! Pretty log formatter.
-//!
-//! Human-readable output intended for development.
 
 use tracing_subscriber::{
     fmt::{self as other_fmt, format::FmtSpan},

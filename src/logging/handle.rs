@@ -1,7 +1,4 @@
 //! Logging lifecycle handle.
-//!
-//! [`LoggingHandle`] keeps non-blocking writers alive, exposes metrics, and
-//! performs graceful flushes on shutdown.
 
 use std::{
     sync::{

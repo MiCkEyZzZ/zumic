@@ -1,11 +1,4 @@
 //! Configuration for session lifetime, validation, and cleanup.
-//!
-//! Defines [`SessionConfig`] and its builder, [`SessionConfigBuilder`],
-//! which provide configurable session expiration, per-user session limits,
-//! client validation, and expired-session cleanup intervals.
-//!
-//! The builder supports partial configuration: any option not explicitly
-//! provided retains its default value.
 
 use std::time::Duration;
 

@@ -1,16 +1,4 @@
 //! Asynchronous TCP client connection for the ZSP protocol.
-//!
-//! This module provides [`ClientConnection`], which manages an asynchronous
-//! TCP connection to a ZSP server. It handles connection establishment,
-//! command serialization, response decoding, and connection shutdown.
-//!
-//! The connection uses buffered Tokio I/O and configurable timeouts for
-//! connecting, writing, and reading. Commands are encoded into ZSP frames
-//! before transmission, and received frames are converted into client
-//! responses.
-//!
-//! Internal conversion functions map supported commands and values to ZSP
-//! frames and decode received frames into [`Response`] values.
 
 use std::{net::SocketAddr, time::Duration};
 

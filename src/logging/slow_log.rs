@@ -1,8 +1,4 @@
 //! Slow query tracking and reporting.
-//!
-//! [`SlowQueryTracker`] measures command execution time, applying global and
-//! per-command thresholds plus sampling, and emits structured entries through
-//! [`SlowQueryEntry`].
 
 use std::{
     collections::{HashMap, VecDeque},

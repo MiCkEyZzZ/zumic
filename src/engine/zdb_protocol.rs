@@ -1,7 +1,4 @@
 //! ZDB file save/load helpers.
-//!
-//! Provides [`save_to_zdb`] and [`load_from_zdb`] for moving an
-//! [`InMemoryStore`] to and from the ZDB stream format.
 
 use std::{fs::File, io::BufWriter};
 

@@ -1,13 +1,4 @@
 //! Authentication and authorization management.
-//!
-//! Provides user authentication, password verification, ACL-based access
-//! checks, and temporary account lockout after repeated failed login attempts.
-//! The manager supports shared state across clones and can be initialized
-//! from a server configuration.
-//!
-//! Password hashing and verification can use an optional pepper value.
-//! Password verification is performed on a blocking thread to avoid
-//! blocking the asynchronous runtime.
 
 use std::{collections::HashMap, sync::Arc};
 

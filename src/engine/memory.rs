@@ -1,17 +1,5 @@
 //! In-memory storage backend for database values, geospatial data, and
 //! sessions.
-//!
-//! This module provides [`InMemoryStore`], an in-memory implementation of
-//! the [`Storage`] and [`SessionStorage`] traits.
-//!
-//! Database values and geospatial sets are maintained in separate concurrent
-//! maps, while session data is stored independently using session identifiers.
-//! The implementation supports key-value operations, numeric updates,
-//! multi-key access, key management, set operations, geospatial queries,
-//! and session lifecycle management.
-//!
-//! Data is held exclusively in memory and is not persisted across process
-//! restarts. Calling [`Storage::save`] returns an unsupported-operation error.
 
 use std::{collections::HashSet, sync::Arc};
 
