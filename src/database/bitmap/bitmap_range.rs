@@ -497,7 +497,7 @@ mod tests {
 
         assert_eq!(dense.set_range(0, limit_bits + 1), Err(too_large));
         assert_eq!(dense.flip_range(0, limit_bits + 1), Err(too_large));
-        assert!(dense.bytes.is_empty());
+        assert_eq!(dense.bytes, [] as [u8; 0]);
 
         let mut packed = CompressedBitmap::new();
 
