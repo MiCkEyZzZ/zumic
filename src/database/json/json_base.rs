@@ -728,7 +728,7 @@ impl JsonObject {
     }
 
     /// Iterates over `(key, value)` pairs in insertion order.
-    #[must_use]
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&str, &JsonValue)> + ExactSizeIterator {
         self.entries
             .iter()
@@ -745,13 +745,13 @@ impl JsonObject {
     }
 
     /// Iterates over keys in insertion order.
-    #[must_use]
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &str> + ExactSizeIterator {
         self.entries.iter().map(|(key, _)| key.as_str())
     }
 
     /// Iterates over values in insertion order.
-    #[must_use]
+    #[must_use = "iterators are lazy and do nothing unless consumed"]
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &JsonValue> + ExactSizeIterator {
         self.entries.iter().map(|(_, value)| value)
     }
