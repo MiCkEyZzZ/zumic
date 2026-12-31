@@ -6,6 +6,7 @@ pub mod expire;
 pub mod geo;
 pub mod hll;
 pub mod intset;
+pub mod json;
 pub mod listpack;
 pub mod quicklist;
 pub mod sds;

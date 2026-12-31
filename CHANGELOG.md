@@ -68,6 +68,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Added `OpsError` for invalid operand counts, oversized results, and
       bit-pattern validation.
 
+- **database/json**
+  - Added the initial JSON document model (`src/database/json/json_base.rs`):
+    `Json`/`JsonValue`, `JsonNumber` (`Int`/`Uint`/`Float`), `JsonFloat`
+    (finite `f64` with `-0.0` normalization for `Eq`/`Ord`/`Hash`), `JsonString`
+    (`Sds`-backed UTF-8), `JsonArray`, and `JsonObject` (unique keys in
+    insertion order).
+  - Added JSON object/array operations with explicit bounds handling:
+    `JsonArray::{get,insert,set,remove,...}` and
+    `JsonObject::{get,insert,remove,contains_key,iter,...}`; `from_pairs` builds
+    objects in O(n) average time (duplicate keys keep first position, last value).
+  - Added serde support for self-describing formats (`serde_json`, `serde_cbor`,
+    `rmp_serde`) using plain JSON values (not a tagged enum); `bincode` has no
+    round-trip via `deserialize_any`.
+  - Added depth-limited deserialization via `JsonSeed` and
+    `JsonLimits::DEFAULT` to reject overly nested input.
+  - Added JSON limits and error types (`src/database/json/json_limits.rs`,
+    `src/database/json/json_error.rs`): `JsonLimits` (`check_depth`/`check_size`)
+    and `JsonError` variants for parse/UTF-8/finite-number/limit/type/index/key
+    failures.
+
 - **database/dict**
   - Added dictionary error types (`src/database/dict/dict_error.rs`):
     `ResizeError` and `ValidationError`.
