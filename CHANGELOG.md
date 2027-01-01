@@ -83,6 +83,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     round-trip via `deserialize_any`.
   - Added depth-limited deserialization via `JsonSeed` and
     `JsonLimits::DEFAULT` to reject overly nested input.
+
+- **docker/ci**
+  - Added Docker dev-preview packaging: multi-stage `Dockerfile` (pinned Rust
+    nightly builder + slim runtime), `.dockerignore`, and `docker-compose.yml`
+    for local persistent runs with a named data volume.
+  - Added Docker convenience recipes in `justfile` (`docker-build`,
+    `docker-run`, `docker-compose-up/down`, `docker-smoke`).
+  - Added separate GitHub Actions workflows for Docker: PR image build (amd64,
+    no push) and tag-triggered GHCR publish (`vX.Y.Z`, `latest`, `sha`).
+  - Documented Docker run/compose usage and runtime env defaults in `README.md`
+    and `.env.example`.
+
+### Changed
+
+- **config/runtime**
+  - Fixed `ZUMIC_*` environment variable mapping for top-level settings (e.g.
+    `ZUMIC_LISTEN_ADDRESS`, `ZUMIC_STORAGE_TYPE`, `ZUMIC_AOF_PATH`) by using
+    `__` as the nested-key separator.
+  - Persistent mode now uses configured `aof_path` (`settings.aof_path`) with a
+    default of `zumic.aof` instead of a hardcoded path.
   - Added JSON limits and error types (`src/database/json/json_limits.rs`,
     `src/database/json/json_error.rs`): `JsonLimits` (`check_depth`/`check_size`)
     and `JsonError` variants for parse/UTF-8/finite-number/limit/type/index/key
@@ -113,12 +133,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added serde support (`src/database/dict/dict_serde.rs`) for `(key, value)`
     sequence serialization/deserialization.
   - Wired `Dict<Sds, f64, StandardDictType>` into storage and ZSP value paths.
-
-### Changed
-
-- Moved `zumic-error` crate to `crates/zumic-error` and updated workspace/path references.
-- Moved `zumic-cli` into `crates/zumic-cli` as a workspace member and updated
-  project CLI command examples to `cargo run -p zumic-cli -- ...`.
+  - Moved `zumic-error` crate to `crates/zumic-error` and updated workspace/path references.
+  - Moved `zumic-cli` into `crates/zumic-cli` as a workspace member and updated
+    project CLI command examples to `cargo run -p zumic-cli -- ...`.
 
 ## [v0.6.0] - 2026-12-19
 

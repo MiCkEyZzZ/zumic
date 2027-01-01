@@ -75,10 +75,14 @@ async fn run_server() -> anyhow::Result<()> {
             Arc::new(StorageEngine::Memory(InMemoryStore::new()))
         }
         StorageType::Persistent => {
-            info!("Initializing persistent storage");
+            let aof_path = settings
+                .aof_path
+                .clone()
+                .unwrap_or_else(|| "zumic.aof".to_string());
+            info!(aof_path = %aof_path, "Initializing persistent storage");
             let config = PersistentStoreConfig::default();
             let store =
-                InPersistentStore::new("zumic.aof", config).map_err(|e| anyhow::anyhow!("{e}"))?;
+                InPersistentStore::new(&aof_path, config).map_err(|e| anyhow::anyhow!("{e}"))?;
             Arc::new(StorageEngine::Persistent(store))
         }
         StorageType::Cluster => {

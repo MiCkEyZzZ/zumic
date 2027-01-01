@@ -38,6 +38,9 @@ zumic.conf
 *.rdb
 *.txt
 
+# Local Docker bind-mount data (when not using named volume)
+data/
+
 # Misc
 debug/
 results

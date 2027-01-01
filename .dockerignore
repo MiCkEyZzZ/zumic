@@ -1,0 +1,41 @@
+# VCS / local tooling
+.git
+.github
+.claude
+.codex
+.agents
+.opencode
+
+# Build artifacts
+target/
+fuzz/target/
+fuzz/artifacts/
+fuzz/corpus/
+**/*.rs.bk
+*.pdb
+
+# Local data / dumps / benches output
+dump.rdb
+*.aof
+logs/
+results/
+tmp-lint/
+Flamegraph/
+
+# Local env / secrets
+.env
+.env.*
+!.env.example
+
+# Docs / misc not needed in image build context
+book/
+docs/
+tests/
+website/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.log

@@ -384,3 +384,56 @@ help:
     @echo "Usage: just <recipe>"
     @echo
     @just --list --list-prefix "  "
+
+# @help Docker
+[group('docker')]
+docker-build:
+    docker build -t zumic:local .
+
+[group('docker')]
+docker-run:
+    docker run --rm --name zumic -p 6174:6174 zumic:local
+
+[group('docker')]
+docker-compose-up:
+    docker compose up -d --build
+
+[group('docker')]
+docker-compose-down:
+    docker compose down
+
+[group('docker')]
+docker-smoke:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="zumic-smoke-$$"
+    port="${ZUMIC_SMOKE_PORT:-16174}"
+    image="${ZUMIC_DOCKER_IMAGE:-zumic:local}"
+
+    cleanup() {
+      docker rm -f "$name" >/dev/null 2>&1 || true
+    }
+    trap cleanup EXIT
+
+    docker build -t "$image" .
+    docker run -d --rm --name "$name" -e ZUMIC_LOG_LEVEL=warn -p "${port}:6174" "$image" >/dev/null
+
+    # Wait for TCP port.
+    for _ in $(seq 1 30); do
+      if (echo >"/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.2
+    done
+
+    if ! (echo >"/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1; then
+      echo "smoke failed: server did not start on port ${port}" >&2
+      docker logs "$name" || true
+      exit 1
+    fi
+
+    # Use python3 for a portable TCP smoke check (nc variants differ on EOF behavior).
+    reply="$(SMOKE_PORT="$port" python3 -c $'import os,socket,time\nport=int(os.environ["SMOKE_PORT"])\ns=socket.create_connection(("127.0.0.1",port),2)\ns.settimeout(2)\nreply=b""\nfor cmd in (b"SET smoke ok\\r\\n", b"GET smoke\\r\\n", b"DEL smoke\\r\\n"):\n    s.sendall(cmd)\n    time.sleep(0.05)\ndeadline=time.time()+2\nwhile time.time()<deadline and reply.count(b"\\n")<3:\n    try:\n        chunk=s.recv(4096)\n    except socket.timeout:\n        break\n    if not chunk:\n        break\n    reply+=chunk\ns.close()\nprint(reply.decode("utf-8", errors="replace"), end="")')"
+    printf '%s\n' "$reply"
+
+    echo "docker smoke ok"
