@@ -1,0 +1,54 @@
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+
+docker:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Dockerfile"
+          - "docker-compose.yml"
+          - ".dockerignore"
+          - ".github/workflows/docker*.yml"
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "README.md"
+          - "docs/**"
+          - "book/**"
+          - "**/*.md"
+
+config:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/config/**"
+          - "src/main.rs"
+          - ".env.example"
+          - "Cargo.toml"
+          - "rust-toolchain.toml"
+
+networking:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/network/**"
+
+database:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/database/**"
+
+engine:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/engine/**"
+
+command:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/command/**"
+
+pubsub:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/pubsub/**"
