@@ -1,0 +1,24 @@
+services:
+  zumic:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zumic:local
+    container_name: zumic
+    ports:
+      - "6174:6174"
+    environment:
+      # Explicit runtime config (works without bundled config profile files).
+      ZUMIC_STORAGE_TYPE: persistent
+      ZUMIC_LISTEN_ADDRESS: 0.0.0.0:6174
+      ZUMIC_AOF_PATH: /data/zumic.aof
+      # Keep logs in the writable data volume by default.
+      ZUMIC_LOG_DIR: /data/logs
+    volumes:
+      # Named volume keeps /data writable for uid 10001 (bind mounts may be root-owned).
+      # Bind-mount alternative: ./data:/data (requires: mkdir -p data && sudo chown 10001:10001 data)
+      - zumic_data:/data
+    restart: unless-stopped
+
+volumes:
+  zumic_data:

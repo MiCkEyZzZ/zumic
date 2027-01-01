@@ -35,6 +35,74 @@ ZUMIC_MODE=cluster cargo run --bin zumic
 all data is restored automatically.
 **Cluster mode**: Distributed mode (work in progress).
 
+## Runtime Configuration
+
+Zumic reads configuration from `src/config/default.toml`, then an optional profile
+`src/config/<ZUMIC_MODE>.toml`, then `ZUMIC_*` environment variables.
+
+| Variable              | Default (local)     | Notes                                                                                          |
+| --------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `ZUMIC_MODE`          | `dev`               | Config profile name (`memory`/`persistent`/`cluster`/`dev`); selects `src/config/<mode>.toml`. |
+| `ZUMIC_STORAGE_TYPE`  | `memory`            | Storage engine: `memory`, `persistent`, `cluster`.                                             |
+| `ZUMIC_LISTEN_ADDRESS`| `127.0.0.1:6174`    | Bind address. Use `0.0.0.0:6174` inside containers.                                            |
+| `ZUMIC_AOF_PATH`      | `zumic.aof`         | AOF file path (used in `persistent` mode).                                                     |
+
+For nested config keys use `__` (for example, `ZUMIC_PERSISTENT_STORE__SYNC_POLICY=Always`).
+See `.env.example` for a starter set.
+
+## Run with Docker (dev preview)
+
+> Experimental local preview. Not production-ready. Cluster mode is WIP.
+
+Run from GHCR (memory mode):
+
+```zsh
+docker run --rm -p 6174:6174 ghcr.io/mickeyzzz/zumic:<tag>
+```
+
+Persistent run with a named volume (recommended):
+
+```zsh
+docker run --rm -p 6174:6174 \
+  -e ZUMIC_STORAGE_TYPE=persistent \
+  -e ZUMIC_LISTEN_ADDRESS=0.0.0.0:6174 \
+  -e ZUMIC_AOF_PATH=/data/zumic.aof \
+  -v zumic_data:/data \
+  ghcr.io/mickeyzzz/zumic:<tag>
+```
+
+Docker Compose (persistent, named volume by default):
+
+```zsh
+docker compose up -d --build
+```
+
+**Localhost vs container:** by default Zumic listens on `127.0.0.1:6174` for
+local non-Docker runs. Inside a container `127.0.0.1` is reachable only from the
+container itself, so published ports (`-p 6174:6174`) would not connect. The
+container image/compose sets `ZUMIC_LISTEN_ADDRESS=0.0.0.0:6174` and Docker maps
+the host port to the container port.
+
+`docker-compose.yml` uses a named volume (`zumic_data:/data`) by default because
+bind mounts may be created as `root:root` while the container runs as non-root
+uid `10001`. If you prefer a host bind mount, use `./data:/data` and prepare it:
+
+```zsh
+mkdir -p data
+sudo chown 10001:10001 data
+```
+
+For local image builds, you can also use:
+
+```zsh
+docker build -t zumic:local .
+docker run --rm -p 6174:6174 zumic:local
+```
+
+Convenience recipes are available in `justfile`: `just docker-build`,
+`just docker-run`, `just docker-compose-up`, `just docker-compose-down`,
+`just docker-smoke`.
+
 ## Protocol vs CLI output — short explanation
 
 There are two common ways to interact with Zumic:

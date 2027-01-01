@@ -229,7 +229,13 @@ impl Settings {
         let builder = Config::builder()
             .add_source(File::with_name("src/config/default").required(false))
             .add_source(File::with_name(&format!("src/config/{profile}")).required(false))
-            .add_source(Environment::with_prefix("ZUMIC").separator("_"))
+            // `__` separates nested keys (e.g. ZUMIC_PERSISTENT_STORE__SYNC_POLICY).
+            // Single `_` stays inside field names (e.g. ZUMIC_LISTEN_ADDRESS).
+            .add_source(
+                Environment::with_prefix("ZUMIC")
+                    .prefix_separator("_")
+                    .separator("__"),
+            )
             .set_default("listen_address", default_listen().to_string())?
             .set_default("max_connections", default_max_connections())?
             .set_default("storage_type", default_storage_str())?
@@ -372,7 +378,6 @@ mod tests {
             .unwrap()
             .set_override("storage_type", "persistent")
             .unwrap();
-
         let settings: Settings = builder.build().unwrap().try_deserialize().unwrap();
 
         assert_eq!(
