@@ -94,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     no push) and tag-triggered GHCR publish (`vX.Y.Z`, `latest`, `sha`).
   - Documented Docker run/compose usage and runtime env defaults in `README.md`
     and `.env.example`.
+  - Added PR path/size labeling workflow (`.github/labeler.yaml`,
+    `.github/workflows/pr-labeling.yaml`) and included `rust-toolchain.toml` in
+    Docker PR build workflow triggers.
 
 ### Changed
 
