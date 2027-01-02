@@ -1048,7 +1048,9 @@ impl<'de> Visitor<'de> for JsonSeed {
     where
         E: de::Error,
     {
-        Ok(JsonValue::Number(JsonNumber::Uint(value)))
+        Ok(JsonValue::Number(
+            i64::try_from(value).map_or(JsonNumber::Uint(value), JsonNumber::Int),
+        ))
     }
 
     fn visit_u128<E>(
@@ -1061,7 +1063,9 @@ impl<'de> Visitor<'de> for JsonSeed {
         let value =
             u64::try_from(value).map_err(|_| E::custom("integer is outside the u64 range"))?;
 
-        Ok(JsonValue::Number(JsonNumber::Uint(value)))
+        Ok(JsonValue::Number(
+            i64::try_from(value).map_or(JsonNumber::Uint(value), JsonNumber::Int),
+        ))
     }
 
     fn visit_f32<E>(
@@ -1403,17 +1407,8 @@ mod tests {
 
         let text = serde_json::to_string(&value).unwrap();
         let back: JsonValue = serde_json::from_str(&text).unwrap();
-        // JSON text has no signed/unsigned distinction; positive integers deserialize
-        // as Uint.
-        let mut expected = value.clone();
-
-        if let Some(array) = expected.as_object_mut().unwrap().get_mut("array") {
-            let array = array.as_array_mut().unwrap();
-
-            *array.get_mut(0).unwrap() = JsonValue::Number(JsonNumber::Uint(1));
-        }
-
-        assert_eq!(back, expected);
+        // Positive integers that fit i64 are canonicalized as Int.
+        assert_eq!(back, value);
         assert_eq!(
             back.as_object().unwrap().keys().collect::<Vec<_>>(),
             vec!["null", "bool", "int", "uint", "float", "string", "array", "object"]
@@ -1455,7 +1450,7 @@ mod tests {
         let value: JsonValue = serde_json::from_str(r#"{"a":1,"b":2,"a":3}"#).unwrap();
         let obj = value.as_object().unwrap();
 
-        assert_eq!(obj.get("a"), Some(&JsonValue::Number(JsonNumber::Uint(3))));
+        assert_eq!(obj.get("a"), Some(&JsonValue::Number(JsonNumber::Int(3))));
         assert_eq!(obj.keys().collect::<Vec<_>>(), vec!["a", "b"]);
     }
 

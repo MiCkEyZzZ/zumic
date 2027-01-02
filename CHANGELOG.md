@@ -106,6 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **database/json**
+  - Canonicalized non-negative JSON integers that fit in `i64` as `Int`
+    during serde deserialization (`visit_u64`/`visit_u128`) for parser/serde
+    parity.
+
 - **config/runtime**
   - Fixed `ZUMIC_*` environment variable mapping for top-level settings (e.g.
     `ZUMIC_LISTEN_ADDRESS`, `ZUMIC_STORAGE_TYPE`, `ZUMIC_AOF_PATH`) by using
