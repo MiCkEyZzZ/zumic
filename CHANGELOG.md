@@ -83,6 +83,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     round-trip via `deserialize_any`.
   - Added depth-limited deserialization via `JsonSeed` and
     `JsonLimits::DEFAULT` to reject overly nested input.
+  - Added a JSON text parser (`src/database/json/json_parser.rs`) with
+    `parse(&[u8], &JsonLimits) -> Result<Json, JsonError>`: strict UTF-8/JSON
+    syntax validation, byte-offset parser errors, escape and Unicode surrogate
+    pair decoding, `i64` integers as `Int` (other numbers as `Float`), duplicate
+    object keys with last-value-wins semantics, and nesting/size limits (with a
+    hard nesting cap) to reject overly deep input safely.
 
 - **docker/ci**
   - Added Docker dev-preview packaging: multi-stage `Dockerfile` (pinned Rust
