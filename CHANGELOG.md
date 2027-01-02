@@ -118,6 +118,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Canonicalized non-negative JSON integers that fit in `i64` as `Int`
     during serde deserialization (`visit_u64`/`visit_u128`) for parser/serde
     parity.
+  - Made `JsonNumber` opaque (private representation, canonicalizing
+    constructors `from_i64`/`from_u64`/`from_float` and `TryFrom<f64>`):
+    `From<u64>`, parser, serde visitor, writer, and tests all produce the same
+    canonical `Int`/`Uint`/`Float` representation, so non-canonical values such
+    as `Uint(1)` cannot be constructed.
 
 - **config/runtime**
   - Fixed `ZUMIC_*` environment variable mapping for top-level settings (e.g.

@@ -18,7 +18,7 @@ fn root(input: &str) -> JsonValue {
 }
 
 fn float(value: f64) -> JsonNumber {
-    JsonNumber::Float(JsonFloat::new(value).unwrap())
+    JsonNumber::from_float(JsonFloat::new(value).unwrap())
 }
 
 fn position(input: &str) -> usize {
@@ -105,12 +105,12 @@ fn test_containers_keep_order() {
 #[test]
 fn test_number_types() {
     let cases = [
-        ("0", JsonNumber::Int(0)),
-        ("-0", JsonNumber::Int(0)),
-        ("9223372036854775807", JsonNumber::Int(i64::MAX)),
-        ("-9223372036854775808", JsonNumber::Int(i64::MIN)),
-        ("9223372036854775808", JsonNumber::Uint(1 << 63)),
-        ("18446744073709551615", JsonNumber::Uint(u64::MAX)),
+        ("0", JsonNumber::from_i64(0)),
+        ("-0", JsonNumber::from_i64(0)),
+        ("9223372036854775807", JsonNumber::from_i64(i64::MAX)),
+        ("-9223372036854775808", JsonNumber::from_i64(i64::MIN)),
+        ("9223372036854775808", JsonNumber::from_u64(1 << 63)),
+        ("18446744073709551615", JsonNumber::from_u64(u64::MAX)),
         ("18446744073709551616", float(18_446_744_073_709_551_616.0)),
         ("-9223372036854775809", float(-9_223_372_036_854_775_808.0)),
         ("1.0", float(1.0)),

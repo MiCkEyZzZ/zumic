@@ -366,11 +366,11 @@ impl<'a> Parser<'a> {
 
         if integer {
             if let Ok(value) = literal.parse::<i64>() {
-                return Ok(JsonNumber::Int(value));
+                return Ok(JsonNumber::from_i64(value));
             }
 
             if let Ok(value) = literal.parse::<u64>() {
-                return Ok(JsonNumber::Uint(value));
+                return Ok(JsonNumber::from_u64(value));
             }
         }
 
