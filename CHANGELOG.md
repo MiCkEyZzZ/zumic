@@ -89,6 +89,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     pair decoding, `i64` integers as `Int` (other numbers as `Float`), duplicate
     object keys with last-value-wins semantics, and nesting/size limits (with a
     hard nesting cap) to reject overly deep input safely.
+  - Added a JSON text writer (`src/database/json/json_writer.rs`): compact
+    `write(&JsonValue)` and configurable `write_formatted(&JsonValue, &JsonFormat)`
+    (`INDENT`, `NEWLINE`, `SPACE`), escaping of `"`, `\`, and `U+0000..U+001F`,
+    float-preserving number output (`1.0`, `-0.0`, `1e300`, subnormals), and
+    iterative writing to avoid stack overflow on deeply nested documents.
+  - Added JSON writer/roundtrip tests (`tests/json_roundtrip_tests.rs`) covering
+    compact/formatted output, escaping, number types and bit-exact float
+    preservation, and property-based `parse(write(x)) == x` checks.
 
 - **docker/ci**
   - Added Docker dev-preview packaging: multi-stage `Dockerfile` (pinned Rust
