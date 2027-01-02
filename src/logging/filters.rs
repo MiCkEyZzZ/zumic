@@ -1,6 +1,4 @@
 //! Log filter construction.
-//!
-//! Builds [`EnvFilter`] instances from `RUST_LOG` or [`LoggingConfig`].
 
 use tracing_subscriber::EnvFilter;
 

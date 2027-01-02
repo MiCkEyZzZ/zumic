@@ -2,18 +2,18 @@
 
 ```text
 zumic
-├── .agents/
-│   ├── skills/
+├── .agents
+│   ├── skills
 │   └── README.md
-├── .cargo/
+├── .cargo
 │   └── config.toml
-├── .claude/
+├── .claude
 │   └── skills
-├── .config/
+├── .config
 │   ├── config.toml
 │   └── nextest.toml
-├── .github/
-│   ├── ISSUE_TEMPLATE/
+├── .github
+│   ├── ISSUE_TEMPLATE
 │   │   ├── bug_report.yml
 │   │   ├── config.yml
 │   │   ├── crash_report.yml
@@ -21,20 +21,20 @@ zumic
 │   │   ├── feature.yml
 │   │   ├── other_stuff.md
 │   │   └── question.yml
-│   ├── actions/
-│   │   ├── build-linux-artifacts/
+│   ├── actions
+│   │   ├── build-linux-artifacts
 │   │   │   └── action.yml
-│   │   ├── build-macos-artifacts/
+│   │   ├── build-macos-artifacts
 │   │   │   └── action.yml
-│   │   ├── build-windows-artifacts/
+│   │   ├── build-windows-artifacts
 │   │   │   └── action.yml
-│   │   ├── build-zumic-binary/
+│   │   ├── build-zumic-binary
 │   │   │   └── action.yml
-│   │   ├── fuzz/
+│   │   ├── fuzz
 │   │   │   └── action.yml
-│   │   └── upload-artifacts/
+│   │   └── upload-artifacts
 │   │       └── action.yml
-│   ├── workflows/
+│   ├── workflows
 │   │   ├── dependency-check.yml
 │   │   ├── dev-build.yml
 │   │   ├── develop.yml
@@ -44,11 +44,11 @@ zumic
 │   ├── CODEOWNERS
 │   ├── cargo-blacklist.txt
 │   └── pull_request_template.md
-├── .trunk/
-│   ├── configs/
+├── .trunk
+│   ├── configs
 │   │   ├── .markdownlint.yaml
 │   │   └── .rustfmt.toml
-│   ├── plugins/
+│   ├── plugins
 │   │   └── trunk
 │   ├── .gitignore
 │   ├── actions
@@ -57,44 +57,44 @@ zumic
 │   ├── out
 │   ├── tools
 │   └── trunk.yaml
-├── .vscode/
+├── .vscode
 │   ├── extensions.json
 │   └── settings.json
-├── .zed/
+├── .zed
 │   ├── debug.json
 │   └── settings.json
-├── benches/
-│   ├── benches/
-│   │   ├── dict_benchmark/
+├── benches
+│   ├── benches
+│   │   ├── dict_benchmark
 │   │   │   ├── dict_entry_bench.rs
 │   │   │   ├── dict_hashers_comparison_bench.rs
 │   │   │   └── dict_rehash_bench.rs
-│   │   ├── float-benchmark/
+│   │   ├── float-benchmark
 │   │   │   └── float_bench.rs
-│   │   ├── geo-benchmark/
+│   │   ├── geo-benchmark
 │   │   │   ├── geo_bench.rs
 │   │   │   └── geo_distance_bench.rs
-│   │   ├── hll_benchmark/
+│   │   ├── hll_benchmark
 │   │   │   ├── hll_bench.rs
 │   │   │   ├── hll_hash_bench.rs
 │   │   │   └── hll_sparse_bench.rs
-│   │   ├── intset_benchmark/
+│   │   ├── intset_benchmark
 │   │   │   └── intset_bench.rs
-│   │   ├── listpack_benchmark/
+│   │   ├── listpack_benchmark
 │   │   │   ├── listpack_bench.rs
 │   │   │   ├── listpack_clear_truncate_resize_bench.rs
 │   │   │   └── remove_bench.rs
-│   │   ├── quicklist_benchmark/
+│   │   ├── quicklist_benchmark
 │   │   │   └── quicklist_bench.rs
-│   │   ├── sds_benchmark/
+│   │   ├── sds_benchmark
 │   │   │   ├── compare_sds_string_vec_bench.rs
 │   │   │   └── sds_numeric_bench.rs
-│   │   ├── skiplist_benchmark/
+│   │   ├── skiplist_benchmark
 │   │   │   ├── concurrent_bench.rs
 │   │   │   └── skiplist_bench.rs
-│   │   ├── smarthash_benchmark/
+│   │   ├── smarthash_benchmark
 │   │   │   └── smarthash_bench.rs
-│   │   └── zdb-benchmark/
+│   │   └── zdb-benchmark
 │   │       ├── codec_bench.rs
 │   │       ├── compression_levels_bench.rs
 │   │       ├── redis_rdb_comparison_bench.rs
@@ -103,145 +103,38 @@ zumic
 │   │       └── zdb_error_bench.rs
 │   ├── Cargo.toml
 │   └── README.md
-├── book/
-│   ├── src/
-│   │   ├── auth/
-│   │   │   ├── acl.md
-│   │   │   ├── config.md
-│   │   │   ├── manager.md
-│   │   │   └── password.md
-│   │   ├── commands/
-│   │   │   ├── auth.md
-│   │   │   ├── basic.md
-│   │   │   ├── float.md
-│   │   │   ├── hash.md
-│   │   │   ├── int.md
-│   │   │   ├── int_command.md
-│   │   │   └── list.md
-│   │   ├── database/
-│   │   │   ├── command.md
-│   │   │   ├── dict.md
-│   │   │   ├── geo.md
-│   │   │   ├── hll.md
-│   │   │   ├── int.md
-│   │   │   ├── listpack.md
-│   │   │   ├── lua.md
-│   │   │   ├── quicklist.md
-│   │   │   ├── sds.md
-│   │   │   ├── smarthash.md
-│   │   │   ├── stream.md
-│   │   │   └── types.md
-│   │   ├── img/
-│   │   ├── misc/
-│   │   │   └── contributors.md
-│   │   ├── network/
-│   │   │   ├── zsp/
-│   │   │   │   ├── frame/
-│   │   │   │   │   ├── decoder.md
-│   │   │   │   │   ├── encoder.md
-│   │   │   │   │   ├── frame.md
-│   │   │   │   │   └── zsp_types.md
-│   │   │   │   ├── protocol/
-│   │   │   │   │   ├── command.md
-│   │   │   │   │   ├── parser.md
-│   │   │   │   │   ├── protocol.md
-│   │   │   │   │   └── serializer.md
-│   │   │   │   └── zsp.md
-│   │   │   ├── network.md
-│   │   │   └── server.md
-│   │   ├── pubsub/
-│   │   │   ├── broker.md
-│   │   │   ├── intern.md
-│   │   │   ├── message.md
-│   │   │   └── subscriber.md
-│   │   ├── зумик_cli/
-│   │   │   ├── зумик_cli.md
-│   │   │   └── использование_в_командной_строке.md
-│   │   ├── зумик_протокол_спецификации/
-│   │   │   ├── cетевой_уровень.md
-│   │   │   ├── inline_команды.md
-│   │   │   ├── null_элементы_в_массивах.md
-│   │   │   ├── большие_строки_zsp.md
-│   │   │   ├── высокопроизводительный_парсер_протокола_зумик.md
-│   │   │   ├── зумик_протокол_спецификации.md
-│   │   │   ├── массивы_zsp.md
-│   │   │   ├── множественные_команды_и_пайплайнинг.md
-│   │   │   ├── описание_протокола_zsp.md
-│   │   │   ├── отправка_команд_на_зумик_сервер.md
-│   │   │   ├── ошибки_zsp.md
-│   │   │   ├── простые_строки_zsp.md
-│   │   │   └── целые_числа_zsp.md
-│   │   ├── персистентность_в_зумик/
-│   │   │   ├── взаимодействие_между_aof_и_zdb_персистентностью.md
-│   │   │   ├── восстановление_после_катастрофы.md
-│   │   │   ├── итак_что_же_использовать.md
-│   │   │   ├── как_переключиться_на_aof_если_я_сейчас_использую_снимки_dump_zdb.md
-│   │   │   ├── как_это_работает.md
-│   │   │   ├── как_это_работает_aof.md
-│   │   │   ├── насколько_надёжен_append_only_file.md
-│   │   │   ├── недостатки_aof.md
-│   │   │   ├── недостатки_zdb.md
-│   │   │   ├── перезапись_журнала.md
-│   │   │   ├── персистентность_в_зумик.md
-│   │   │   ├── преимущества_aof.md
-│   │   │   ├── преимущества_zdb.md
-│   │   │   ├── резервное_копирование_данных_зумик.md
-│   │   │   └── что_делать_если_мой_aof_повреждён.md
-│   │   ├── 404.md
-│   │   ├── SUMMARY.md
-│   │   ├── architecture.md
-│   │   ├── auth.md
-│   │   ├── commands.md
-│   │   ├── database.md
-│   │   ├── faq.md
-│   │   ├── getting-started.md
-│   │   ├── installation.md
-│   │   ├── introduction.md
-│   │   ├── pubsub.md
-│   │   ├── title-page
-│   │   └── usage.md
-│   ├── .gitignore
-│   ├── README.md
-│   └── book.toml
-├── docs/
-│   ├── images/
-│   │   ├── figure_1.png
-│   │   ├── figure_10.png
-│   │   ├── figure_2.png
-│   │   ├── figure_3.png
-│   │   ├── figure_4.png
-│   │   ├── figure_5.png
-│   │   ├── figure_6.png
-│   │   ├── figure_7.png
-│   │   └── figure_8.png
+├── book
+├── crates
+│   ├── zumic-cli
+│   └── zumic-error
+├── docs
+│   ├── zsp
 │   ├── COMMANDS.md
-│   ├── ELLIPSOID_THEORY.md
+│   ├── DISCUSSIONS.md
 │   ├── ENGINE_MODEL.md
 │   ├── PROJECT_STRUCTURE.md
-│   ├── QUICK_START.md
-│   ├── raft.md
-│   └── skiplists.md
-├── examples/
-│   ├── src/
-│   │   └── bin/
+│   └── QUICK_START.md
+├── examples
+│   ├── src
+│   │   └── bin
 │   │       └── streaming_parser.rs
 │   ├── Cargo.toml
 │   └── README.md
-├── fuzz/
-│   ├── artifacts/
-│   │   └── decode_value/
-│   ├── corpus/
-│   │   └── decode_value/
+├── fuzz
+│   ├── artifacts
+│   │   └── decode_value
+│   ├── corpus
+│   │   └── decode_value
 │   ├── .gitignore
 │   ├── Cargo.lock
 │   ├── Cargo.toml
 │   └── README.md
-├── scripts/
+├── scripts
 │   ├── prepare-release.sh
 │   └── run_fuzz.sh
-├── src/
-│   ├── auth/
-│   │   ├── session/
+├── src
+│   ├── auth
+│   │   ├── session
 │   │   │   ├── cleanup.rs
 │   │   │   ├── config.rs
 │   │   │   ├── data.rs
@@ -253,13 +146,13 @@ zumic
 │   │   ├── mod.rs
 │   │   ├── password.rs
 │   │   └── tokens.rs
-│   ├── bin/
+│   ├── bin
 │   │   └── zumic-cli.rs
-│   ├── client/
+│   ├── client
 │   │   ├── connection.rs
 │   │   ├── core.rs
 │   │   └── mod.rs
-│   ├── command/
+│   ├── command
 │   │   ├── auth.rs
 │   │   ├── bitmap.rs
 │   │   ├── execute.rs
@@ -278,71 +171,88 @@ zumic
 │   │   ├── string.rs
 │   │   ├── timeseries.rs
 │   │   └── zset.rs
-│   ├── config/
+│   ├── config
 │   │   ├── cluster.toml
 │   │   ├── default.toml
 │   │   ├── memory.toml
 │   │   ├── mod.rs
 │   │   ├── persistent.toml
 │   │   └── settings.rs
-│   ├── database/
-│   │   ├── bitmap/
+│   ├── database
+│   │   ├── bitmap
 │   │   │   ├── bitmap_base.rs
 │   │   │   ├── bitmap_common.rs
+│   │   │   ├── bitmap_compressed.rs
+│   │   │   ├── bitmap_error.rs
+│   │   │   ├── bitmap_field.rs
+│   │   │   ├── bitmap_ops.rs
+│   │   │   ├── bitmap_range.rs
+│   │   │   ├── bitmap_search.rs
 │   │   │   ├── bitmap_simd.rs
 │   │   │   └── mod.rs
-│   │   ├── dict/
+│   │   ├── dict
 │   │   │   ├── dict_base.rs
-│   │   │   ├── entry.rs
+│   │   │   ├── dict_config.rs
+│   │   │   ├── dict_entry.rs
+│   │   │   ├── dict_error.rs
+│   │   │   ├── dict_hashing.rs
+│   │   │   ├── dict_iterator.rs
+│   │   │   ├── dict_random.rs
+│   │   │   ├── dict_rehash.rs
+│   │   │   ├── dict_resize.rs
+│   │   │   ├── dict_scan.rs
+│   │   │   ├── dict_serde.rs
+│   │   │   ├── dict_stats.rs
+│   │   │   ├── dict_table.rs
+│   │   │   ├── dict_trait.rs
 │   │   │   └── mod.rs
-│   │   ├── expire/
+│   │   ├── expire
 │   │   │   ├── expire_base.rs
 │   │   │   └── mod.rs
-│   │   ├── geo/
+│   │   ├── geo
 │   │   │   ├── geo_base.rs
 │   │   │   ├── geo_distance.rs
 │   │   │   ├── geo_hash.rs
 │   │   │   ├── geo_rtree.rs
 │   │   │   └── mod.rs
-│   │   ├── hll/
+│   │   ├── hll
 │   │   │   ├── hll_base.rs
 │   │   │   ├── hll_dense.rs
 │   │   │   ├── hll_hash.rs
 │   │   │   ├── hll_metrics.rs
 │   │   │   ├── hll_sparse.rs
 │   │   │   └── mod.rs
-│   │   ├── intset/
+│   │   ├── intset
 │   │   │   ├── intset_base.rs
 │   │   │   └── mod.rs
-│   │   ├── listpack/
+│   │   ├── listpack
 │   │   │   ├── listpack_base.rs
 │   │   │   └── mod.rs
-│   │   ├── quicklist/
+│   │   ├── quicklist
 │   │   │   ├── mod.rs
 │   │   │   └── quicklist_base.rs
-│   │   ├── sds/
+│   │   ├── sds
 │   │   │   ├── mod.rs
 │   │   │   ├── sds_base.rs
-│   │   │   └── sds_numeric.rs
-│   │   ├── skiplist/
+│   │   │   ├── sds_numeric.rs
+│   │   │   ├── sds_search
+│   │   │   └── sds_transform.rs
+│   │   ├── skiplist
 │   │   │   ├── concurrent.rs
 │   │   │   ├── mod.rs
 │   │   │   ├── safety.rs
 │   │   │   ├── sharded.rs
 │   │   │   └── skiplist_base.rs
-│   │   ├── smarthash/
+│   │   ├── smarthash
 │   │   │   ├── mod.rs
 │   │   │   └── smarthash_base.rs
-│   │   ├── stream/
+│   │   ├── stream
 │   │   │   ├── mod.rs
 │   │   │   └── stream_base.rs
 │   │   ├── mod.rs
 │   │   └── types.rs
-│   ├── engine/
-│   │   ├── raft/
-│   │   │   ├── mod.rs
-│   │   │   └── state_machine.rs
-│   │   ├── zdb/
+│   ├── engine
+│   │   ├── zdb
 │   │   │   ├── compression.rs
 │   │   │   ├── decode.rs
 │   │   │   ├── encode.rs
@@ -367,7 +277,7 @@ zumic
 │   │   ├── storage.rs
 │   │   ├── store.rs
 │   │   └── zdb_protocol.rs
-│   ├── error/
+│   ├── error
 │   │   ├── auth.rs
 │   │   ├── mod.rs
 │   │   ├── network.rs
@@ -380,13 +290,13 @@ zumic
 │   │   ├── zsp_encoder.rs
 │   │   ├── zsp_parser.rs
 │   │   └── zsp_serialization.rs
-│   ├── logging/
-│   │   ├── formats/
+│   ├── logging
+│   │   ├── formats
 │   │   │   ├── compact.rs
 │   │   │   ├── json.rs
 │   │   │   ├── mod.rs
 │   │   │   └── pretty.rs
-│   │   ├── sinks/
+│   │   ├── sinks
 │   │   │   ├── console.rs
 │   │   │   ├── file.rs
 │   │   │   ├── mod.rs
@@ -400,20 +310,20 @@ zumic
 │   │   ├── mod.rs
 │   │   ├── slow_log.rs
 │   │   └── slow_query_layer.rs
-│   ├── modules/
+│   ├── modules
 │   │   ├── api.rs
 │   │   ├── loader.rs
 │   │   ├── mod.rs
 │   │   ├── plugin_manager.rs
 │   │   └── wasm.rs
-│   ├── network/
-│   │   ├── zsp/
-│   │   │   ├── frame/
+│   ├── network
+│   │   ├── zsp
+│   │   │   ├── frame
 │   │   │   │   ├── decoder.rs
 │   │   │   │   ├── encoder.rs
 │   │   │   │   ├── mod.rs
 │   │   │   │   └── zsp_types.rs
-│   │   │   ├── protocol/
+│   │   │   ├── protocol
 │   │   │   │   ├── command.rs
 │   │   │   │   ├── mod.rs
 │   │   │   │   ├── parser.rs
@@ -426,7 +336,7 @@ zumic
 │   │   ├── connection_state.rs
 │   │   ├── mod.rs
 │   │   └── server.rs
-│   ├── pubsub/
+│   ├── pubsub
 │   │   ├── broker.rs
 │   │   ├── intern.rs
 │   │   ├── message.rs
@@ -438,12 +348,13 @@ zumic
 │   ├── db_context.rs
 │   ├── lib.rs
 │   └── main.rs
-├── tests/
-│   ├── advanced_generators/
+├── tests
+│   ├── advanced_generators
 │   │   └── mod.rs
-│   ├── stress/
+│   ├── fixtures
+│   │   └── zsp
+│   ├── stress
 │   │   └── mod.rs
-│   ├── README.md
 │   ├── connection_integration.rs
 │   ├── connection_shutdown_integration.rs
 │   ├── connection_state_test.rs
@@ -456,6 +367,7 @@ zumic
 │   ├── hll_integration_tests.rs
 │   ├── hll_property_tests.rs
 │   ├── memory_usage.rs
+│   ├── README.md
 │   ├── property_tests.proptest-regressions
 │   ├── property_tests.rs
 │   ├── pub_sub.rs
@@ -465,28 +377,6 @@ zumic
 │   ├── skiplist_сoncurrency_tests.rs
 │   ├── zsp_codec.rs
 │   └── zsp_pubsub_integration.rs
-├── crates/zumic-error/
-│   ├── src/
-│   │   ├── types/
-│   │   │   ├── auth.rs
-│   │   │   ├── client.rs
-│   │   │   ├── cluster.rs
-│   │   │   ├── memory.rs
-│   │   │   ├── mod.rs
-│   │   │   ├── network.rs
-│   │   │   ├── persistent.rs
-│   │   │   ├── pubsub.rs
-│   │   │   ├── sds.rs
-│   │   │   ├── storage.rs
-│   │   │   ├── zdb_error.rs
-│   │   │   └── zsp_error.rs
-│   │   ├── ext.rs
-│   │   ├── lib.rs
-│   │   ├── macros.rs
-│   │   ├── stack.rs
-│   │   └── status_code.rs
-│   ├── Cargo.toml
-│   └── README.md
 ├── .editorconfig
 ├── .env.example
 ├── .gitattributes

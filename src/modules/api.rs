@@ -1,6 +1,4 @@
 //! Plugin module interface.
-//!
-//! Defines the [`Module`] trait implemented by every plugin.
 
 use crate::{command_registry::CommandRegistry, db_context::DbContext};
 

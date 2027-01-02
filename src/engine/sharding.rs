@@ -1,28 +1,4 @@
 //! Sharded in-memory index with per-shard synchronization and metrics.
-//!
-//! This module provides a [`ShardedIndex`] that distributes key-value entries
-//! across multiple shards using a keyed SipHash-based hash function.
-//!
-//! Each [`Shard`] stores its entries in a [`HashMap`] protected by an
-//! [`RwLock`], allowing concurrent readers and exclusive writers. The index
-//! supports single-key and multi-key operations, key grouping, and access to
-//! individual shards.
-//!
-//! Optional per-shard metrics are provided through [`ShardMetrics`].
-//! These metrics track key counts, read and write operations, lock wait times,
-//! slow operations, and update timestamps.
-//!
-//! Aggregated metrics are exposed through [`ShardMetricsSnapshot`] and
-//! [`GlobalShardStats`].
-//!
-//! # Main Components
-//!
-//! - [`ShardingConfig`] defines the shard count and metrics configuration.
-//! - [`Shard`] represents an individual storage shard.
-//! - [`ShardedIndex`] provides the sharded key-value interface.
-//! - [`ShardMetrics`] collects per-shard operational metrics.
-//! - [`ShardMetricsSnapshot`] provides an immutable metrics snapshot.
-//! - [`GlobalShardStats`] aggregates statistics across all shards.
 
 use std::{
     collections::HashMap,

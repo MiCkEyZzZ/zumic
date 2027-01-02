@@ -1,7 +1,4 @@
 //! WebAssembly plugin support.
-//!
-//! [`WasmPlugin`] loads a `.wasm` module through `wasmtime` and exposes it as
-//! a [`Module`].
 
 use std::{
     collections::HashSet,

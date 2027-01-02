@@ -1,9 +1,4 @@
 //! Slot management for sharded storage.
-//!
-//! Provides [`SlotManager`], which maps keys to Redis-compatible hash slots,
-//! tracks slot ownership and migrations, and exposes load metrics used by the
-//! rebalancer. A small [`ConsistentHashRing`] is included for alternative
-//! routing.
 
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, VecDeque},

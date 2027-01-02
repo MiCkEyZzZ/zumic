@@ -1,8 +1,4 @@
 //! AOF compaction and snapshot management.
-//!
-//! Provides [`CompactionManager`] for background or manual AOF compaction
-//! and snapshot creation/loading, backed by [`CompactionConfig`] and
-//! [`CompactionMetrics`].
 
 use std::{
     collections::HashMap,

@@ -1,8 +1,4 @@
 //! Storage trait abstractions.
-//!
-//! [`Storage`] defines the core key-value interface, [`AsyncStorage`] its
-//! asynchronous variant, and [`SessionStorage`] the session persistence
-//! interface used by the authentication subsystem.
 
 use async_trait::async_trait;
 use zumic_error::SessionError;

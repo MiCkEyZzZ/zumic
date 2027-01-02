@@ -1,6 +1,4 @@
 //! JSON log formatter.
-//!
-//! Emits structured JSON records with optional custom fields.
 
 use tracing_subscriber::{
     filter::FilterFn,

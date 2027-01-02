@@ -291,7 +291,7 @@ impl Container {
     }
 
     /// Picks the smallest representation. Returns `None` for an empty chunk.
-    fn from_words(words: &Words) -> Option<Self> {
+    pub(crate) fn from_words(words: &Words) -> Option<Self> {
         let mut card = 0usize; // сколько единиц
         let mut runs = 0usize; // сколько непрерывных групп единиц
         let mut carry = 0u64;
@@ -337,7 +337,7 @@ impl Container {
         })
     }
 
-    fn to_words(&self) -> Box<Words> {
+    pub(crate) fn to_words(&self) -> Box<Words> {
         let mut words = Box::new([0u64; WORDS]);
 
         match self {

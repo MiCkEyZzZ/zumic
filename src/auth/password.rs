@@ -1,11 +1,4 @@
 //! Password hashing and verification using Argon2id.
-//!
-//! Provides password hashing with randomly generated salts and optional
-//! peppering. A shared Argon2id instance is configured with application-wide
-//! parameters and reused for all hashing and verification operations.
-//!
-//! Password hashes are encoded using the PHC string format, which stores
-//! the algorithm parameters and salt alongside the derived hash.
 
 use std::sync::LazyLock;
 

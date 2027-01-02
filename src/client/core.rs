@@ -1,14 +1,4 @@
 //! High-level asynchronous client API for the Zumic server.
-//!
-//! This module provides [`ZumicClient`], which exposes a convenient
-//! interface for interacting with a Zumic server through the ZSP protocol.
-//!
-//! The client manages a [`ClientConnection`], applies connection and I/O
-//! timeouts, and provides methods for authentication, key-value operations,
-//! arithmetic commands, and generic command execution.
-//!
-//! Connection behavior and authentication credentials are configured through
-//! [`ClientConfig`].
 
 use std::{net::SocketAddr, time::Duration};
 

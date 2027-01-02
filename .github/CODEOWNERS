@@ -3,7 +3,7 @@
 # Назначение владельца (ответственного) для разных частей проекта.
 
 # ================================
-# Основной код
+# General code
 # ================================
 /src/ @MiCkEyZzZ
 /src/engine/ @MiCkEyZzZ
@@ -21,12 +21,12 @@
 /src/main.rs @MiCkEyZzZ
 
 # ================================
-# Ошибки и вспомогательные креёты
+# Crates
 # ================================
-/zumic-error/ @MiCkEyZzZ
+/crates/ @MiCkEyZzZ
 
 # ================================
-# Fuzzing и тесты
+# Fuzzing and tests
 # ================================
 /fuzz/ @MiCkEyZzZ
 /tests/ @MiCkEyZzZ
@@ -42,13 +42,13 @@
 /.github/cargo-blacklist.txt @MiCkEyZzZ
 
 # ================================
-# Документация
+# Docs
 # ================================
 /docs/ @MiCkEyZzZ
 /book/ @MiCkEyZzZ
 
 # ================================
-# Скрипты и утилиты
+# Scripts and utils
 # ================================
 /scripts/ @MiCkEyZzZ
 /Makefile @MiCkEyZzZ

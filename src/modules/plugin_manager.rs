@@ -1,7 +1,4 @@
 //! Plugin manager.
-//!
-//! Loads native, dynamic, and WASM plugins and dispatches lifecycle and
-//! command calls to them.
 
 use std::path::PathBuf;
 

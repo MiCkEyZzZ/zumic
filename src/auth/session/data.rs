@@ -1,15 +1,4 @@
 //! Session identifiers, session state, and serialization support.
-//!
-//! Defines [`SessionId`] and [`SessionData`] for identifying and managing
-//! authenticated user sessions.
-//!
-//! Session data includes user identity, optional token claims, client
-//! fingerprint information, activity timestamps, and expiration state.
-//! The module also provides helpers for validating client attributes,
-//! checking expiration, and calculating the remaining session lifetime.
-//!
-//! Session timestamps use Tokio's monotonic [`Instant`] internally and
-//! custom Serde implementations for serialization.
 
 use std::{
     fmt,

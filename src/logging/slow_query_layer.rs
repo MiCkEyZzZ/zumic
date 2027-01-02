@@ -1,7 +1,4 @@
 //! `tracing` layer for slow query detection.
-//!
-//! [`SlowQueryLayer`] times command spans and records those exceeding the
-//! configured threshold.
 
 use std::time::Instant;
 

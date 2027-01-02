@@ -1,7 +1,4 @@
 //! Logging configuration types.
-//!
-//! Defines [`LoggingConfig`] and its console, file, rotation, and slow-query
-//! settings, including validation and environment overrides.
 
 use std::{collections::HashMap, path::PathBuf};
 

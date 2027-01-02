@@ -1,12 +1,4 @@
 //! Access control list (ACL) management and permission checking.
-//!
-//! Provides user-specific access rules for commands, keys, and Pub/Sub
-//! channels. ACL rules can be parsed from configuration strings and applied
-//! to individual users.
-//!
-//! Command permissions are represented by category flags and command
-//! bitmasks. Key and channel permissions use compiled glob patterns, with
-//! deny rules taking precedence over allow rules.
 
 use std::{
     str::FromStr,

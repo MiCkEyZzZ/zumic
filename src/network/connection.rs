@@ -1,7 +1,4 @@
 //! Connection management and per-connection request handling.
-//!
-//! [`ConnectionManager`] enforces connection limits and tracks IP usage, while
-//! [`ConnectionHandler`] drives a single client through text and ZSP protocols.
 
 use std::{
     borrow::Cow,

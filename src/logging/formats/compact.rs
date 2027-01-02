@@ -1,6 +1,4 @@
 //! Compact log formatter.
-//!
-//! Intended for containers with limited space: minimal metadata per record.
 
 use tracing_subscriber::{fmt, layer::Layer as LayerTrait, registry::LookupSpan};
 

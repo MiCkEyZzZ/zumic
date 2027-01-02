@@ -1,10 +1,4 @@
 //! Logging subsystem.
-//!
-//! Provides configuration, formatters, sinks, slow-query tracking, and a
-//! [`LoggingHandle`] for lifecycle management.
-//!
-//! [`init_logging`] installs console, file, and slow-query layers according to
-//! [`LoggingConfig`].
 
 pub mod config;
 mod filters;

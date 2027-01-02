@@ -1,40 +1,4 @@
 //! Advanced shard rebalancing and migration planning.
-//!
-//! This module provides the [`AdvancedRebalancer`], which evaluates shard load
-//! distribution, plans slot migrations, executes rebalancing operations,
-//! and records rebalancing history.
-//!
-//! Rebalancing can be initiated by several events represented by
-//! [`RebalanceTrigger`], including load imbalance, hot-key detection,
-//! manual requests, and shard topology changes.
-//!
-//! The rebalancer uses [`SlotManager`] to inspect shard load, locate slots,
-//! and execute migrations. Its behavior is controlled by [`RebalancerConfig`],
-//! which defines load thresholds, migration batch limits, and cooldown periods.
-//!
-//! Each execution produces a [`RebalanceEvent`] containing migration
-//! statistics, execution duration, and load distribution snapshots captured
-//! before and after the operation.
-//!
-//! # Limitations
-//!
-//! - [`AdvancedRebalancer::evaluate_rebalancing_need`] currently performs
-//!   cooldown and empty-distribution checks but does not yet detect or return
-//!   rebalancing triggers.
-//! - Load-based migration planning uses a simplified slot range rather than
-//!   analyzing the actual distribution of slots.
-//! - [`RebalancerConfig::hot_key_threshold`] and
-//!   [`RebalancerConfig::enable_consistent_hashing`] are configuration fields
-//!   that are not currently used by the planning implementation.
-//! - Migration failures are reported to standard error and are not returned as
-//!   structured errors.
-//!
-//! # Examples
-//!
-//! ```ignore
-//! let config = RebalancerConfig::default();
-//! let rebalancer = AdvancedRebalancer::new(slot_manager, config);
-//! ```
 
 use std::{
     collections::HashMap,

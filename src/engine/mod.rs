@@ -1,13 +1,4 @@
 //! Storage backends and persistence machinery for Zumic.
-//!
-//! This module defines the shared [`Storage`] interface and the concrete
-//! backends used by the server: in-memory storage, persistent storage backed by
-//! AOF/ZDB, and experimental cluster/sharding support.
-//!
-//! It also contains the supporting pieces for durable operation: append-only
-//! log integrity checks, compaction, recovery, sharding, slot management,
-//! rebalancing, and engine-level metrics. Commands interact with this layer
-//! through [`StorageEngine`] rather than accessing backend details directly.
 
 pub mod aof;
 pub mod aof_integrity;

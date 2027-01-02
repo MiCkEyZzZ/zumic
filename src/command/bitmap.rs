@@ -1,15 +1,5 @@
 //! Bitmap commands for reading, modifying, and performing bitwise operations
 //! on bitmap values stored in the storage engine.
-//!
-//! This module provides commands for setting and retrieving individual bits,
-//! counting set bits within a range, and applying bitwise operations such as
-//! `AND`, `OR`, `XOR`, and `NOT`.
-//!
-//! It also defines [`BitPosCommand`] for searching a bitmap for a specified
-//! bit value. Its execution logic has not been implemented yet.
-//!
-//! All commands implement [`CommandExecute`] and return their results as
-//! [`Value`] instances.
 
 use std::ops::Not;
 
@@ -199,6 +189,89 @@ impl CommandExecute for BitPosCommand {
     }
 }
 
+/// One operation in a `BITFIELD` command sequence.
+#[derive(Debug)]
+pub enum BitFieldOp {
+    /// Reads a field value.
+    Get {
+        /// Field type (signedness and width).
+        encoding: BitFieldEncoding,
+
+        /// Bit offset of the field.
+        offset: usize,
+    },
+    /// Writes a field value and returns the previous value.
+    Set {
+        /// Field type (signedness and width).
+        encoding: BitFieldEncoding,
+
+        /// Bit offset of the field.
+        offset: usize,
+
+        /// New value to write.
+        value: i64,
+    },
+    /// Increments a field by the given amount and returns the new value.
+    IncrBy {
+        /// Field type (signedness and width).
+        encoding: BitFieldEncoding,
+
+        /// Bit offset of the field.
+        offset: usize,
+
+        /// Signed increment to apply.
+        increment: i64,
+    },
+    /// Sets the overflow mode for subsequent `SET` and `INCRBY` operations.
+    Overflow(BitFieldOverflow),
+}
+
+/// Overflow handling mode for `BITFIELD` write operations.
+#[derive(Debug, Clone, Copy)]
+pub enum BitFieldOverflow {
+    /// Wrap around modulo `2^bits` (Redis default).
+    Wrap,
+
+    /// Clamp to the minimum or maximum value of the field type.
+    Sat,
+
+    /// Leave the field unchanged and return a null result on overflow.
+    Fail,
+}
+
+/// Integer encoding of a bit field: signedness and width in bits.
+#[derive(Debug, Clone, Copy)]
+pub struct BitFieldEncoding {
+    /// Whether the field is signed.
+    pub signed: bool,
+
+    /// Field width in bits.
+    pub bits: u32,
+}
+
+/// Executes a `BITFIELD` command on a bitmap value.
+#[derive(Debug)]
+pub struct BitField {
+    /// Key identifying the bitmap in the storage engine.
+    pub key: String,
+
+    /// Operations to apply in order.
+    pub operations: Vec<BitFieldOp>,
+}
+
+impl CommandExecute for BitField {
+    fn execute(
+        &self,
+        _store: &mut StorageEngine,
+    ) -> Result<Value, StoreError> {
+        todo!()
+    }
+
+    fn command_name(&self) -> &'static str {
+        "BITFIELD"
+    }
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Tests
 ////////////////////////////////////////////////////////////////////////////////
@@ -221,6 +294,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(set0, Value::Int(0));
 
         // теперь бит установлен => old = 1
@@ -231,6 +305,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(set1, Value::Int(1));
 
         // GETBIT должен вернуть текущее значение (0)
@@ -240,6 +315,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(get, Value::Int(0));
 
         // GETBIT вне диапазона всегда 0
@@ -249,6 +325,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(get2, Value::Int(0));
     }
 
@@ -276,6 +353,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(cnt_all, Value::Int(3));
 
         // с 1 до 3 -> только бит 3 -> 1
@@ -286,6 +364,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(cnt_sub, Value::Int(1));
     }
 
@@ -323,6 +402,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(not_len, Value::Int(8)); // битовая длина байта = 8
 
         // AND => bits {1}
@@ -333,6 +413,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         let and_cnt = BitCountCommand {
             key: "AND".into(),
             start: 0,
@@ -340,6 +421,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(and_cnt, Value::Int(1));
 
         // OR => bits {1,2,3} => 3
@@ -350,6 +432,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         let or_cnt = BitCountCommand {
             key: "OR".into(),
             start: 0,
@@ -357,6 +440,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(or_cnt, Value::Int(3));
 
         // XOR => bits {2,3} => 2
@@ -367,6 +451,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         let xor_cnt = BitCountCommand {
             key: "XOR".into(),
             start: 0,
@@ -374,6 +459,7 @@ mod tests {
         }
         .execute(&mut store)
         .unwrap();
+
         assert_eq!(xor_cnt, Value::Int(2));
 
         // неизвестная операция
@@ -383,6 +469,7 @@ mod tests {
             keys: vec![key_a.clone()],
         }
         .execute(&mut store);
+
         assert!(err.is_err());
     }
 }

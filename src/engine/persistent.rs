@@ -1,7 +1,4 @@
 //! Persistent sharded key-value store backed by AOF and snapshots.
-//!
-//! Provides [`InPersistentStore`], which persists writes through the
-//! [`AofLog`] and can compact or recover via the recovery/compaction managers.
 
 use std::{
     cmp::Ordering as CmpOrdering,

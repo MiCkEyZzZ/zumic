@@ -1,15 +1,4 @@
 //! Session lifecycle management.
-//!
-//! Provides [`SessionManager`] for creating, validating, inspecting, and
-//! revoking user sessions.
-//!
-//! The manager supports configurable session storage, optional token
-//! integration, client fingerprint validation, per-user session limits,
-//! and automatic cleanup of expired sessions.
-//!
-//! Session storage is shared through an asynchronous read-write lock.
-//! A background cleanup task is started when the manager is constructed
-//! and is aborted when the manager is dropped.
 
 use std::sync::Arc;
 

@@ -1,11 +1,4 @@
 //! Server authentication configuration and parsing.
-//!
-//! Defines server-wide authentication settings and per-user access rules.
-//! Supports loading configuration from a file or parsing an in-memory
-//! configuration string.
-//!
-//! Supported directives include global passwords, authentication peppers,
-//! user authentication settings, key patterns, and permission rules.
 
 use std::{fs, path::Path};
 

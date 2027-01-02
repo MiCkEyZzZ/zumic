@@ -1,7 +1,4 @@
 //! High-level storage engine facade.
-//!
-//! [`StorageEngine`] dispatches storage operations to an in-memory, cluster,
-//! or persistent backend, and [`GeoCoord`] holds geographic coordinates.
 
 use super::{InMemoryStore, InPersistentStore};
 use crate::{

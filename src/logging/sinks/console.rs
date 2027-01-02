@@ -1,7 +1,4 @@
 //! Console logging sink.
-//!
-//! Provides a basic layer and a configuration-aware layer built through the
-//! shared formatter helper.
 
 use std::io::IsTerminal;
 

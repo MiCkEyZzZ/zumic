@@ -1,7 +1,4 @@
 //! JWT-based authentication and token lifecycle management.
-//!
-//! Provides token generation, signature verification, refresh, revocation,
-//! introspection, and automatic cleanup of expired revoked tokens.
 
 use std::{
     sync::Arc,

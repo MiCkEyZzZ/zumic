@@ -1,9 +1,4 @@
 //! AOF/snapshot recovery orchestration.
-//!
-//! [`RecoveryManager`] restores a [`ShardedIndex`] from an AOF log and,
-//! optionally, the latest compaction snapshot. Recovery statistics and
-//! throughput metrics are exposed through [`RecoveryStats`] and
-//! [`RecoveryMetrics`].
 
 use std::{
     path::PathBuf,

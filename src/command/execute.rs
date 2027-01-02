@@ -1,8 +1,4 @@
 //! Command abstraction and dispatch for Zumic.
-//!
-//! This module defines [`CommandExecute`] for uniform command execution and
-//! [`Command`] as an enum containing the supported command implementations.
-//! Together, they provide a common interface for dispatching client requests.
 
 use super::{
     pubsub::{PSubscribeCommand, PUnsubscribeCommand},
