@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::database::json::json_base::{JsonNumber, JsonValue};
+use crate::database::json::json_base::{JsonNumber, JsonValue, Repr};
 
 /// An array or object that is being written.
 enum Container<'a> {
@@ -140,10 +140,10 @@ fn write_number(
     out: &mut String,
     number: JsonNumber,
 ) {
-    let _ = match number {
-        JsonNumber::Int(n) => write!(out, "{n}"),
-        JsonNumber::Uint(n) => write!(out, "{n}"),
-        JsonNumber::Float(n) => write!(out, "{:?}", n.get()),
+    let _ = match number.repr() {
+        Repr::Int(n) => write!(out, "{n}"),
+        Repr::Uint(n) => write!(out, "{n}"),
+        Repr::Float(n) => write!(out, "{:?}", n.get()),
     };
 }
 

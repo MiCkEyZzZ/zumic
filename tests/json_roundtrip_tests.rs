@@ -19,7 +19,7 @@ fn read(text: &str) -> JsonValue {
 }
 
 fn float_value(value: f64) -> JsonValue {
-    JsonValue::Number(JsonNumber::Float(JsonFloat::new(value).unwrap()))
+    JsonValue::Number(JsonNumber::from_float(JsonFloat::new(value).unwrap()))
 }
 
 #[test]
@@ -70,6 +70,16 @@ fn test_keys_are_escaped() {
     let text = r#"{"a\"\n":1}"#;
 
     assert_eq!(write(&read(text)), text);
+}
+
+#[test]
+fn test_from_u64_is_canonical() {
+    let value = JsonValue::from(1_u64);
+
+    assert_eq!(value, JsonValue::from(1_i64));
+    assert_eq!(read(&write(&value)), value);
+    assert!(JsonNumber::from_u64(i64::MAX as u64).is_signed());
+    assert!(JsonNumber::from_u64(i64::MAX as u64 + 1).is_unsigned());
 }
 
 #[test]
@@ -135,15 +145,14 @@ fn test_deep_value_does_not_overflow_the_stack() {
     }
 }
 
-/// Values in the form the parser produces: `Uint` only above `i64::MAX`.
+/// Values in the canonical form the parser produces.
 fn json_value() -> impl Strategy<Value = JsonValue> {
-    let above_i64 = (i64::MAX as u64 + 1)..=u64::MAX;
     let floats = float::NORMAL | float::SUBNORMAL | float::ZERO | float::POSITIVE | float::NEGATIVE;
     let leaf = prop_oneof![
         Just(JsonValue::Null),
         any::<bool>().prop_map(JsonValue::from),
         any::<i64>().prop_map(JsonValue::from),
-        above_i64.prop_map(JsonValue::from),
+        any::<u64>().prop_map(JsonValue::from),
         floats.prop_map(float_value),
         prop_oneof![Just(-0.0), Just(1e300), Just(5e-324)].prop_map(float_value),
         any::<String>().prop_map(|s| JsonValue::String(JsonString::from(s))),

@@ -46,17 +46,22 @@ pub enum JsonValue {
     Object(JsonObject),
 }
 
-/// A JSON number, stored as a signed integer, unsigned integer, or finite
+/// A canonical JSON number: a signed integer, unsigned integer, or finite
 /// float.
+///
+/// The internal representation is private so non-canonical values such as
+/// `Uint(1)` cannot be constructed; use [`Self::from_i64`],
+/// [`Self::from_u64`], [`Self::from_float`] or [`TryFrom<f64>`](TryFrom)
+/// instead. Non-negative integers that fit in `i64` are always `Int`; larger
+/// integers up to `u64::MAX` are `Uint`; fractional or out-of-range numbers are
+/// `Float`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum JsonNumber {
-    /// A signed 64-bit integer.
+pub struct JsonNumber(Repr);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Repr {
     Int(i64),
-
-    /// An unsigned 64-bit integer.
     Uint(u64),
-
-    /// A finite 64-bit floating-point number.
     Float(JsonFloat),
 }
 
@@ -307,15 +312,46 @@ impl JsonNumber {
     const I64_UPPER_EXCLUSIVE: f64 = 9_223_372_036_854_775_808.0;
     const U64_UPPER_EXCLUSIVE: f64 = 18_446_744_073_709_551_616.0;
 
+    /// Creates a signed integer number.
+    #[must_use]
+    pub const fn from_i64(value: i64) -> Self {
+        Self(Repr::Int(value))
+    }
+
+    /// Creates a canonical unsigned integer number: values that fit in `i64`
+    /// become `Int`, larger values become `Uint`.
+    #[must_use]
+    pub const fn from_u64(value: u64) -> Self {
+        if value <= i64::MAX as u64 {
+            // SAFETY: value is within `i64::MAX`, so the cast cannot wrap.
+            #[allow(clippy::cast_possible_wrap)]
+            Self(Repr::Int(value as i64))
+        } else {
+            Self(Repr::Uint(value))
+        }
+    }
+
+    /// Creates a finite floating-point number.
+    #[must_use]
+    pub const fn from_float(value: JsonFloat) -> Self {
+        Self(Repr::Float(value))
+    }
+
+    /// Returns the internal representation for crate-internal formatting.
+    #[must_use]
+    pub(crate) const fn repr(self) -> Repr {
+        self.0
+    }
+
     /// Converts the number to `i64` if it can be represented exactly.
     ///
     /// For floats, only integral values within the `i64` range are accepted.
     #[must_use]
     pub fn as_i64(self) -> Option<i64> {
-        match self {
-            Self::Int(n) => Some(n),
-            Self::Uint(n) => i64::try_from(n).ok(),
-            Self::Float(f) => {
+        match self.0 {
+            Repr::Int(n) => Some(n),
+            Repr::Uint(n) => i64::try_from(n).ok(),
+            Repr::Float(f) => {
                 let value = f.get();
 
                 if value.fract() != 0.0
@@ -335,10 +371,10 @@ impl JsonNumber {
     /// accepted.
     #[must_use]
     pub fn as_u64(self) -> Option<u64> {
-        match self {
-            Self::Int(n) => u64::try_from(n).ok(),
-            Self::Uint(n) => Some(n),
-            Self::Float(f) => {
+        match self.0 {
+            Repr::Int(n) => u64::try_from(n).ok(),
+            Repr::Uint(n) => Some(n),
+            Repr::Float(f) => {
                 let value = f.get();
 
                 if !value.is_finite()
@@ -360,10 +396,10 @@ impl JsonNumber {
     /// Integers larger than 2^53 may lose precision.
     #[must_use]
     pub const fn as_f64(self) -> f64 {
-        match self {
-            Self::Int(n) => n as f64,
-            Self::Uint(n) => n as f64,
-            Self::Float(f) => f.get(),
+        match self.0 {
+            Repr::Int(n) => n as f64,
+            Repr::Uint(n) => n as f64,
+            Repr::Float(f) => f.get(),
         }
     }
 
@@ -373,27 +409,27 @@ impl JsonNumber {
     /// integer here.
     #[must_use]
     pub const fn is_integer(self) -> bool {
-        matches!(self, Self::Int(_) | Self::Uint(_))
+        matches!(self.0, Repr::Int(_) | Repr::Uint(_))
     }
 
     /// Returns `true` if the number is stored as a floating-point value.
     #[must_use]
     pub const fn is_float(self) -> bool {
-        matches!(self, Self::Float(_))
+        matches!(self.0, Repr::Float(_))
     }
 
     /// Returns `true` if the number is stored as a signed 64-bit integer
     /// (`Int`).
     #[must_use]
     pub const fn is_signed(self) -> bool {
-        matches!(self, Self::Int(_))
+        matches!(self.0, Repr::Int(_))
     }
 
     /// Returns `true` if the number is stored as an unsigned 64-bit integer
     /// (`Uint`).
     #[must_use]
     pub const fn is_unsigned(self) -> bool {
-        matches!(self, Self::Uint(_))
+        matches!(self.0, Repr::Uint(_))
     }
 }
 
@@ -880,10 +916,10 @@ impl Serialize for JsonNumber {
     where
         S: serde::Serializer,
     {
-        match self {
-            Self::Int(n) => serializer.serialize_i64(*n),
-            Self::Uint(n) => serializer.serialize_u64(*n),
-            Self::Float(f) => serializer.serialize_f64(f.get()),
+        match self.0 {
+            Repr::Int(n) => serializer.serialize_i64(n),
+            Repr::Uint(n) => serializer.serialize_u64(n),
+            Repr::Float(f) => serializer.serialize_f64(f.get()),
         }
     }
 }
@@ -1025,7 +1061,7 @@ impl<'de> Visitor<'de> for JsonSeed {
     where
         E: de::Error,
     {
-        Ok(JsonValue::Number(JsonNumber::Int(value)))
+        Ok(JsonValue::Number(JsonNumber::from_i64(value)))
     }
 
     fn visit_i128<E>(
@@ -1038,7 +1074,7 @@ impl<'de> Visitor<'de> for JsonSeed {
         let value =
             i64::try_from(value).map_err(|_| E::custom("integer is outside the i64 range"))?;
 
-        Ok(JsonValue::Number(JsonNumber::Int(value)))
+        Ok(JsonValue::Number(JsonNumber::from_i64(value)))
     }
 
     fn visit_u64<E>(
@@ -1048,9 +1084,7 @@ impl<'de> Visitor<'de> for JsonSeed {
     where
         E: de::Error,
     {
-        Ok(JsonValue::Number(
-            i64::try_from(value).map_or(JsonNumber::Uint(value), JsonNumber::Int),
-        ))
+        Ok(JsonValue::Number(JsonNumber::from_u64(value)))
     }
 
     fn visit_u128<E>(
@@ -1063,9 +1097,7 @@ impl<'de> Visitor<'de> for JsonSeed {
         let value =
             u64::try_from(value).map_err(|_| E::custom("integer is outside the u64 range"))?;
 
-        Ok(JsonValue::Number(
-            i64::try_from(value).map_or(JsonNumber::Uint(value), JsonNumber::Int),
-        ))
+        Ok(JsonValue::Number(JsonNumber::from_u64(value)))
     }
 
     fn visit_f32<E>(
@@ -1087,7 +1119,7 @@ impl<'de> Visitor<'de> for JsonSeed {
     {
         let number = JsonFloat::new(value).map_err(E::custom)?;
 
-        Ok(JsonValue::Number(JsonNumber::Float(number)))
+        Ok(JsonValue::Number(JsonNumber::from_float(number)))
     }
 
     fn visit_str<E>(
@@ -1166,25 +1198,25 @@ impl From<bool> for JsonValue {
 
 impl From<i64> for JsonValue {
     fn from(value: i64) -> Self {
-        Self::Number(JsonNumber::Int(value))
+        Self::Number(JsonNumber::from_i64(value))
     }
 }
 
 impl From<i64> for JsonNumber {
     fn from(value: i64) -> Self {
-        Self::Int(value)
+        Self::from_i64(value)
     }
 }
 
 impl From<u64> for JsonValue {
     fn from(value: u64) -> Self {
-        Self::Number(JsonNumber::Uint(value))
+        Self::Number(JsonNumber::from_u64(value))
     }
 }
 
 impl From<u64> for JsonNumber {
     fn from(value: u64) -> Self {
-        Self::Uint(value)
+        Self::from_u64(value)
     }
 }
 
@@ -1248,7 +1280,7 @@ impl TryFrom<f64> for JsonNumber {
     type Error = JsonError;
 
     fn try_from(value: f64) -> Result<Self, Self::Error> {
-        Ok(Self::Float(JsonFloat::new(value)?))
+        Ok(Self::from_float(JsonFloat::new(value)?))
     }
 }
 
@@ -1346,10 +1378,10 @@ impl fmt::Display for JsonNumber {
         &self,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        match self {
-            Self::Int(n) => write!(f, "{n}"),
-            Self::Uint(n) => write!(f, "{n}"),
-            Self::Float(n) => {
+        match self.0 {
+            Repr::Int(n) => write!(f, "{n}"),
+            Repr::Uint(n) => write!(f, "{n}"),
+            Repr::Float(n) => {
                 let value = n.get();
                 let repr = value.to_string();
 
@@ -1380,14 +1412,17 @@ mod tests {
         let value = JsonValue::Object(JsonObject::from_pairs(vec![
             ("null".to_string(), JsonValue::Null),
             ("bool".to_string(), JsonValue::Bool(true)),
-            ("int".to_string(), JsonValue::Number(JsonNumber::Int(-7))),
+            (
+                "int".to_string(),
+                JsonValue::Number(JsonNumber::from_i64(-7)),
+            ),
             (
                 "uint".to_string(),
-                JsonValue::Number(JsonNumber::Uint(u64::MAX)),
+                JsonValue::Number(JsonNumber::from_u64(u64::MAX)),
             ),
             (
                 "float".to_string(),
-                JsonValue::Number(JsonNumber::Float(JsonFloat::new(1.5).unwrap())),
+                JsonValue::Number(JsonNumber::from_float(JsonFloat::new(1.5).unwrap())),
             ),
             (
                 "string".to_string(),
@@ -1397,7 +1432,7 @@ mod tests {
                 "array".to_string(),
                 JsonValue::Array({
                     let mut array = JsonArray::new();
-                    array.push(JsonValue::Number(JsonNumber::Int(1)));
+                    array.push(JsonValue::Number(JsonNumber::from_i64(1)));
                     array.push(JsonValue::Array(JsonArray::new()));
                     array
                 }),
@@ -1434,23 +1469,26 @@ mod tests {
     #[test]
     fn object_duplicate_keys_keep_first_position_and_last_value() {
         let object = JsonObject::from_pairs(vec![
-            ("a".to_string(), JsonValue::Number(JsonNumber::Int(1))),
-            ("b".to_string(), JsonValue::Number(JsonNumber::Int(2))),
-            ("a".to_string(), JsonValue::Number(JsonNumber::Int(3))),
+            ("a".to_string(), JsonValue::Number(JsonNumber::from_i64(1))),
+            ("b".to_string(), JsonValue::Number(JsonNumber::from_i64(2))),
+            ("a".to_string(), JsonValue::Number(JsonNumber::from_i64(3))),
         ]);
 
         assert_eq!(
             object.iter().collect::<Vec<_>>(),
             vec![
-                ("a", &JsonValue::Number(JsonNumber::Int(3))),
-                ("b", &JsonValue::Number(JsonNumber::Int(2)))
+                ("a", &JsonValue::Number(JsonNumber::from_i64(3))),
+                ("b", &JsonValue::Number(JsonNumber::from_i64(2)))
             ]
         );
 
         let value: JsonValue = serde_json::from_str(r#"{"a":1,"b":2,"a":3}"#).unwrap();
         let obj = value.as_object().unwrap();
 
-        assert_eq!(obj.get("a"), Some(&JsonValue::Number(JsonNumber::Int(3))));
+        assert_eq!(
+            obj.get("a"),
+            Some(&JsonValue::Number(JsonNumber::from_i64(3)))
+        );
         assert_eq!(obj.keys().collect::<Vec<_>>(), vec!["a", "b"]);
     }
 
